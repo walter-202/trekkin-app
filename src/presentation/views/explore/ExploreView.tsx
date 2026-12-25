@@ -4,13 +4,18 @@ import {
   Text,
   Pressable,
   FlatList,
+  ScrollView,
   StyleSheet,
   TextInput,
   ActivityIndicator,
 } from "react-native";
-import { Search } from "lucide-react-native";
+import { Search, SlidersHorizontal, X } from "lucide-react-native";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import type { RouteModel, RouteDifficulty } from "../../../core/domain/types";
+import type {
+  RouteDistanceRange,
+  RouteDurationRange,
+} from "../../../core/domain/route.schemas";
 import {
   ListPublishedRoutesPaginatedUseCase,
   mergePublishedRoutePages,
@@ -24,6 +29,7 @@ import { RouteDetailView } from "./RouteDetailView";
 
 interface ExploreViewProps {
   onBack?: () => void;
+  onRequireAuth?: () => void;
   onStartActivity?: (route: RouteModel) => void;
   /**
    * HU-05 — Gate de auth para compartir desde el detalle interno: lleva a
@@ -41,6 +47,28 @@ const DIFFICULTY_FILTERS: Array<"todas" | RouteDifficulty> = [
   "dificil",
   "experto",
 ];
+
+const DIFFICULTY_LABELS: Record<"todas" | RouteDifficulty, string> = {
+  todas: "Todas",
+  facil: "Fácil",
+  moderado: "Moderado",
+  dificil: "Difícil",
+  experto: "Experto",
+};
+
+const DISTANCE_FILTERS: Array<{ value: RouteDistanceRange; label: string }> = [
+  { value: "all", label: "Todas" },
+  { value: "short", label: "< 10 km" },
+  { value: "medium", label: "10–25 km" },
+  { value: "long", label: "> 25 km" },
+];
+
+const DURATION_FILTERS: Array<{ value: RouteDurationRange; label: string }> = [
+  { value: "all", label: "Todas" },
+  { value: "short", label: "≤ 2 h" },
+  { value: "medium", label: "2–6 h" },
+  { value: "long", label: "> 6 h" },
+];
 const CATALOG_PAGE_SIZE = 20;
 
 /**
@@ -52,6 +80,7 @@ const CATALOG_PAGE_SIZE = 20;
  */
 export const ExploreView: React.FC<ExploreViewProps> = ({
   onBack,
+  onRequireAuth,
   onStartActivity,
   onRequireAuthForShare,
   autoOpenShareRouteId,
@@ -70,7 +99,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [dificultad, setDificultad] = useState<"todas" | RouteDifficulty>(
     "todas",
   );
+  const [distanceRange, setDistanceRange] =
+    useState<RouteDistanceRange>("all");
+  const [durationRange, setDurationRange] =
+    useState<RouteDurationRange>("all");
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const activeAdvancedCount =
+    (distanceRange !== "all" ? 1 : 0) + (durationRange !== "all" ? 1 : 0);
+  const hasActiveFilters =
+    texto.trim().length > 0 ||
+    dificultad !== "todas" ||
+    activeAdvancedCount > 0;
+
+  const clearFilters = useCallback(() => {
+    setTexto("");
+    setDificultad("todas");
+    setDistanceRange("all");
+    setDurationRange("all");
+    setFilterError(null);
+  }, []);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -105,7 +154,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   useEffect(() => {
     let isCurrent = true;
     void SearchRoutesUseCase(
-      { texto, dificultad: dificultad === "todas" ? undefined : dificultad },
+      {
+        texto,
+        dificultad: dificultad === "todas" ? undefined : dificultad,
+        distanceRange,
+        durationRange,
+      },
       { listPublished: async () => catalogRoutes },
     )
       .then((result) => {
@@ -122,7 +176,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return () => {
       isCurrent = false;
     };
-  }, [catalogRoutes, texto, dificultad]);
+  }, [catalogRoutes, texto, dificultad, distanceRange, durationRange]);
 
   const onSearchSubmit = useCallback(() => {
     // Filters already react to input changes; submit keeps the native search affordance explicit.
@@ -168,6 +222,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       <RouteDetailView
         routeId={selectedId}
         onBack={() => setSelectedId(null)}
+        onRequireAuth={onRequireAuth}
         onStartActivity={onStartActivity}
         onShareRequireAuth={onRequireAuthForShare}
         autoOpenShare={autoOpenShareRouteId === selectedId}
@@ -180,25 +235,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     <View style={styles.screen}>
       {/* Shell oscuro: badge de sección + título */}
       <View style={styles.darkZone}>
-        <View style={styles.topBar}>
-          <View style={styles.badge}>
-            <View style={styles.badgeDot} />
-            <Text style={styles.badgeText}>CATÁLOGO</Text>
+        <View style={styles.darkZoneInner}>
+          <View style={styles.topBar}>
+            <View style={styles.badge}>
+              <View style={styles.badgeDot} />
+              <Text style={styles.badgeText}>CATÁLOGO</Text>
+            </View>
+            {onBack ? (
+              <Pressable
+                onPress={onBack}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Volver al inicio"
+              >
+                <Text style={styles.link}>Inicio</Text>
+              </Pressable>
+            ) : null}
           </View>
-          {onBack ? (
-            <Pressable
-              onPress={onBack}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Volver al inicio"
-            >
-              <Text style={styles.link}>Inicio</Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <View style={styles.titleBlock}>
-          <Text style={styles.title}>Catálogo de rutas públicas</Text>
-          <Text style={styles.session}>Sesión: {sessionLabel}</Text>
+          <View style={styles.titleBlock}>
+            <Text style={styles.title}>Catálogo de rutas públicas</Text>
+            <Text style={styles.session}>Sesión: {sessionLabel}</Text>
+          </View>
         </View>
       </View>
 
@@ -223,26 +280,147 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             />
           </View>
 
-          <View style={styles.chips}>
-            {DIFFICULTY_FILTERS.map((d) => (
+          <View style={styles.filterToolbar}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsScroll}
+            >
+              {DIFFICULTY_FILTERS.map((d) => (
+                <Pressable
+                  key={d}
+                  onPress={() => setDificultad(d)}
+                  style={[styles.chip, dificultad === d && styles.chipActive]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Filtrar por ${DIFFICULTY_LABELS[d]}`}
+                  accessibilityState={{ selected: dificultad === d }}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      dificultad === d && styles.chipTextActive,
+                    ]}
+                  >
+                    {DIFFICULTY_LABELS[d]}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={styles.filterActions}>
               <Pressable
-                key={d}
-                onPress={() => setDificultad(d)}
-                style={[styles.chip, dificultad === d && styles.chipActive]}
+                onPress={() => setFiltersExpanded((prev) => !prev)}
+                style={[
+                  styles.filterToggle,
+                  (filtersExpanded || activeAdvancedCount > 0) &&
+                    styles.filterToggleActive,
+                ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Filtrar por ${d}`}
+                accessibilityLabel="Mostrar u ocultar filtros avanzados de distancia y duración"
+                accessibilityState={{ expanded: filtersExpanded }}
               >
+                <SlidersHorizontal
+                  size={13}
+                  color={
+                    filtersExpanded || activeAdvancedCount > 0
+                      ? AndeanTheme.colors.primaryDark
+                      : AndeanTheme.colors.inkSecondary
+                  }
+                />
                 <Text
                   style={[
-                    styles.chipText,
-                    dificultad === d && styles.chipTextActive,
+                    styles.filterToggleText,
+                    (filtersExpanded || activeAdvancedCount > 0) &&
+                      styles.chipTextActive,
                   ]}
                 >
-                  {d === "todas" ? "Todas" : d}
+                  {activeAdvancedCount > 0
+                    ? `Filtros (${activeAdvancedCount})`
+                    : "Filtros"}
                 </Text>
               </Pressable>
-            ))}
+
+              {hasActiveFilters ? (
+                <Pressable
+                  onPress={clearFilters}
+                  style={styles.clearBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpiar filtros de búsqueda"
+                >
+                  <X size={13} color={AndeanTheme.colors.inkSecondary} />
+                  <Text style={styles.clearBtnText}>Limpiar</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
+
+          {filtersExpanded ? (
+            <View style={styles.advancedPanel}>
+              <View style={styles.advancedRow}>
+                <Text style={styles.filterLabel}>DISTANCIA</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipsScroll}
+                >
+                  {DISTANCE_FILTERS.map((opt) => {
+                    const active = distanceRange === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => setDistanceRange(opt.value)}
+                        style={[styles.chip, active && styles.chipActive]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Filtrar distancia ${opt.label}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              <View style={styles.advancedRow}>
+                <Text style={styles.filterLabel}>DURACIÓN</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipsScroll}
+                >
+                  {DURATION_FILTERS.map((opt) => {
+                    const active = durationRange === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => setDurationRange(opt.value)}
+                        style={[styles.chip, active && styles.chipActive]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Filtrar duración ${opt.label}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </View>
+          ) : null}
         </View>
 
         {loading ? (
@@ -274,10 +452,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     <Text style={styles.muted}>Cargando más rutas…</Text>
                   </View>
                 ) : null}
-                {!isAuthenticated ? (
+                {!isAuthenticated && (onRequireAuth || isGuest) ? (
                   <Button
                     title="Iniciar sesión / Crear cuenta"
-                    onPress={exitGuest}
+                    onPress={onRequireAuth ?? exitGuest}
                     accessibilityLabel="Iniciar sesión o crear cuenta"
                   />
                 ) : null}
@@ -299,6 +477,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 24,
     paddingBottom: 28,
+  },
+  darkZoneInner: {
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
     gap: 20,
   },
   topBar: {
@@ -357,6 +540,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 36,
   },
   sheetControls: {
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
     paddingHorizontal: 24,
     paddingTop: 24,
     gap: 12,
@@ -379,10 +565,75 @@ const styles = StyleSheet.create({
     fontSize: 15,
     padding: 0,
   },
-  chips: {
+  filterToolbar: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
+    flexWrap: "wrap",
+  },
+  chipsScroll: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  filterActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  filterToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    backgroundColor: AndeanTheme.colors.field,
+    borderRadius: 9999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  filterToggleActive: {
+    backgroundColor: AndeanTheme.colors.successBg,
+    borderColor: AndeanTheme.colors.successBorder,
+  },
+  filterToggleText: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  clearBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 9999,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    backgroundColor: AndeanTheme.colors.sheet,
+  },
+  clearBtnText: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  advancedPanel: {
+    gap: 10,
+    backgroundColor: AndeanTheme.colors.field,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    borderRadius: 14,
+    padding: 12,
+  },
+  advancedRow: {
+    gap: 6,
+  },
+  filterLabel: {
+    color: AndeanTheme.colors.fieldLabel,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1,
   },
   chip: {
     borderWidth: 1,
@@ -400,7 +651,6 @@ const styles = StyleSheet.create({
     color: AndeanTheme.colors.inkSecondary,
     fontSize: 11,
     fontWeight: "700",
-    textTransform: "capitalize",
   },
   chipTextActive: {
     color: AndeanTheme.colors.primaryDark,
@@ -421,6 +671,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
     paddingHorizontal: 24,
     paddingTop: 16,
     paddingBottom: 32,

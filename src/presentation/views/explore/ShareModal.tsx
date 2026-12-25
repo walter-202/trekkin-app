@@ -74,19 +74,27 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   };
 
   useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    setPayload(null);
+    setCopied(false);
+    setShared(false);
     (async () => {
-      setError(null);
       try {
         const result = await ShareRouteUseCase({ route }, routes);
-        setPayload(result);
+        if (alive) setPayload(result);
       } catch (err: any) {
-        setError(err?.message ?? "No se pudo generar el enlace de la ruta.");
+        if (alive) setError(err?.message ?? "No se pudo generar el enlace de la ruta.");
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
     })();
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route.id]);
+  }, [route.id, route.status, route.title]);
 
   const handleCopy = async () => {
     if (!payload) return;
@@ -103,8 +111,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
     if (!payload) return;
     setShared(false);
     try {
-      await PublishShareLinkUseCase(payload, routes);
-      setShared(true);
+      const result = await PublishShareLinkUseCase(payload, routes);
+      setShared(result === "shared");
     } catch {
       setError("No se pudo abrir el medio de envío. Intenta nuevamente.");
     }

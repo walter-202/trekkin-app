@@ -242,6 +242,16 @@ export async function runShareAcceptanceTests(): Promise<TestResult[]> {
     `Resultado del share sheet: ${sheetResult}`,
   );
 
+  const dismissedResult = await PublishShareLinkUseCase(payload, {
+    openShareSheet: async () => "dismissed" as const,
+  });
+  recordTest(
+    "HU-05",
+    'C9: Cancelación del share sheet devuelve "dismissed"',
+    dismissedResult === "dismissed",
+    `Resultado del share sheet: ${dismissedResult}`,
+  );
+
   return results;
 }
 

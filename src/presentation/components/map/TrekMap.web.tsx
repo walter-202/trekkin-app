@@ -59,8 +59,8 @@ const PUCK_CSS = `
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #2563EB;
-  border: 2.5px solid #FFFFFF;
+  background: ${AndeanTheme.mapPalette.userPuck};
+  border: 2.5px solid ${AndeanTheme.mapPalette.userPuckBorder};
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
@@ -135,12 +135,51 @@ function packUrlOf(scene: TrekMapScene): string | null {
   return scene.offlinePack.protocolUrl;
 }
 
+function styleKeyOf(scene: TrekMapScene): string {
+  const packUrl = packUrlOf(scene);
+  return packUrl ? `pack:${packUrl}` : `theme:${scene.mapTheme}`;
+}
+
 /** Estilo online de la escena: URL vectorial o inline satelital. */
 function onlineStyleOf(scene: TrekMapScene): string | Record<string, unknown> {
   if (scene.mapTheme === "satellite" && scene.satelliteStyle) {
     return scene.satelliteStyle;
   }
   return scene.styleUrl;
+}
+
+function isTransientMapError(
+  event: { error?: unknown; tile?: unknown; sourceId?: unknown },
+  hasOfflinePack: boolean,
+): boolean {
+  if (event?.tile) return true;
+  const msg = String(
+    (event?.error as { message?: unknown } | undefined)?.message ??
+      event?.error ??
+      "",
+  ).toLowerCase();
+  if (!msg) return false;
+  if (
+    msg.includes("glyph") ||
+    msg.includes("sprite") ||
+    msg.includes("font") ||
+    msg.includes("pbf")
+  ) {
+    return true;
+  }
+  if (
+    !hasOfflinePack &&
+    (event?.sourceId === "esri-imagery" || event?.sourceId === "openmaptiles") &&
+    !msg.includes("pmtiles") &&
+    (msg.includes("failed to fetch") ||
+      msg.includes("ajaxerror") ||
+      msg.includes("status of 404") ||
+      msg.includes("status of 0") ||
+      msg.includes("tile"))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 const emptyLine = {
@@ -207,9 +246,9 @@ function updateUserPuck(
     coneWrap.innerHTML = `<svg class="user-cone-svg" viewBox="0 0 96 96">
       <defs>
         <radialGradient id="puck-cone-grad-web" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.55"/>
-          <stop offset="45%" stop-color="#3B82F6" stop-opacity="0.25"/>
-          <stop offset="100%" stop-color="#3B82F6" stop-opacity="0"/>
+          <stop offset="0%" stop-color="${AndeanTheme.mapPalette.userPuck}" stop-opacity="0.55"/>
+          <stop offset="45%" stop-color="${AndeanTheme.mapPalette.userPuckCone}" stop-opacity="0.25"/>
+          <stop offset="100%" stop-color="${AndeanTheme.mapPalette.userPuckCone}" stop-opacity="0"/>
         </radialGradient>
       </defs>
       <path d="M 48 48 L 25 8.16 A 46 46 0 0 1 71 8.16 Z" fill="url(#puck-cone-grad-web)"/>
@@ -353,24 +392,111 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   sceneRef.current = scene;
   const pressRef = useRef({ onPress, onPressCoordinate, interactive });
   pressRef.current = { onPress, onPressCoordinate, interactive };
+  const callbacksRef = useRef({ onMapReady, onMapError });
+  callbacksRef.current = { onMapReady, onMapError };
   const packUrlRef = useRef<string | null>(packUrlOf(scene));
+  const activeStyleKeyRef = useRef<string>(styleKeyOf(scene));
+  const mapLoadedRef = useRef(false);
   const switchingRef = useRef(false);
+  const styleRequestIdRef = useRef(0);
+  const cleanupPendingStyleRef = useRef<(() => void) | null>(null);
 
   const applySceneWithPack = (map: any, next: TrekMapScene): void => {
     const nextUrl = packUrlOf(next);
-    if (nextUrl === packUrlRef.current) {
-      paintScene(map, next, maplibreRef.current, puckRef);
+    const nextKey = styleKeyOf(next);
+    if (nextKey === activeStyleKeyRef.current) {
+      if (switchingRef.current) return;
+      try {
+        paintScene(map, next, maplibreRef.current, puckRef);
+      } catch {
+        // Style may still be settling; the pending listener will paint it.
+      }
       return;
     }
-    if (switchingRef.current) return;
+
+    // Cancel any previous style switch listeners so consecutive/rapid switches never stall.
+    cleanupPendingStyleRef.current?.();
+    cleanupPendingStyleRef.current = null;
+
+    const requestId = ++styleRequestIdRef.current;
+    const previousKey = activeStyleKeyRef.current;
+    const previousPackUrl = packUrlRef.current;
+    const styleBefore = map.style;
+    let sawUnloaded = false;
+    let setStyleReturned = false;
+    let finished = false;
+
+    activeStyleKeyRef.current = nextKey;
+    packUrlRef.current = nextUrl;
     switchingRef.current = true;
-    map.once("style.load", () => {
-      packUrlRef.current = nextUrl;
+
+    const cleanup = () => {
+      map.off?.("style.load", finishStyleSwitch);
+      map.off?.("styledata", onStyleData);
+      if (cleanupPendingStyleRef.current === cleanup) {
+        cleanupPendingStyleRef.current = null;
+      }
+    };
+
+    const finishStyleSwitch = () => {
+      if (finished || requestId !== styleRequestIdRef.current) return;
+      const prevFirstFit = map.__trekkinFirstFitDone;
+      map.__trekkinFirstFitDone = false;
+      try {
+        paintScene(map, sceneRef.current, maplibreRef.current, puckRef);
+      } catch {
+        map.__trekkinFirstFitDone = prevFirstFit;
+        // MapLibre can emit styledata before addSource/addLayer is allowed; retry on next event.
+        return;
+      }
+      finished = true;
+      cleanup();
       switchingRef.current = false;
-      paintScene(map, sceneRef.current, maplibreRef.current, puckRef);
-      onMapReady?.(Boolean(nextUrl));
-    });
-    map.setStyle(nextUrl ? buildOfflineVectorStyle(nextUrl) : onlineStyleOf(sceneRef.current));
+      callbacksRef.current.onMapReady?.(Boolean(nextUrl));
+    };
+
+    const onStyleData = () => {
+      if (finished || !setStyleReturned || requestId !== styleRequestIdRef.current) {
+        return;
+      }
+      const isLoaded = Boolean(map.isStyleLoaded?.() || map.style?._loaded);
+      if (!isLoaded) {
+        sawUnloaded = true;
+        return;
+      }
+      if (sawUnloaded || map.style !== styleBefore) {
+        finishStyleSwitch();
+      }
+    };
+
+    cleanupPendingStyleRef.current = cleanup;
+    map.on?.("style.load", finishStyleSwitch);
+    map.on?.("styledata", onStyleData);
+    try {
+      map.setStyle(
+        nextUrl ? buildOfflineVectorStyle(nextUrl) : onlineStyleOf(next),
+        { diff: false },
+      );
+      setStyleReturned = true;
+      if (!map.isStyleLoaded?.()) {
+        sawUnloaded = true;
+      }
+    } catch (error) {
+      cleanup();
+      activeStyleKeyRef.current = previousKey;
+      packUrlRef.current = previousPackUrl;
+      switchingRef.current = false;
+      try {
+        paintScene(map, next, maplibreRef.current, puckRef);
+      } catch {
+        // Best-effort repaint on synchronous setStyle failure.
+      }
+      callbacksRef.current.onMapError?.(
+        error instanceof Error
+          ? error
+          : new Error("No se pudo cambiar el estilo del mapa."),
+      );
+    }
   };
 
   useEffect(() => {
@@ -396,6 +522,8 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
         if (cancelled || !hostRef.current) return;
         const initialPack = packUrlOf(sceneRef.current);
         packUrlRef.current = initialPack;
+        activeStyleKeyRef.current = styleKeyOf(sceneRef.current);
+        mapLoadedRef.current = false;
         const map = new maplibregl.Map({
           container: hostRef.current,
           style: initialPack
@@ -408,17 +536,31 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
         mapRef.current = map;
         map.on("load", () => {
           if (cancelled) return;
+          mapLoadedRef.current = true;
           paintScene(map, sceneRef.current, maplibreRef.current, puckRef);
-          onMapReady?.(Boolean(packUrlRef.current));
+          callbacksRef.current.onMapReady?.(Boolean(packUrlRef.current));
+          if (styleKeyOf(sceneRef.current) !== activeStyleKeyRef.current) {
+            applySceneWithPack(map, sceneRef.current);
+          }
         });
-        map.on("error", (event: { error?: unknown }) => {
-          const cause = event?.error;
-          onMapError?.(
-            cause instanceof Error
-              ? cause
-              : new Error("No se pudo cargar el mapa offline."),
-          );
-        });
+        map.on(
+          "error",
+          (event: { error?: unknown; tile?: unknown; sourceId?: unknown }) => {
+            if (isTransientMapError(event, Boolean(packUrlRef.current))) return;
+            if (switchingRef.current) {
+              cleanupPendingStyleRef.current?.();
+              cleanupPendingStyleRef.current = null;
+              activeStyleKeyRef.current = "";
+              switchingRef.current = false;
+            }
+            const cause = event?.error;
+            callbacksRef.current.onMapError?.(
+              cause instanceof Error
+                ? cause
+                : new Error("No se pudo cargar el mapa offline."),
+            );
+          },
+        );
         let popup: any = null;
         map.on(
           "click",
@@ -468,7 +610,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
           },
         );
       } catch (error) {
-        onMapError?.(
+        callbacksRef.current.onMapError?.(
           error instanceof Error
             ? error
             : new Error("No se pudo inicializar el mapa offline."),
@@ -478,6 +620,10 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
 
     return () => {
       cancelled = true;
+      cleanupPendingStyleRef.current?.();
+      cleanupPendingStyleRef.current = null;
+      switchingRef.current = false;
+      mapLoadedRef.current = false;
       puckRef.current?.marker?.remove?.();
       puckRef.current = null;
       mapRef.current?.remove?.();
@@ -489,7 +635,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded?.()) return;
+    if (!map || !mapLoadedRef.current) return;
     applySceneWithPack(map, scene);
   }, [scene]);
 

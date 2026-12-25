@@ -38,6 +38,10 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   };
 
   useEffect(() => {
+    readyRef.current = false;
+  }, [html]);
+
+  useEffect(() => {
     if (readyRef.current) apply(scene);
   }, [scene]);
 
@@ -81,6 +85,8 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
         originWhitelist={["*"]}
         javaScriptEnabled
         domStorageEnabled
+        allowFileAccess={true}
+        allowFileAccessFromFileURLs={true}
         scrollEnabled={false}
         nestedScrollEnabled
         overScrollMode="never"

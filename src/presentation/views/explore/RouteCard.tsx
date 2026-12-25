@@ -3,6 +3,7 @@ import { View, Text, Pressable, StyleSheet, Image } from "react-native";
 import { Mountain, Clock, Ruler, User, Users } from "lucide-react-native";
 import type { RouteModel } from "../../../core/domain/types";
 import { formatModalityLabel } from "../../../core/domain/routeCatalog";
+import { formatDurationMinutes } from "../../utils/format";
 import { AndeanTheme } from "../../theme";
 
 const difficultyLabel: Record<RouteModel["difficulty"], string> = {
@@ -78,7 +79,7 @@ export const RouteCard: React.FC<{
         <View style={styles.metaItem}>
           <Clock size={12} color={AndeanTheme.colors.fieldIcon} />
           <Text style={styles.metaText}>
-            {Math.round(route.durationMinutes / 60)} h
+            {formatDurationMinutes(route.durationMinutes)}
           </Text>
         </View>
         <View style={styles.metaItem}>

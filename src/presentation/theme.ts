@@ -44,6 +44,19 @@ export const AndeanTheme = {
     errorBorder: "#FECDD3",
     errorText: "#BE123C",
   },
+  mapPalette: {
+    offlineBackground: "#06231B",
+    offlineWater: "#051712",
+    offlineEarth: "#0E2E24",
+    offlineLandcover: "#153E32",
+    offlineLanduse: "#0E2E24",
+    offlineTransportation: "#1A4537",
+    offlineRoads: "#265D4B",
+    userPuck: "#2563EB",
+    userPuckCone: "#3B82F6",
+    userPuckBorder: "#FFFFFF",
+    markerStroke: "#F9FAFB",
+  },
   typography: {
     fontFamily: "System",
     sizes: {
@@ -71,3 +84,5 @@ export const AndeanTheme = {
     full: 9999,
   },
 };
+
+export const mapPalette = AndeanTheme.mapPalette;

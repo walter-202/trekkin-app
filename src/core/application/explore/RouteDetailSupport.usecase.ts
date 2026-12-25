@@ -1,4 +1,5 @@
 import { ValidateRoutePublicationUseCase } from "../route/PublishRoute.usecase";
+import { estimateRouteOfflineSize } from "../../domain/offline";
 import { decodePolyline6, simplifyRoutePreview } from "../../domain/routePreview";
 import { RoutePreviewSchema } from "../../domain/routePreview.schemas";
 import type { Coordinates, RouteModel } from "../../domain/types";
@@ -29,19 +30,14 @@ export function CheckRouteDownloadAvailabilityUseCase(
   if (!isAuthenticated) return { available: false, reason: "authentication_required" };
   if (route.status !== "published") return { available: false, reason: "route_not_published" };
   if (!route.artifacts) {
-    if (route.waypoints && route.waypoints.length >= 2) {
-      return { available: true };
-    }
     return { available: false, reason: "artifacts_unavailable" };
   }
 
   try {
     ValidateRoutePublicationUseCase(route.id, route.artifacts);
+    estimateRouteOfflineSize(route);
     return { available: true };
   } catch {
-    if (route.waypoints && route.waypoints.length >= 2) {
-      return { available: true };
-    }
     return { available: false, reason: "artifacts_unavailable" };
   }
 }

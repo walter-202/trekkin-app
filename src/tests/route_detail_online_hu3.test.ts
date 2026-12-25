@@ -73,5 +73,20 @@ assert.deepEqual(CheckRouteDownloadAvailabilityUseCase({
   ...publishedRoute,
   artifacts: { ...artifacts(), pmtiles: { ...artifacts().pmtiles, version: 2 } },
 }, true), { available: false, reason: "artifacts_unavailable" });
+assert.deepEqual(CheckRouteDownloadAvailabilityUseCase({
+  ...publishedRoute,
+  artifacts: { ...artifacts(), gpx: { ...artifacts().gpx, byteSize: 0 } },
+}, true), { available: false, reason: "artifacts_unavailable" });
+assert.deepEqual(CheckRouteDownloadAvailabilityUseCase({
+  ...publishedRoute,
+  artifacts: {
+    ...artifacts(),
+    pmtiles: {
+      ...artifacts().pmtiles,
+      byteSize: 128,
+      downloadUrl: "https://cdn.example.com/detail-route/basemap.pmtiles",
+    },
+  },
+}, true), { available: false, reason: "artifacts_unavailable" });
 
 console.log("HU-03 route detail: compact preview, bounded legacy fallback and authenticated paired download gate passed");

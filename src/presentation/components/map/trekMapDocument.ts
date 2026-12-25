@@ -80,8 +80,8 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
       width: 15px;
       height: 15px;
       border-radius: 50%;
-      background: #2563EB;
-      border: 2.5px solid #FFFFFF;
+      background: ${AndeanTheme.mapPalette.userPuck};
+      border: 2.5px solid ${AndeanTheme.mapPalette.userPuckBorder};
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
       pointer-events: none;
     }
@@ -124,8 +124,37 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
       var pending = null;
       var currentPackUrl = null;
       var switchingStyle = false;
+      var pendingStyleLoad = null;
       var warnedMbtiles = false;
       var firstFitDone = false;
+
+      function isTransientMapError(e) {
+        if (e && e.tile) return true;
+        var msg = String((e && e.error && e.error.message) || (e && e.error) || "").toLowerCase();
+        if (!msg) return false;
+        if (
+          msg.indexOf("glyph") !== -1 ||
+          msg.indexOf("sprite") !== -1 ||
+          msg.indexOf("font") !== -1 ||
+          msg.indexOf("pbf") !== -1
+        ) {
+          return true;
+        }
+        if (
+          !currentPackUrl &&
+          e &&
+          (e.sourceId === "esri-imagery" || e.sourceId === "openmaptiles") &&
+          msg.indexOf("pmtiles") === -1 &&
+          (msg.indexOf("failed to fetch") !== -1 ||
+            msg.indexOf("ajaxerror") !== -1 ||
+            msg.indexOf("status of 404") !== -1 ||
+            msg.indexOf("status of 0") !== -1 ||
+            msg.indexOf("tile") !== -1)
+        ) {
+          return true;
+        }
+        return false;
+      }
 
       try {
         if (window.pmtiles && maplibregl.addProtocol) {
@@ -195,9 +224,9 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
         coneWrap.innerHTML = '<svg class="user-cone-svg" viewBox="0 0 96 96">' +
           '<defs>' +
             '<radialGradient id="puck-cone-grad" cx="50%" cy="50%" r="50%">' +
-              '<stop offset="0%" stop-color="#2563EB" stop-opacity="0.55"/>' +
-              '<stop offset="45%" stop-color="#3B82F6" stop-opacity="0.25"/>' +
-              '<stop offset="100%" stop-color="#3B82F6" stop-opacity="0"/>' +
+              '<stop offset="0%" stop-color="${AndeanTheme.mapPalette.userPuck}" stop-opacity="0.55"/>' +
+              '<stop offset="45%" stop-color="${AndeanTheme.mapPalette.userPuckCone}" stop-opacity="0.25"/>' +
+              '<stop offset="100%" stop-color="${AndeanTheme.mapPalette.userPuckCone}" stop-opacity="0"/>' +
             '</radialGradient>' +
           '</defs>' +
           '<path d="M 48 48 L 25 8.16 A 46 46 0 0 1 71 8.16 Z" fill="url(#puck-cone-grad)"/>' +
@@ -327,7 +356,7 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
               "circle-radius": 10,
               "circle-color": circleColor(),
               "circle-stroke-width": 2,
-              "circle-stroke-color": "#F9FAFB"
+              "circle-stroke-color": ${JSON.stringify(AndeanTheme.mapPalette.markerStroke)}
             }
           });
         }
@@ -357,14 +386,14 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
           map.scrollZoom.disable();
           map.touchZoomRotate.disable();
         }
-        if (scene.bounds && (scene.followUser === true || !firstFitDone)) {
+        if (scene.bounds && (scene.followUser !== false || !firstFitDone)) {
           try {
             map.fitBounds(scene.bounds, {
               padding: 40,
               duration: scene.followUser === true ? 0 : 400,
               maxZoom: 15,
             });
-            if (scene.followUser !== true) {
+            if (scene.followUser === false) {
               firstFitDone = true;
             }
           } catch (e) {}
@@ -385,16 +414,22 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
           return;
         }
         switchingStyle = true;
-        map.once("style.load", function () {
+        pendingStyleLoad = function () {
+          pendingStyleLoad = null;
           currentPackUrl = nextUrl;
           switchingStyle = false;
           firstFitDone = false;
           paintScene(pending);
           post({ type: "mapReady", payload: { offlinePackReady: Boolean(nextUrl) } });
-        });
+        };
+        map.once("style.load", pendingStyleLoad);
         try {
           map.setStyle(nextUrl ? offlineStyle(nextUrl) : STYLE);
         } catch (e) {
+          if (pendingStyleLoad) {
+            map.off("style.load", pendingStyleLoad);
+            pendingStyleLoad = null;
+          }
           switchingStyle = false;
           paintScene(pending);
         }
@@ -407,6 +442,14 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
         post({ type: "mapReady", payload: { offlinePackReady: Boolean(currentPackUrl) } });
       });
       map.on("error", function (e) {
+        if (isTransientMapError(e)) return;
+        if (switchingStyle) {
+          if (pendingStyleLoad) {
+            map.off("style.load", pendingStyleLoad);
+            pendingStyleLoad = null;
+          }
+          switchingStyle = false;
+        }
         post({ type: "error", payload: { message: (e && e.error && e.error.message) || "map error" } });
       });
       map.on("click", function (e) {

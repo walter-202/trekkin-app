@@ -75,6 +75,11 @@ async function removeCachedRoute(storage: RouteDetailCacheStorage, routeId: stri
   if (activeKey?.startsWith(`${routePrefix(routeId)}:`)) {
     await storage.removeItem(activeKey);
   }
+  const ids = await readRouteIds(storage);
+  const nextIds = ids.filter((id) => id !== routeId);
+  if (nextIds.length !== ids.length) {
+    await storage.setItem(ROUTE_INDEX_KEY, JSON.stringify(nextIds));
+  }
 }
 
 /** Creates a bounded local cache keyed by route ID and preview version/geometry fingerprint. */
@@ -140,6 +145,10 @@ export function CreateRouteDetailCacheRepository(
       for (const evictedId of ids) {
         if (!nextIds.includes(evictedId)) await removeCachedRoute(storage, evictedId);
       }
+    },
+
+    async remove(routeId: string): Promise<void> {
+      await removeCachedRoute(storage, routeId);
     },
   };
 }

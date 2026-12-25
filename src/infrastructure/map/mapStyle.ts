@@ -1,3 +1,5 @@
+import { AndeanTheme } from "../../presentation/theme";
+
 /**
  * Configuración de estilo MapLibre (HU-03 online, HU-04 pack).
  * Sin API keys. OpenFreeMap sirve vector tiles OSM con estilo JSON MapLibre.
@@ -36,49 +38,49 @@ export function buildOfflineVectorStyle(pmtilesProtocolUrl: string): {
       {
         id: "background",
         type: "background",
-        paint: { "background-color": "#06231B" },
+        paint: { "background-color": AndeanTheme.mapPalette.offlineBackground },
       },
       {
         id: "water",
         type: "fill",
         source: "openmaptiles",
         "source-layer": "water",
-        paint: { "fill-color": "#051712" },
+        paint: { "fill-color": AndeanTheme.mapPalette.offlineWater },
       },
       {
         id: "earth",
         type: "fill",
         source: "openmaptiles",
         "source-layer": "earth",
-        paint: { "fill-color": "#0E2E24" },
+        paint: { "fill-color": AndeanTheme.mapPalette.offlineEarth },
       },
       {
         id: "landcover",
         type: "fill",
         source: "openmaptiles",
         "source-layer": "landcover",
-        paint: { "fill-color": "#153E32" },
+        paint: { "fill-color": AndeanTheme.mapPalette.offlineLandcover },
       },
       {
         id: "landuse",
         type: "fill",
         source: "openmaptiles",
         "source-layer": "landuse",
-        paint: { "fill-color": "#0E2E24" },
+        paint: { "fill-color": AndeanTheme.mapPalette.offlineLanduse },
       },
       {
         id: "transportation",
         type: "line",
         source: "openmaptiles",
         "source-layer": "transportation",
-        paint: { "line-color": "#1A4537", "line-width": 1.2 },
+        paint: { "line-color": AndeanTheme.mapPalette.offlineTransportation, "line-width": 1.2 },
       },
       {
         id: "roads",
         type: "line",
         source: "openmaptiles",
         "source-layer": "roads",
-        paint: { "line-color": "#265D4B", "line-width": 1.4 },
+        paint: { "line-color": AndeanTheme.mapPalette.offlineRoads, "line-width": 1.4 },
       },
     ],
   };

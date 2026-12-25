@@ -5,6 +5,7 @@ import {
   mergePublishedRoutePages,
 } from "../core/application/explore/ListPublishedRoutesPaginated.usecase";
 import { SearchRoutesUseCase } from "../core/application/explore/SearchRoutes.usecase";
+import { RouteFiltersSchema } from "../core/domain/route.schemas";
 import {
   formatModalityLabel,
   parseOptionalRoutePreview,
@@ -105,7 +106,60 @@ async function main(): Promise<void> {
   assert.equal(formatModalityLabel(undefined), "Modalidad no especificada");
   assert.equal(formatModalityLabel("grupal"), "Modalidad no especificada");
 
-  console.log("HU-03 catalog: stable ordering, loaded-set search, pagination ports and legacy previews passed");
+  // HU-13 — filtros avanzados combinables por distancia y duración.
+  const catalogForRanges: RouteModel[] = [
+    { ...route("short-quick", 1, "Sendero Corto"), distanceKm: 9.9, durationMinutes: 120, difficulty: "facil" },
+    { ...route("medium-edge-low", 2, "Cumbre Media"), distanceKm: 10, durationMinutes: 121, difficulty: "moderado" },
+    { ...route("medium-edge-high", 3, "Valle Medio"), distanceKm: 25, durationMinutes: 360, difficulty: "dificil" },
+    { ...route("long-epic", 4, "Travesía Larga"), distanceKm: 25.1, durationMinutes: 361, difficulty: "dificil" },
+  ];
+
+  const byDistShort = await SearchRoutesUseCase({ distanceRange: "short" }, { listPublished: async () => catalogForRanges });
+  assert.deepEqual(byDistShort.map((item) => item.id), ["short-quick"]);
+
+  const byDistMedium = await SearchRoutesUseCase({ distanceRange: "medium" }, { listPublished: async () => catalogForRanges });
+  assert.deepEqual(byDistMedium.map((item) => item.id), ["medium-edge-low", "medium-edge-high"]);
+
+  const byDistLong = await SearchRoutesUseCase({ distanceRange: "long" }, { listPublished: async () => catalogForRanges });
+  assert.deepEqual(byDistLong.map((item) => item.id), ["long-epic"]);
+
+  const byDurShort = await SearchRoutesUseCase({ durationRange: "short" }, { listPublished: async () => catalogForRanges });
+  assert.deepEqual(byDurShort.map((item) => item.id), ["short-quick"]);
+
+  const byDurMedium = await SearchRoutesUseCase({ durationRange: "medium" }, { listPublished: async () => catalogForRanges });
+  assert.deepEqual(byDurMedium.map((item) => item.id), ["medium-edge-low", "medium-edge-high"]);
+
+  const byDurLong = await SearchRoutesUseCase({ durationRange: "long" }, { listPublished: async () => catalogForRanges });
+  assert.deepEqual(byDurLong.map((item) => item.id), ["long-epic"]);
+
+  const combined = await SearchRoutesUseCase(
+    {
+      texto: "valle",
+      dificultad: "dificil",
+      distanceRange: "medium",
+      durationRange: "medium",
+    },
+    { listPublished: async () => catalogForRanges },
+  );
+  assert.deepEqual(combined.map((item) => item.id), ["medium-edge-high"]);
+
+  const conflicting = await SearchRoutesUseCase(
+    {
+      texto: "valle",
+      dificultad: "facil",
+      distanceRange: "medium",
+      durationRange: "medium",
+    },
+    { listPublished: async () => catalogForRanges },
+  );
+  assert.deepEqual(conflicting, []);
+
+  assert.equal(RouteFiltersSchema.parse({}).distanceRange, "all");
+  assert.equal(RouteFiltersSchema.parse({}).durationRange, "all");
+  assert.throws(() => RouteFiltersSchema.parse({ distanceRange: "ultra" }));
+  assert.throws(() => RouteFiltersSchema.parse({ durationRange: "brief" }));
+
+  console.log("HU-03/HU-13 catalog: stable ordering, loaded-set search, pagination ports, advanced range filters and legacy previews passed");
 }
 
 main().catch((error: unknown) => {

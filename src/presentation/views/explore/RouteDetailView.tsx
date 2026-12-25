@@ -7,9 +7,10 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
-import { ChevronLeft, Share2, Download, CheckCircle2, Activity } from "lucide-react-native";
+import { ChevronLeft, Share2, Download, CheckCircle2, Activity, RefreshCw } from "lucide-react-native";
 import type { RouteModel } from "../../../core/domain/types";
 import type { OfflineRoute } from "../../../core/domain/offline";
+import { isOfflinePackOutdated } from "../../../core/domain/offline";
 import { formatModalityLabel } from "../../../core/domain/routeCatalog";
 import type { OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
 import { GetRouteDetailWithCacheUseCase } from "../../../core/application/explore/GetRouteDetailWithCache.usecase";
@@ -85,6 +86,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
   const [packReady, setPackReady] = useState(false);
   const sharePendingRef = useRef(false);
   const [downloaded, setDownloaded] = useState(false);
+  const [offlineRecord, setOfflineRecord] = useState<OfflineRoute | null>(null);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
@@ -97,6 +99,13 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
       ? CheckRouteDownloadAvailabilityUseCase(route, isAuthenticated)
       : { available: false as const, reason: "route_not_published" as const },
     [route, isAuthenticated],
+  );
+  const packOutdated = useMemo(
+    () =>
+      offlineRecord && route
+        ? isOfflinePackOutdated(offlineRecord, route)
+        : { outdated: false },
+    [offlineRecord, route],
   );
 
   /**
@@ -141,6 +150,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
       setLoading(true);
       setError(null);
       setDownloaded(false);
+      setOfflineRecord(null);
       setDownloadOpen(false);
       setDownloadMessage(null);
       setCacheMessage(null);
@@ -151,6 +161,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
             getCached: (id) => routeDetailCache.get(id),
             getById: (id) => routeService.getRouteById(id),
             saveCached: (detail) => routeDetailCache.save(detail),
+            removeCached: (id) => routeDetailCache.remove(id),
           },
           (detail, source) => {
             if (!alive) return;
@@ -165,14 +176,18 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
         );
       } catch (err: any) {
         if (alive) {
+          setRoute(null);
           setError(err?.message ?? "No se pudo cargar la ruta.");
         }
       } finally {
         if (alive) setLoading(false);
       }
-      // HU-04: ¿ya está descargada en el dispositivo?
-      const isCached = await tileCacheDB.isDownloaded(routeId);
-      if (alive) setDownloaded(isCached);
+      // HU-04: ¿ya está descargada en el dispositivo? (y comparar versión/SHA).
+      const storedRecord = await tileCacheDB.get(routeId);
+      if (alive) {
+        setOfflineRecord(storedRecord);
+        setDownloaded(storedRecord !== null);
+      }
     })();
     return () => {
       alive = false;
@@ -204,15 +219,17 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
   if (error || !route) {
     return (
       <View style={styles.container}>
-        <Pressable
-          onPress={onBack}
-          style={styles.backBtn}
-          accessibilityLabel="Volver al catálogo"
-        >
-          <ChevronLeft size={16} color={AndeanTheme.colors.text} />
-          <Text style={styles.backText}>Catálogo</Text>
-        </Pressable>
-        <Banner tone="error" message={error ?? "Ruta no disponible."} />
+        <View style={styles.errorInner}>
+          <Pressable
+            onPress={onBack}
+            style={styles.backBtn}
+            accessibilityLabel="Volver al catálogo"
+          >
+            <ChevronLeft size={16} color={AndeanTheme.colors.text} />
+            <Text style={styles.backText}>Catálogo</Text>
+          </Pressable>
+          <Banner tone="error" message={error ?? "Ruta no disponible."} />
+        </View>
       </View>
     );
   }
@@ -221,7 +238,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
     <ScreenShell
       body="none"
       header={
-        <>
+        <View style={styles.headerInner}>
           <View style={styles.topBar}>
             <Pressable
               onPress={onBack}
@@ -250,7 +267,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
               </Text>
             </View>
           </View>
-        </>
+        </View>
       }
     >
       <ScrollView
@@ -318,16 +335,24 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
             onPress={requestDownload}
             style={styles.actionBtn}
             accessibilityRole="button"
-            accessibilityLabel="Descargar ruta para uso offline"
+            accessibilityLabel={
+              packOutdated.outdated
+                ? "Actualizar paquete offline de la ruta"
+                : "Descargar ruta para uso offline"
+            }
           >
-            <Download
-              size={18}
-              color={
-                downloaded
-                  ? AndeanTheme.colors.primaryDark
-                  : AndeanTheme.colors.inkSecondary
-              }
-            />
+            {packOutdated.outdated ? (
+              <RefreshCw size={18} color={AndeanTheme.colors.amber} />
+            ) : (
+              <Download
+                size={18}
+                color={
+                  downloaded
+                    ? AndeanTheme.colors.primaryDark
+                    : AndeanTheme.colors.inkSecondary
+                }
+              />
+            )}
           </Pressable>
         </View>
         {downloadMessage ? (
@@ -414,15 +439,25 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
         ) : (
           <View style={styles.downloadBox}>
             {downloaded ? (
-              <View style={styles.downloadedRow}>
-                <CheckCircle2
-                  size={14}
-                  color={AndeanTheme.colors.primaryDark}
-                />
-                <Text style={styles.downloadedText}>
-                  Ruta descargada · disponible sin conexión
-                </Text>
-              </View>
+              packOutdated.outdated ? (
+                <View style={styles.outdatedRow}>
+                  <RefreshCw size={14} color={AndeanTheme.colors.amber} />
+                  <Text style={styles.outdatedText}>
+                    Actualización disponible
+                    {packOutdated.reason ? ` · ${packOutdated.reason}` : ""}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.downloadedRow}>
+                  <CheckCircle2
+                    size={14}
+                    color={AndeanTheme.colors.primaryDark}
+                  />
+                  <Text style={styles.downloadedText}>
+                    Ruta descargada · disponible sin conexión
+                  </Text>
+                </View>
+              )
             ) : null}
             <Button
               title="Iniciar recorrido (GPS)"
@@ -434,11 +469,25 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
             />
             <Button
               title={
-                downloaded ? "Volver a descargar ruta" : "Descargar ruta (offline)"
+                packOutdated.outdated
+                  ? "Actualizar pack offline"
+                  : downloaded
+                    ? "Volver a descargar ruta"
+                    : "Descargar ruta (offline)"
               }
-              icon={<Download size={16} color={AndeanTheme.colors.white} />}
+              icon={
+                packOutdated.outdated ? (
+                  <RefreshCw size={16} color={AndeanTheme.colors.white} />
+                ) : (
+                  <Download size={16} color={AndeanTheme.colors.white} />
+                )
+              }
               onPress={requestDownload}
-              accessibilityLabel="Descargar ruta para consulta offline"
+              accessibilityLabel={
+                packOutdated.outdated
+                  ? "Actualizar pack offline de la ruta"
+                  : "Descargar ruta para consulta offline"
+              }
             />
           </View>
         )}
@@ -456,7 +505,7 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
             onClose={() => setDownloadOpen(false)}
             onCompleted={(record: OfflineRoute) => {
               setDownloaded(true);
-              void record;
+              setOfflineRecord(record);
             }}
           />
         ) : null}
@@ -467,8 +516,23 @@ export const RouteDetailView: React.FC<RouteDetailViewProps> = ({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
+  errorInner: {
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
+    padding: AndeanTheme.spacing.xl,
+    gap: AndeanTheme.spacing.md,
+  },
+  headerInner: {
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
+  },
   sheetScroll: { flex: 1 },
   content: {
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
     paddingHorizontal: AndeanTheme.spacing.xl,
     paddingTop: AndeanTheme.spacing.xl,
     paddingBottom: AndeanTheme.spacing.xxl,
@@ -688,6 +752,21 @@ const styles = StyleSheet.create({
   },
   downloadedText: {
     color: AndeanTheme.colors.primaryDark,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  outdatedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: AndeanTheme.colors.warningSoft,
+    borderRadius: AndeanTheme.borderRadius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  outdatedText: {
+    flex: 1,
+    color: AndeanTheme.colors.ink,
     fontSize: 12,
     fontWeight: "700",
   },

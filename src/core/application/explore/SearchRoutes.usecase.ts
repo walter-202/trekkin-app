@@ -30,6 +30,26 @@ function matchesTexto(route: RouteModel, texto: string): boolean {
   return q.split(/\s+/).every((word) => haystack.includes(word));
 }
 
+function matchesDistanceRange(
+  distanceKm: number,
+  range: RouteFilters["distanceRange"],
+): boolean {
+  if (range === "short") return distanceKm < 10;
+  if (range === "medium") return distanceKm >= 10 && distanceKm <= 25;
+  if (range === "long") return distanceKm > 25;
+  return true;
+}
+
+function matchesDurationRange(
+  durationMinutes: number,
+  range: RouteFilters["durationRange"],
+): boolean {
+  if (range === "short") return durationMinutes <= 120;
+  if (range === "medium") return durationMinutes > 120 && durationMinutes <= 360;
+  if (range === "long") return durationMinutes > 360;
+  return true;
+}
+
 export async function SearchRoutesUseCase(
   rawFilters: Partial<RouteFilters>,
   ports: SearchRoutesPorts,
@@ -37,6 +57,8 @@ export async function SearchRoutesUseCase(
   const filters = RouteFiltersSchema.parse({
     texto: rawFilters.texto ?? "",
     dificultad: rawFilters.dificultad,
+    distanceRange: rawFilters.distanceRange ?? "all",
+    durationRange: rawFilters.durationRange ?? "all",
     distanciaMinKm: rawFilters.distanciaMinKm,
     distanciaMaxKm: rawFilters.distanciaMaxKm,
     region: rawFilters.region,
@@ -48,6 +70,10 @@ export async function SearchRoutesUseCase(
   return all.filter((route) => {
     if (route.status !== "published") return false;
     if (filters.dificultad && route.difficulty !== filters.dificultad)
+      return false;
+    if (!matchesDistanceRange(route.distanceKm, filters.distanceRange))
+      return false;
+    if (!matchesDurationRange(route.durationMinutes, filters.durationRange))
       return false;
     if (
       filters.distanciaMinKm !== undefined &&

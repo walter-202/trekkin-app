@@ -8,11 +8,22 @@ import { RoutePreviewSchema } from "./routePreview.schemas";
  * detalle con descripción/inicio/final/métricas/características/puntos relevantes.
  */
 
+const downloadUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(2048)
+  .refine((url) => url.startsWith("https://"), {
+    message: "downloadUrl debe ser HTTPS",
+  })
+  .optional();
+
 const coordinateSchema = z.object({
   lat: z.number().min(-90, "Latitud inválida").max(90, "Latitud inválida"),
   lng: z.number().min(-180, "Longitud inválida").max(180, "Longitud inválida"),
   altitude: z.number().optional(),
   timestamp: z.number().optional(),
+  accuracy: z.number().min(0).optional(),
 });
 
 const pointSchema = z.object({
@@ -77,6 +88,7 @@ export const RouteSchema = z.object({
     .max(100)
     .default([]),
   photos: z.array(z.string().max(500)).max(50).default([]),
+  coverImageUrl: z.string().max(2048).optional(),
   artifacts: z
     .object({
       version: z.number().int().positive(),
@@ -87,6 +99,7 @@ export const RouteSchema = z.object({
         fileName: z.literal("route.gpx"),
         mimeType: z.literal("application/gpx+xml"),
         byteSize: z.number().int().nonnegative(),
+        downloadUrl: downloadUrlSchema,
         sha256: z.string().trim().regex(/^[0-9a-fA-F]{64}$/).optional(),
         status: z.enum(["pending", "uploading", "uploaded", "failed"]),
         updatedAt: z.number(),
@@ -99,6 +112,7 @@ export const RouteSchema = z.object({
         fileName: z.literal("basemap.pmtiles"),
         mimeType: z.literal("application/vnd.pmtiles"),
         byteSize: z.number().int().nonnegative(),
+        downloadUrl: downloadUrlSchema,
         sha256: z.string().trim().regex(/^[0-9a-fA-F]{64}$/).optional(),
         status: z.enum(["pending", "uploading", "uploaded", "failed"]),
         updatedAt: z.number(),
@@ -110,14 +124,32 @@ export const RouteSchema = z.object({
 
 export type RouteValidated = z.infer<typeof RouteSchema>;
 
+export const RouteDistanceRangeSchema = z.enum([
+  "all",
+  "short",
+  "medium",
+  "long",
+]);
+export type RouteDistanceRange = z.infer<typeof RouteDistanceRangeSchema>;
+
+export const RouteDurationRangeSchema = z.enum([
+  "all",
+  "short",
+  "medium",
+  "long",
+]);
+export type RouteDurationRange = z.infer<typeof RouteDurationRangeSchema>;
+
 /**
- * Parámetros de búsqueda/filtro (HU-03 C3/C4).
+ * Parámetros de búsqueda/filtro (HU-03 C3/C4 + HU-13).
  * Todo opcional; la UI solo envía lo que el usuario selecciona.
  */
 export const RouteFiltersSchema = z
   .object({
     texto: z.string().trim().max(200).default(""),
     dificultad: z.enum(["facil", "moderado", "dificil", "experto"]).optional(),
+    distanceRange: RouteDistanceRangeSchema.default("all"),
+    durationRange: RouteDurationRangeSchema.default("all"),
     distanciaMinKm: z
       .number()
       .min(0, "La distancia mínima no puede ser negativa")
