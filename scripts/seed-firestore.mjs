@@ -11,7 +11,11 @@ import cfg from '../firebase-applet-config.json' with { type: 'json' };
 
 const API = 'https://identitytoolkit.googleapis.com/v1';
 const FS = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/${cfg.firestoreDatabaseId}/documents`;
-const PASSWORD = process.env.SEED_TEST_PASSWORD || 'Trekkin2026-Test';
+const PASSWORD = process.env.SEED_TEST_PASSWORD?.trim();
+if (!PASSWORD) {
+  console.error('Error: variable de entorno SEED_TEST_PASSWORD no definida. Ejecuta con SEED_TEST_PASSWORD="<clave>" npm run seed:test');
+  process.exit(1);
+}
 
 const ADMINS = [
   { email: 'wfernando.aguilarm@gmail.com', displayName: 'Fernando Aguilar', username: 'wfernando', summitsCount: 48, gpsAccuracy: '±1.2m RTK' },
@@ -74,31 +78,44 @@ function userFields(uid, admin, role) {
 
 (async () => {
   console.log('Seed de prueba HU-01/02: 4 admins (Auth + Firestore). Clave temporal de prueba, NO usar en prod.\n');
-  // wfernando primero: su email tiene bypass de admin en firestore.rules y puede promover al resto.
+  // Sin bypass por correo en firestore.rules: el primer admin debe existir en Firestore
+  // (asignado desde Firebase Console / Admin SDK) para poder promover al resto.
   const sessions = [];
   for (const admin of ADMINS) {
     const s = await authToken(admin.email);
     sessions.push({ admin, ...s });
     console.log(`  ${s.created ? 'creado ' : 'existía'} ${admin.email} uid=${s.uid}`);
   }
-  // Fase 1: cada uno crea SU propio doc (las reglas exigen request.auth.uid == userId).
-  // Rol 'user' para todos salvo wfernando (su email permite role admin directo).
+  // Fase 1: cada uno crea SU propio doc con rol 'user' (las reglas exigen request.auth.uid == userId).
   for (const s of sessions) {
     const existing = await getDoc(s.idToken, s.uid);
     if (!existing) {
-      const role = s.admin.email.toLowerCase() === ADMINS[0].email.toLowerCase() ? 'admin' : 'user';
-      await patchDoc(s.idToken, s.uid, userFields(s.uid, s.admin, role));
-      console.log(`  doc creado (${role}): ${s.admin.email}`);
+      await patchDoc(s.idToken, s.uid, userFields(s.uid, s.admin, 'user'));
+      console.log(`  doc creado (user): ${s.admin.email}`);
     } else {
       console.log(`  doc existía: ${s.admin.email} rol=${existing.fields?.role?.stringValue}`);
     }
   }
-  // Fase 2: wfernando (admin) promueve a 'admin' a quien siga en 'user'.
-  const owner = sessions[0];
+  // Fase 2: busca un admin ya autorizado en Firestore para promover al resto.
+  let promoter = null;
   for (const s of sessions) {
-    const current = await getDoc(owner.idToken, s.uid);
+    const current = await getDoc(s.idToken, s.uid);
+    if (current?.fields?.role?.stringValue === 'admin') {
+      promoter = s;
+      break;
+    }
+  }
+  if (!promoter) {
+    console.log(
+      '\nNota: ninguno de los 4 docs tiene rol admin todavía (firestore.rules no usa bypass por email).'
+      + `\nAsigna role="admin" manualmente en Firebase Console → Firestore → users/${sessions[0].uid} y vuelve a ejecutar este seed para promover al resto.`
+    );
+    return;
+  }
+  for (const s of sessions) {
+    const current = await getDoc(promoter.idToken, s.uid);
     if (current?.fields?.role?.stringValue !== 'admin') {
-      await patchDoc(owner.idToken, s.uid, { role: F.str('admin') });
+      await patchDoc(promoter.idToken, s.uid, { role: F.str('admin') });
       console.log(`  promovido a admin: ${s.admin.email}`);
     } else {
       console.log(`  ya era admin: ${s.admin.email}`);

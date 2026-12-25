@@ -10,14 +10,13 @@ service firebase.storage {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'wfernando.aguilarm@gmail.com' ||
-        (firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin')
-      );
+      return isSignedIn() &&
+        firestore.exists(/databases/ai-studio-trekkingbolivia-1ecbcee3-c0a9-40f1-afd9-79c9d37c0926/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/ai-studio-trekkingbolivia-1ecbcee3-c0a9-40f1-afd9-79c9d37c0926/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
     function routeDoc(routeId) {
-      return firestore.get(/databases/(default)/documents/routes/$(routeId));
+      return firestore.get(/databases/ai-studio-trekkingbolivia-1ecbcee3-c0a9-40f1-afd9-79c9d37c0926/documents/routes/$(routeId));
     }
 
     function canReadPublishedRoute(routeId) {

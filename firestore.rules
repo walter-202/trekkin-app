@@ -33,14 +33,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'wfernando.aguilarm@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         getUserData().role == 'admin')
-      );
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getUserData().role == 'admin';
     }
 
-    // Sin HU-09 no hay rol moderador: la revisión de rutas la hace el admin.
+    // HU-09 = compartir ruta recién grabada; sin rol moderador, la revisión de rutas la hace el admin.
 
     // Entity validation blueprints
     function isValidUser(data) {
@@ -56,6 +54,15 @@ service cloud.firestore {
              (!('gpsAccuracy' in data) || (data.gpsAccuracy is string && data.gpsAccuracy.size() <= 80));
     }
 
+    function isValidRoutePoint(point) {
+      return point is map &&
+             point.keys().hasAll(['name', 'lat', 'lng']) &&
+             point.keys().hasOnly(['name', 'lat', 'lng']) &&
+             point.name is string && point.name.size() > 0 && point.name.size() <= 150 &&
+             point.lat is number && point.lat >= -90 && point.lat <= 90 &&
+             point.lng is number && point.lng >= -180 && point.lng <= 180;
+    }
+
     function isValidRoute(data) {
       return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
@@ -65,6 +72,12 @@ service cloud.firestore {
              data.distanceKm is number && data.distanceKm >= 0 &&
              (!('description' in data) || (data.description is string && data.description.size() <= 5000)) &&
              (!('region' in data) || (data.region is string && data.region.size() <= 150)) &&
+             (!('startPoint' in data) || isValidRoutePoint(data.startPoint)) &&
+             (!('endPoint' in data) || isValidRoutePoint(data.endPoint)) &&
+             (!('elevationGainM' in data) || (data.elevationGainM is number && data.elevationGainM >= 0)) &&
+             (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 2048 && data.coverImageUrl.matches('^https://[^\\s]+$'))) &&
+             (!('isOfflineCached' in data) || data.isOfflineCached is bool) &&
+             (!('estimatedOfflineSizeMB' in data) || (data.estimatedOfflineSizeMB is number && data.estimatedOfflineSizeMB >= 0)) &&
              (!('modality' in data) || (data.modality in ['solo', 'acompañado'])) &&
              (!('isPrivate' in data) || data.isPrivate is bool) &&
              (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 150)) &&
@@ -106,12 +119,15 @@ service cloud.firestore {
     // contract for the paired Storage objects used by the offline bundle.
     function isValidRouteArtifact(data, kind, expectedName, expectedMime, requireUploaded) {
       return data is map &&
+             data.keys().hasAll(['kind', 'version', 'storagePath', 'fileName', 'mimeType', 'byteSize', 'status', 'updatedAt']) &&
+             data.keys().hasOnly(['kind', 'version', 'storagePath', 'fileName', 'mimeType', 'byteSize', 'downloadUrl', 'sha256', 'status', 'updatedAt', 'error']) &&
              data.kind == kind &&
              data.fileName == expectedName &&
              data.mimeType == expectedMime &&
              data.version is int && data.version >= 1 &&
-             data.storagePath is string &&
+             data.storagePath is string && data.storagePath.size() > 0 && data.storagePath.size() <= 500 &&
              data.byteSize is number && data.byteSize >= 0 && data.byteSize <= 524288000 &&
+             (!('downloadUrl' in data) || (data.downloadUrl is string && data.downloadUrl.size() <= 2048 && data.downloadUrl.matches('^https://[^\\s]+$'))) &&
              (!('sha256' in data) || (data.sha256 is string && data.sha256.matches('^[0-9a-fA-F]{64}$'))) &&
              data.status in ['pending', 'uploading', 'uploaded', 'failed'] &&
              (!requireUploaded || data.status == 'uploaded') &&
@@ -153,7 +169,8 @@ service cloud.firestore {
                 (!('error' in data.gpx) || (data.gpx.error is string && data.gpx.error.size() <= 500))
               )) &&
               // HU-12 — paradas con foto local (solo metadatos + URIs, ≤100).
-              (!('checkpoints' in data) || (data.checkpoints is list && data.checkpoints.size() <= 100));
+              (!('checkpoints' in data) || (data.checkpoints is list && data.checkpoints.size() <= 100)) &&
+              (!('origin' in data) || data.origin in ['route', 'plan', 'free']);
     }
 
     function isValidReview(data) {
@@ -177,7 +194,8 @@ service cloud.firestore {
 
     // Users collection rules (PII, Role protection, Self-management)
     match /users/{userId} {
-      allow get, list: if isSignedIn();
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
                        request.auth.uid == userId &&
@@ -194,7 +212,11 @@ service cloud.firestore {
                           incoming().role == existing().role &&
                           incoming().isBlocked == existing().isBlocked &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'summitsCount', 'gpsAccuracy']))
-                         || isAdmin()
+                         || (isAdmin() &&
+                             incoming().uid == existing().uid &&
+                             (userId != request.auth.uid ||
+                              (incoming().role == existing().role &&
+                               incoming().isBlocked == existing().isBlocked)))
                        );
       allow delete: if isAdmin();
     }
@@ -219,9 +241,9 @@ service cloud.firestore {
                          (resource.data.creatorId == request.auth.uid &&
                           incoming().creatorId == existing().creatorId &&
                           incoming().id == existing().id &&
-                          incoming().status != 'published' &&
-                           (existing().status == 'draft' || existing().status == 'rejected' ||
-                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'waypoints', 'checkpoints', 'photos', 'updatedAt', 'startPoint', 'endPoint', 'distanceKm', 'durationMinutes', 'difficulty', 'modality', 'region', 'isPrivate'])))
+                          existing().status in ['draft', 'rejected'] &&
+                          incoming().status in ['draft', 'in_review'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'waypoints', 'checkpoints', 'photos', 'coverImageUrl', 'updatedAt', 'startPoint', 'endPoint', 'distanceKm', 'durationMinutes', 'elevationGainM', 'difficulty', 'modality', 'region', 'isPrivate', 'isOfflineCached', 'estimatedOfflineSizeMB']))
                          || isAdmin()
                        );
       allow delete: if isSignedIn() &&
@@ -250,7 +272,7 @@ service cloud.firestore {
       }
     }
 
-    // Reviews collection rules (Auditing — sin HU-09 solo el admin las emite)
+    // Reviews collection rules (Auditing — HU-09 es compartir ruta recién grabada; sin rol moderador solo el admin las emite)
     match /reviews/{reviewId} {
       allow get, list: if isSignedIn();
       allow create: if isAdmin() &&

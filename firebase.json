@@ -1,5 +1,6 @@
 {
   "firestore": {
+    "database": "ai-studio-trekkingbolivia-1ecbcee3-c0a9-40f1-afd9-79c9d37c0926",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
