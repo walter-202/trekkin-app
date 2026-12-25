@@ -64,4 +64,4 @@ Complete HU-10's documented gap by allowing administrators to browse and filter 
 
 ## Next Step
 
-Obtain explicit authorization for the configured live Firestore target and credential/session before rerunning `npm test`, and complete the Expo Go admin pagination scenario plus human UI/diff review. No remote operations or PR are authorized.
+Obtain explicit authorization for the configured live Firestore target and credential/session before rerunning `npm test` (or split `test:live` from pure suites), add search debounce + internal role checks (`BK-065`), and complete the Expo Go admin pagination scenario (>50 users) plus human UI/diff review. No remote operations or PR are authorized.

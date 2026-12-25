@@ -112,7 +112,7 @@ El alcance es **descriptivo**: se describen la situación actual del flujo de pl
 
 **Guía de criterios de aceptación por historia de usuario** (plantilla en `docs/USER_STORIES.md`): cada HU define narrativa, criterios DoD y evidencia técnica. Es el instrumento de trazabilidad entre necesidad, implementación y prueba.
 
-> **Nota de integridad académica.** Si la cátedra exige entrevistas de levantamiento, deben adjuntarse en [Anexos](05-ui-bibliografia-anexos.md) y reflejarse en el §1–§5 del marco práctico. Este borrador **no inventa** entrevistas ni nombres de entrevistados.
+> **Nota de integridad académica.** Si la cátedra exige entrevistas de levantamiento, deben adjuntarse en [Anexos](03-ui-bibliografia-anexos.md) y reflejarse en el §1–§5 del marco práctico. Este borrador **no inventa** entrevistas ni nombres de entrevistados.
 
 ---
 
@@ -142,7 +142,7 @@ El alcance es **descriptivo**: se describen la situación actual del flujo de pl
 | MapLibre GL + OpenFreeMap             | Mapa vectorial sin llaves de Google      |
 | `expo-location` + Task Manager        | GPS en primer plano y background         |
 | GPX 1.1 / PMTiles / GeoJSON           | Tracks, packs offline y capas de usuario |
-| Jest (`npm test`) + `tsc --noEmit`    | Suites y lint tipado                     |
+| `tsx` (`npm test`) + `tsc --noEmit`   | Suites (**32/32** ejecutadas en `npm test`) y lint tipado |
 
 ---
 
@@ -158,13 +158,13 @@ Se usa Expo en modo managed (sin eject). Los permisos de ubicación y la grabaci
 
 ### 7.3 Autenticación y control de acceso
 
-Firebase Auth provee registro y sesión; el rol (`user` | `admin`) y el bloqueo (`isBlocked`) se resuelven desde Firestore y se refuerzan en `firestore.rules`. No existe rol “moderador” en el alcance vigente (HU-09 fue eliminada por el equipo). Los fallbacks locales de auth solo aplican ante error de red (`isNetworkError`), nunca ante credencial inválida.
+Firebase Auth provee registro y sesión; el rol (`user` | `admin`) y el bloqueo (`isBlocked`) se resuelven desde Firestore y se refuerzan en `firestore.rules`. No existe rol “moderador” en el alcance vigente (**HU-09** corresponde a compartir ruta recién grabada, RF-36/RF-37). Los fallbacks locales de auth solo aplican ante error de red (`isNetworkError`), nunca ante credencial inválida.
 
 ### 7.4 Mapas: una sola capa de render
 
 `TrekMap` es el único componente de mapa. En web usa MapLibre GL JS en el DOM; en Expo Go, el mismo GL JS dentro de `react-native-webview`. El estilo base es OpenFreeMap (datos OSM, sin API keys). Quedan prohibidos `react-native-maps` y un segundo motor de mapas. El offline se resuelve con **un archivo PMTiles por ruta** más el GPX de la traza, no con miles de teselas PNG sueltas.
 
-### 7.5 FormatOS GPS e intercambio
+### 7.5 Formatos GPS e intercambio
 
 - **GPX 1.1:** estándar de intercambio (Garmin, Strava, Wikiloc); parseo y generación en `trackFormats.ts`.
 - **GeoJSON:** capa de usuario para MapLibre (`toGeoJSON`).
@@ -177,7 +177,7 @@ No se persisten arrays grandes de puntos GPS ni subcolecciones `points/{chunk}` 
 
 ### 7.7 Scrum (resumen metodológico)
 
-Scrum organiza el trabajo en **Product Backlog** priorizado, **sprints** de duración fija (en este proyecto: 2 semanas), **Daily**, **Review** y **Retrospectiva**. El incremento de cada sprint debe ser potencialmente entregable. La priorización MoSCoW (Must / Should / Could / Won't) agrupa los ítems del backlog. El detalle de la planificación de Trekkin está en [02-marco-practico.md](02-marco-practico.md) y [03-sprints.md](03-sprints.md).
+Scrum organiza el trabajo en **Product Backlog** priorizado, **sprints** de duración fija (en este proyecto: 5 sprints de 2 semanas agrupados en 3 macro-entregas en `USER_STORIES.md`), **Daily**, **Review** y **Retrospectiva**. El incremento de cada sprint debe ser potencialmente entregable. La priorización MoSCoW (Must / Should / Could / Won't) agrupa los ítems del backlog. El detalle de la planificación de Trekkin está en [02-marco-practico.md](02-marco-practico.md) y [03-sprints.md](03-sprints.md).
 
 ---
 

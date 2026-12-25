@@ -53,4 +53,4 @@ Implement the authorized separation between the HU-03 connected catalog/detail f
 
 ## Next step
 
-Next: validate the Firebase Emulator/Storage and Expo Go/device/web UI gates; HU-03 remains 90% and HU-04 80% until those checks and human UI review are completed. Any remote delivery remains the user's decision.
+Post-merge note (`0ea1829`): QA and code audit identified `TrekMap.web.tsx:359-374` (`mapTheme`), missing published composite index in `firestore.indexes.json`, `App.tsx:39` (`isGuest`), `RouteDetailSupport` fallback on `waypoints`, `RouteSchema` stripped fields, and `GetRouteDetailWithCache` stale unpublished retention — fixes tracked in `docs/BACKLOG.md` (`BK-061`, `BK-064`). Validate the Firebase Emulator/Storage and Expo Go/device/web UI gates afterward. Any remote delivery remains the user's decision.

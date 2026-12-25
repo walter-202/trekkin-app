@@ -2,7 +2,7 @@
 
 > Documento canónico del plan de corrección/reescritura de la grabación GPS.
 > Fecha: 2026-09-24 · Alcance: HU-08 (grabar ruta con GPS) + sync de Firestore + plataforma.
-> Estado: **P1-1 y P1-3 implementados en `ccpj`; pendiente validación en Expo Go/dispositivo.**
+> Estado: **P1-1, P1-3 y fixes P0/P1 de auditoría (`BK-062`/`BK-066`) corregidos en código (`npm test` 32/32, `tsc` 0); pendiente validación en Expo Go/dispositivo.**
 
 ## 1. Diagnóstico actual
 
@@ -27,7 +27,7 @@
 | `followUser` free                 | Fit inicial único en map web/WebView; las actualizaciones GPS no repiten `fitBounds` en free                                | El usuario conserva pan/zoom sin recentrado continuo                            |
 | Semilla sin punto fijo            | `recordedPoints: []` al iniciar (no siembra 1 punto)                                                                        | Evita que el 1er fix real se descarte por "demasiado cerca" de una semilla mala |
 | 3 intentos de fix                 | `FreeRecordView` reintenta `getCurrentPosition` hasta que `seedQualityCheck` pase                                           | Mayor probabilidad de semilla válida                                            |
-| `seedQualityCheck` estricto       | `accuracy == null` cuenta como `low_accuracy`; `fixTimestamp == null` → `stale`                                             | Fix sin calidad no arranca la sesión                                            |
+| `seedQualityCheck` actual | En `StartFreeRecording.usecase.ts:33-42`, `fixTimestamp == null` usa `now` (fresco) y `accuracy == null` pasa como válido (comportamiento actual documentado; endurecer solo si el equipo acuerda bloquear fixes sin metadata) | Evita rechazar falsamente fixes web/emulador sin metadata |
 
 ### Causas probables en `main` (por archivo)
 
@@ -38,7 +38,8 @@
 | S1 (iOS)        | `getCurrentPosition` falla (permiso/timeout) o `startFreeRecording` lanza (`BeginTracking`, SQLite header); un solo intento de fix                                                                                                                                          | `src/presentation/views/record/FreeRecordView.tsx:47-85`                                                                              |
 | S3 (sha256)     | `setDoc` recibe `sha256: undefined` en `gpx` (receipt local sin hash y `pendingGpxMetadata` propagado); Firestore rechaza `undefined` aunque Zod lo marque opcional                                                                                                         | `src/infrastructure/database/activityService.ts:21-37`, `src/core/application/activity/activityGpx.ts`, `useActivityStore.ts:274-327` |
 | S4 (background) | Expo Go no permite background location real; requiere development build                                                                                                                                                                                                     | `app.json`, `eas.json` (perfil `development` ya existe)                                                                               |
-| —               | Deps fuera de versión esperada por SDK 57                                                                                                                                                                                                                                   | `package.json` (`expo ~57.0.24` → `~57.0.25` + 4 paquetes)                                                                            |
+| —               | Hallazgos auditoría `0ea1829` (**corregidos en código** `BK-062`/`BK-066`) | `activityGpxService.ts` (fallback RAM eliminado), `useActivityStore.ts` (sin truncado 300 pts sin SQLite), `TrackingView.tsx` (GPS vivo en unmount), `StartRecordingFromPlan.usecase.ts` (`recordedPoints: []`) | `activityGpxService.ts`, `useActivityStore.ts`, `TrackingView.tsx`, `StartRecordingFromPlan.usecase.ts` |
+| —               | Deps fuera de versión esperada por SDK 57                                                                                                                                                                                                    | `package.json` (`expo ~57.0.24` → `~57.0.25` + 4 paquetes)                                                                            |
 
 ## 2. Backlog priorizado
 
@@ -46,9 +47,9 @@
 
 | ID       | Tarea                                                                                                                                                                                                                                                                    | Archivos                                                                                                   | Aceptación                                                                    |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **P0-1** | ✅ **Hecho (2026-09-24):** fix `gpx.sha256: undefined` — `definedOnly` en `transition()` omite claves `undefined`; `stripUndefined` sanea `setDoc` recursivo (incl. arrays)                                                                                              | `activityService.ts`, `activityGpx.ts`, `sanitizeDoc.ts` (nuevo), `activity_gpx_storage.test.ts` (2 casos) | ✅ `npm run lint` 0 · `npm test` 15/15 (sin `sha256` explícito en metadata)   |
-| **P0-2** | ✅ **Hecho (2026-09-24):** inicio iOS — `FreeRecordView` distingue permiso denegado vs fix no disponible, 3 intentos de fix con `seedQualityCheck`, mensajes accionables; `locationService.getCurrentPosition` cae a `getLastKnownPositionAsync` si el fix en vivo falla | `FreeRecordView.tsx`, `locationService.ts`                                                                 | ✅ `npm run lint` 0 · `npm test` 15/15 — falta prueba en Expo Go iOS          |
-| **P0-3** | ✅ **Hecho (2026-09-24):** diagnóstico GPS — `gpsStats`/`gpsEvents` en store (cuentan SIEMPRE el fix, antes de fase/filtros), panel `diagBox` en `TrackingView`, banner con botón **REINTENTAR GPS**, reset de stats al iniciar/pausar/reanudar/clear                    | `useActivityStore.ts`, `TrackingView.tsx`                                                                  | ✅ `npm run lint` 0 · `npm test` 15/15 — falta prueba en Expo Go con el panel |
+| **P0-1** | ✅ **Hecho (2026-09-24):** fix `gpx.sha256: undefined` — `definedOnly` en `transition()` omite claves `undefined`; `stripUndefined` sanea `setDoc` recursivo (incl. arrays)                                                                                              | `activityService.ts`, `activityGpx.ts`, `sanitizeDoc.ts` (nuevo), `activity_gpx_storage.test.ts` (2 casos) | ✅ `npm run lint` 0 · `npm test` 21/21 al corte `0ea1829` (32 suites en repo) |
+| **P0-2** | ✅ **Hecho (2026-09-24):** inicio iOS — `FreeRecordView` distingue permiso denegado vs fix no disponible, 3 intentos de fix con `seedQualityCheck`, mensajes accionables; `locationService.getCurrentPosition` cae a `getLastKnownPositionAsync` si el fix en vivo falla | `FreeRecordView.tsx`, `locationService.ts`                                                                 | ✅ `npm run lint` 0 · `npm test` 21/21 — falta prueba en Expo Go iOS          |
+| **P0-3** | ✅ **Hecho (2026-09-24):** diagnóstico GPS — `gpsStats`/`gpsEvents` en store (cuentan SIEMPRE el fix, antes de fase/filtros), panel `diagBox` en `TrackingView`, banner con botón **REINTENTAR GPS**, reset de stats al iniciar/pausar/reanudar/clear                    | `useActivityStore.ts`, `TrackingView.tsx`                                                                  | ✅ `npm run lint` 0 · `npm test` 21/21 — falta prueba en Expo Go con el panel |
 
 ### P1 — Robustez de grabación
 
@@ -73,7 +74,7 @@
 | ID       | Tarea                                                                   | Detalle                                                                                                                                                         |
 | -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **P3-1** | Actualizar deps SDK 57                                                  | `npx expo install --check`: `expo@57.0.25`, `expo-location@57.0.20`, `expo-task-manager@57.0.20`, `expo-linking@57.0.11`, `expo-sharing@57.0.22`                |
-| **P3-2** | Development build (posterior, **obligatorio**: background es requisito) | `npx expo install expo-dev-client` → `npx eas build --profile development` → probar grabación con pantalla apagada. `eas.json` ya tiene el perfil `development` |
+| **P3-2** | Development build (posterior, **obligatorio**: background es requisito) | `expo-dev-client` **ya está instalado** (`^57.0.19` en `package.json:24`); falta ejecutar `npx eas build --profile development` → probar grabación con pantalla apagada. `eas.json` ya tiene el perfil `development` |
 | **P3-3** | Verificar permisos                                                      | `app.json`: iOS `NSLocationWhenInUseUsageDescription` / `NSLocationAlwaysAndWhenInUseUsageDescription`; Android `ACCESS_FINE_LOCATION` + background             |
 
 ## 3. Orden de ejecución
@@ -110,4 +111,4 @@ Prueba manual en Expo Go del flujo tocado (Android + iOS). Si la tarea toca depe
 ## 6. Contexto de plataforma
 
 - **Expo Go**: grabación en primer plano OK; background location limitado (log `Background location is limited in Expo Go`). `background_location.test.ts` cubre la lógica pura.
-- **Development build**: `eas.json` → perfil `development` con `developmentClient: true` ya preparado; falta instalar `expo-dev-client` y construir (P3-2). Prioridad diferida por decisión del equipo, pero **requerida** para el requisito de grabación con pantalla apagada.
+- **Development build**: `eas.json` → perfil `development` con `developmentClient: true` ya preparado y `expo-dev-client` **ya instalado** (`^57.0.19`); falta ejecutar el build y validar en dispositivo físico (P3-2). Requerido para grabación con pantalla apagada y modo avión vectorial real (V2 MapLibre Native).

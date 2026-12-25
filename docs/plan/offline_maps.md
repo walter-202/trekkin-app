@@ -21,7 +21,7 @@
 
 | Formato | Qué es | V1 (GL JS / WebView) | V2 (MapLibre Native) |
 |---|---|---|---|
-| **PMTiles** | Un archivo, range requests, sin SQLite en JS | ✅ protocolo `pmtiles://` + `pmtiles` JS | ✅ `pmtiles://` + archivo local |
+| **PMTiles** | Un archivo, range requests, sin SQLite en JS | ⚠️ En V1 WebView actual el runtime JS (`maplibre-gl`, `pmtiles.js`) se carga desde `https://unpkg.com` (`mapStyle.ts:8-13`) — modo avión en frío real = **V2** | ✅ `pmtiles://` + archivo local |
 | **MBTiles** | SQLite de teselas | ⚠️ hace falta sql.js (pesado) o convertir a PMTiles | ✅ `mbtiles://` nativo |
 | PNG `{z}/{x}/{y}` | Árbol de imágenes | No usar | No usar |
 | `OfflineManager.createPack` | Caché interna MapLibre Native | ❌ | ✅ bbox + style URL |
@@ -88,7 +88,12 @@ Hoy (V1) `TrekMap.offlinePackPath` resuelve el formato:
 La descarga a disco está implementada en
 `src/infrastructure/persistence/tileCacheDB.ts` con `expo-file-system`: descarga
 a temporal, valida, mueve ambos archivos y publica el manifiesto solo después de
-completar el par. No debe confundirse con el legado retirado `tileCache.ts`, que
+completar el par. *(Implementado en código `BK-010`/`BK-012`/`BK-014`/`BK-060`/`BK-066`:
+`createDownloadResumable` HTTP Range con `.resume.json` + `pauseActiveDownload`/`cancelActiveDownload`,
+progreso granular `%`/`MB` (`computeDownloadProgressPercent`), `isOfflinePackOutdated` + `"Actualizar"`,
+`deletePack` + UI, guardia web explícito, `sha256File` guard EOF, separación `isBundledCopy` vs
+`isLocalFallback`, `allowApproximateSize` con CDN base, fallback GPX desde `preview` y `storage.rules`
+apuntando a la base nombrada — pendiente deploy y prueba física.)* No debe confundirse con el legado retirado `tileCache.ts`, que
 persistía PNG como data-URI.
 
 ## Riesgos HU-04
@@ -104,10 +109,9 @@ persistía PNG como data-URI.
 
 Evidencia de contratos y persistencia simulada: `offline_bundle.test.ts`, `storage_rules_route_bundle.test.ts`,
 `offline_hu4.test.ts`, `offline_map_fallback.test.ts`, `map_pack_formats.test.ts`
-y `route_publication_artifacts.test.ts`, además de `npm test`, `npm run lint`,
-`npx expo-doctor` y `git diff --check`. `npm test` es mayormente local pero
-conserva un smoke existente de conectividad Firestore; no sustituye al
-Firebase Emulator ni prueba el dispositivo.
+y `route_publication_artifacts.test.ts`, además de `npm test` (**32/32** suites), `npm run lint`,
+`npx expo-doctor` y `git diff --check`. `npm test`
+incluye un smoke de conectividad Firestore; no sustituye al Firebase Emulator ni prueba el dispositivo.
 
 Pendiente antes de superar 90%: Firebase Emulator/Storage real, UI en Expo Go,
 Android/iOS físico con Storage local y renderer PMTiles en frío/modo avión,

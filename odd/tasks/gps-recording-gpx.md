@@ -34,7 +34,7 @@ Deliver the v1 route lifecycle: plan -> record GPS -> generate GPX -> persist/up
 
 ## Evidence
 - Previous GPS/GPX slice is already merged into `main` through commits `ef71de3`, `e0effa3`, and `e76c097`.
-- Baseline local suite: the complete `npm test` command passed all configured HU-01…HU-08, persistence, GPX, PMTiles and background suites (15 sequential commands). It includes an existing Firestore connectivity smoke; no Firebase Emulator or live device proof was run as part of T9.
+- Baseline local suite: the complete `npm test` command passed all configured HU-01…HU-08, persistence, GPX, PMTiles and background suites (15 sequential commands at T9; *post-T9 note at `0ea1829`: 21 configured commands of 32 files in `src/tests/`, and `npm run lint` passes with 0 errors after `@types/invariant`*). It includes an existing Firestore connectivity smoke; no Firebase Emulator or live device proof was run as part of T9.
 - T9 checks observed on 2026-09-22: `npm test` passed (exit 0), `npm run lint` passed with 0 TypeScript errors (exit 0), `npx expo-doctor` passed 21/21, and `git diff --check` passed.
 - Lockfile cleanup: `pnpm-lock.yaml` deleted. Canonical package manager is npm.
 - Expo Doctor status: `npx expo-doctor` passed 21/21 (100%).

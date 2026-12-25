@@ -9,7 +9,9 @@ by the foreground watch. Points are never written as Firestore chunks.
 Starting a recording starts the foreground watch and the background task when
 background permission is available. Pausing, finishing, clearing, or replacing
 the watch stops both producers. Background start/stop is idempotent so a screen
-remount cannot create duplicate writers.
+remount cannot create duplicate writers. *(Fixed in code: `TrackingView.tsx` now
+keeps background capture running on unmount while `phase === "in_progress"`;
+physical dev-build verification still pending.)*
 
 ## Build and device limits
 

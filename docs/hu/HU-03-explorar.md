@@ -1,6 +1,6 @@
-# HU-03: Explorar y Consultar Rutas — 🟢 90%
+# HU-03: Explorar y Consultar Rutas — 🟡 75% (corregido en código; pendiente deploy/campo)
 
-- **Dueño:** desbloqueo mapas 2026-09-17 · **Rama observada:** `codex/hu3-online-preview`
+- **Dueño:** desbloqueo mapas 2026-09-17 · **Rama observada:** `main` (`0ea1829`)
 - **Rol:** Visitante / Senderista.
 - **Narrativa:** como senderista o visitante quiero explorar el catálogo público
   para evaluar la excursión antes de salir.
@@ -10,7 +10,7 @@
 ## DoD vigente (código y evidencia automatizada)
 
 1. `C1` Catálogo público en `src/presentation/views/explore/ExploreView.tsx`
-   (`ListPublishedRoutesUseCase` + fallback `SEED_PUBLISHED_ROUTES`), con cursor
+   (`ListPublishedRoutesPaginatedUseCase` vía `routeService`), con cursor
    estable y carga paginada.
 2. `C2` Búsqueda texto + chips dificultad con `RouteFiltersSchema`.
 3. `C3` `RouteCard`: nombre, tramo, km, horas, badge y foto. **0 mapas en el feed.**
@@ -24,7 +24,7 @@
 6. `C6` Gate: tracking y descarga offline requieren sesión; la descarga solo se
    habilita cuando el par publicado GPX + PMTiles está completo, marcado
    `uploaded`, comparte versión y pasa las validaciones de metadata, MIME y ruta
-   canónica de Storage.
+   canónica de Storage. *(Corregido en código: `RouteDetailSupport.usecase.ts` ahora exige par válido + `estimateRouteOfflineSize`.)*
 7. `C7` Publicación genera/valida el preview versionado y elimina los
    `waypoints` completos del documento público de Firestore.
 8. `C8` Cache de detalle en AsyncStorage: conserva metadata y geometría compacta,
@@ -33,10 +33,14 @@
 
 ## Evidencia y brecha
 
-Estado funcional documentado: **90%**. Hay pruebas automatizadas de contrato,
-publicación, render-source y cache. Sigue pendiente validar integración Firebase
-Emulator, la UI en Expo Go/dispositivo (Android/iOS) y web local, además de la
-revisión UI humana. No se afirma prueba en runtime ni cierre al 100%.
+Estado funcional actualizado: **75%** (corregido y verificado en código/QA web; `npm test` 32/32, `tsc` 0).
+`isGuest`/`exitGuest` en `App.tsx`, índice compuesto en `firestore.indexes.json` (pendiente deploy),
+`RouteSchema` (`downloadUrl`/`accuracy`/`coverImageUrl`), `GetRouteDetailWithCache` +
+`RouteDetailCacheRepository.remove` cableado en `RouteDetailView.tsx`, cambios consecutivos de
+`mapTheme` en `TrekMap.web.tsx` (re-QA web PASS), chips `Fácil`/`Difícil` con tilde, filtros avanzados
+HU-13 (`distanceRange`/`durationRange` en `ExploreView` + `catalog_hu3`), y scripts seed corregidos
+(`elevationGainM` alineado; *pendiente ejecución en vivo de seeds*). Siguen pendientes deploy Firebase,
+Emulator, Expo Go/dispositivo y `/ui-review`.
 
 ## Qué se rechazó (no reabrir)
 

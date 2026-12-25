@@ -1,7 +1,7 @@
 # CLEAN_ARCH_RULES.md — Clean Architecture + Puertos + Screaming (trekkin-app)
 
 > Híbrido pragmático: **Clean por dentro** (dominio puro + casos de uso con puertos) + **features por fuera**
-> (UI colocalizada por capacidad). Alcance del repo: scaffold + HU-01/02. Migración incremental por feature.
+> (UI colocalizada por capacidad). Alcance del repo: HU-01…HU-08, HU-10, HU-12 y HU-13 implementadas en código (ver `%` reales en `docs/USER_STORIES.md`; HU-09 = compartir ruta recién grabada, sin rol moderador; HU-11 roadmap). Migración incremental por feature.
 
 ## 1. Regla de dependencia (innegociable)
 
@@ -25,12 +25,12 @@ La estructura grita el negocio (auth, home…), no la tecnología:
 
 ```
 presentation/
-├── theme.ts                          # ÚNICA fuente visual (tokens)
-├── components/auth/                  # Compartido real (vía index.ts si crece)
-└── views/auth|home|_template/        # Feature: lo de un solo uso vive AQUÍ
-    ├── AuthView.tsx                  # Compositor (objetivo ~150 líneas)
+├── theme.ts                               # ÚNICA fuente visual (tokens)
+├── components/{layout,map,nav,plan,ui}/   # Compartido real (vía index.ts si crece)
+└── views/{activity,auth,downloads,explore,profile,record,_template}/
+    ├── AuthView.tsx                       # Compositor (objetivo ~150 líneas)
     ├── LoginForm.tsx / RegisterForm.tsx   # Forms colocalizados (patrón a seguir)
-    └── _template/ModuleTemplateView.tsx   # Base para HU-03…HU-10
+    └── _template/ModuleTemplateView.tsx   # Base para módulos nuevos (`HomeView.tsx` eliminado)
 ```
 
 - **Vista = compositor** (~150 líneas): layout, navegación, qué pieza mostrar.
@@ -39,8 +39,8 @@ presentation/
 
 ## 2b. Nombres: prohibido el prefijo `Native*`
 
-Un concepto = un nombre canónico (`AuthView`, `HomeView`). La plataforma se separa por
-**carpeta**, no por nombre. Este repo ya nace limpio: mantenerlo así. Al portar código con
+Un concepto = un nombre canónico (`AuthView`, `ExploreView`). La plataforma se separa por
+**carpeta**, no por nombre. (`HomeView.tsx` fue eliminado tras confirmar 0 imports.) Este repo ya nace limpio: mantenerlo así. Al portar código con
 prefijo, renombrar al canónico (verificar con grep que no colisione).
 
 ## 3. Reutilizar antes de crear (anti-reinvención)
@@ -65,9 +65,9 @@ criterio = hallazgo major.
 ## 4. Estado, datos y auth
 
 - Sesión persistente en AsyncStorage (`storage.ts`, clave `trekkin_auth_user`).
-- `Gate` en `App.tsx`: sin sesión → `AuthView`; con sesión → `HomeView`. Las privadas futuras
-  (HU-03…HU-10) cuelgan del Gate, nunca de chequeos sueltos en cada vista.
-- RBAC vigente (`user|admin`, sin HU-09) en servicio + `firestore.rules`, no solo en UI.
+- `Gate` en `App.tsx`: entrada pública por defecto → `ExploreView`; acciones protegidas abren `AuthView`.
+  (`isGuest`/`exitGuest` conectados en `App.tsx` e import de `HomeView` eliminado.)
+- RBAC vigente (`user|admin`, sin rol moderador; HU-09 = compartir ruta recién grabada) en caso de uso, servicio y `firestore.rules`, no solo en UI. *(Refuerzos de `firestore.rules`, `storage.rules` y validación interna en usecases de admin corregidos en código; pendiente deploy y Emulator.)*
 - Fallbacks locales de auth SOLO ante error de red (`isNetworkError`); credencial inválida,
   duplicado o bloqueo siempre son error visible, nunca sesión silenciosa.
 
@@ -75,4 +75,4 @@ criterio = hallazgo major.
 
 - `/hu-checklist HU-0X`: planificar → codificar (un agente) → validar con evidencia → cerrar.
 - `@clean-arch-guardian` audita diffs contra este archivo (solo lectura).
-- Tests: aún no hay suite; cada fix de dominio suma su caso Zod/puertos cuando se cree `src/tests/`.
+- Tests: existen **32** archivos en `src/tests/` y `npm test` ejecuta **32/32**; cada fix de dominio suma su caso Zod/puertos allí.

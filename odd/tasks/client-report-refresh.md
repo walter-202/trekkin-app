@@ -60,8 +60,8 @@ User asked to compare both reports; ours wins on real progress; then confirmed (
 
 ## Evidence
 
-- 46 `*.usecase.ts`, 27 `src/tests/*.test.ts` counted 2026-09-24
-- Assets: `docs/assets/informe/*.png` (11 files)
+- 46 `*.usecase.ts`, 27 `src/tests/*.test.ts` counted 2026-09-24 *(post-commit note at `0ea1829`: 19 of 26 PNGs linked, 48 `*.usecase.ts`, 32 `src/tests/*.test.ts` with 21 in `npm test`)*
+- Assets: `docs/assets/informe/*.png` (11 files at commit `fc38d93`; 26 files currently on disk)
 - Readback: sections 1–15 present; image refs resolve
 - Commit: `fc38d93` (13 files, +267/−45)
 

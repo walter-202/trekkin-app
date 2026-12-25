@@ -5,15 +5,15 @@
 
 ---
 
-## Visión general de los 5 sprints
+## Visión general de los 5 sprints *(y equivalencia con las 3 macro-entregas de `USER_STORIES.md`)*
 
-| Sprint | Nombre              | HU foco              | PB principales            |
-| :----- | :------------------ | :------------------- | :------------------------ |
-| S1     | Identidad y base    | HU-01, HU-02         | PB-01, PB-02, PB-03       |
-| S2     | Explorar y mapa     | HU-03 (+ guest)      | PB-04…PB-08, PB-12        |
-| S3     | Planificar y grabar | HU-07, HU-08         | PB-16…PB-22, PB-17        |
-| S4     | Offline y guía      | HU-04, HU-06         | PB-09…PB-11, PB-13…PB-15  |
-| S5     | Comunidad y calidad | HU-05, HU-10 + gates | PB-12, PB-23…PB-25, PB-28 |
+| Sprint | Macro-entrega | Nombre              | HU foco                       | PB principales            |
+| :----- | :-----------: | :------------------ | :---------------------------- | :------------------------ |
+| S1     | Entrega 1     | Identidad y base    | HU-01, HU-02                  | PB-01, PB-02, PB-03       |
+| S2     | Entrega 2     | Explorar y mapa     | HU-03 (+ guest, HU-13)        | PB-04…PB-08, PB-12        |
+| S3     | Entrega 2     | Planificar y grabar | HU-07, HU-08, HU-12           | PB-16…PB-22               |
+| S4     | Entrega 3     | Offline y guía      | HU-04, HU-06 (+ HU-11 roadmap)| PB-09…PB-11, PB-13…PB-15  |
+| S5     | Entrega 3     | Comunidad y calidad | HU-05, HU-09, HU-10 + gates   | PB-12, PB-23…PB-25, PB-28 |
 
 ---
 
@@ -35,8 +35,8 @@
 | Dominio         | `RegisterSchema`, `LoginSchema`, `UpdateProfileSchema` (Zod) en `core/domain/auth.schemas.ts`                          |
 | Aplicación      | Casos de uso puros: `RegisterUser`, `LoginUser`, `LogoutUser`, `UpdateUserProfile` con puertos                         |
 | Infraestructura | Firebase Auth + `userProfileService` (Firestore `users/{uid}`); sesión en AsyncStorage `trekkin_auth_user`             |
-| Presentación    | `AuthView` + `LoginForm` / `RegisterForm`; `HomeView` / perfil; primitivas `Button`, `Field`, `Banner` + `AndeanTheme` |
-| Gate            | `App.tsx`: sin sesión → `AuthView`; con sesión → `HomeView`                                                            |
+| Presentación    | `AuthView` + `LoginForm` / `RegisterForm`; `ExploreView` / perfil; primitivas `Button`, `Field`, `Banner` + `AndeanTheme` (`HomeView.tsx` eliminado) |
+| Gate            | `App.tsx`: entrada pública → `ExploreView`; acciones protegidas abren `AuthView`                                                                      |
 | RBAC            | Rol inicial `user`, `isBlocked: false`, `summitsCount: 0` en el alta                                                   |
 
 ### Implementación
@@ -55,7 +55,7 @@
 | Lint               | `npm run lint` (`tsc --noEmit`)                                                                | 0 errores (gate del repo) |
 | Manual / pendiente | Matriz Expo Go y dev-build; verificación de email si se añade                                  | ⏳ (no cierra HU al 100%) |
 
-**Estado al cierre del sprint (USER_STORIES):** HU-01 🟢 95% · HU-02 🟢 90%.
+**Estado al cierre del sprint (USER_STORIES 2026-12-25):** HU-01 🟢 90% · HU-02 🟢 85%.
 
 ---
 
@@ -96,7 +96,7 @@
 | Lint      | `npm run lint`                                                                                                                                  | 0 errores   |
 | Pendiente | Expo Go Android/iOS + web localhost; Firebase Emulator de reglas                                                                                | 🟡 gates T9 |
 
-**Estado (USER_STORIES):** HU-03 🟢 90% · guest implementado.
+**Estado (USER_STORIES 2026-12-25):** HU-03 🟡 75% (corregido en código; pendiente deploy/campo) · HU-13 🟡 75% (filtros en código).
 
 ---
 
@@ -137,7 +137,7 @@
 | Lint      | `npm run lint`                                                                                   | 0 errores |
 | Pendiente | Expo Go de planificación y grabación; share sheet con adjunto GPX real; edición fina BK-041      | 🟡        |
 
-**Estado (USER_STORIES):** HU-07 🟢 85% · HU-08 🟢 85%.
+**Estado (USER_STORIES 2026-12-25):** HU-07 🟢 85% (`undo/clear/move` en código) · HU-08 🟡 60% · HU-12 🟡 70% (pendiente dev-build/permisos en dispositivo).
 
 ---
 
@@ -179,7 +179,7 @@
 | Lint              | `npm run lint`                                                                                                                                                     | 0 errores                |
 | Pendiente crítico | Modo avión en físico; renderer PMTiles en frío; GPS con pantalla apagada / app terminada / endurance                                                               | 🟡 T9 — bloquea 100%     |
 
-**Estado (USER_STORIES):** HU-04 🟡 80% · HU-06 🟡 75%.
+**Estado (USER_STORIES 2026-12-25):** HU-04 🟡 55% (resumable/progress/outdated hechos; modo avión vectorial = V2 dev-build) · HU-06 🟡 60% (backoff retry queue hecho; pendiente campo) · HU-11 roadmap.
 
 ---
 
@@ -191,7 +191,7 @@
 
 - Compartir solo tiene sentido con rutas **publicadas** (RN-01).
 - El admin necesita listar usuarios (incluso >50), bloquear/desbloquear y cambiar roles `user`↔`admin`, todo auditado.
-- No existe HU-09 / moderador: revisión = admin.
+- Sin rol `moderator`: revisión = admin. **HU-09** = compartir ruta recién grabada (RF-36/RF-37).
 - El 100% de HU exige matriz de dispositivo + revisión UI + OK del equipo (regla T9).
 
 ### Diseño
@@ -219,7 +219,7 @@
 | Lint      | `npm run lint`                                                                                                     | 0 errores           |
 | Pendiente | Share sheet + adjunto GPX en dispositivo; lista admin con >50 usuarios en Expo Go; `/ui-review`; Firebase Emulator | 🟡 gates BK-051/052 |
 
-**Estado (USER_STORIES):** HU-05 🟢 80% · HU-10 🟢 90%.
+**Estado (USER_STORIES 2026-12-25):** HU-05 🟡 75% · HU-09 🟡 60% · HU-10 🟢 90% (`writeBatch` + `accountLogs` UI hechos).
 
 ---
 
@@ -242,4 +242,4 @@
 
 ---
 
-_Sigue: [04-casos-uso-uml.md](04-casos-uso-uml.md)._
+_Sigue: [03-ui-bibliografia-anexos.md](03-ui-bibliografia-anexos.md)._

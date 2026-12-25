@@ -67,4 +67,4 @@ User loaded `INFORME_TEMPLATE.docx` and asked to start the formal report with th
 
 ## Next step
 
-- After commit: user reviews Markdown and improves; later export to .docx if needed
+- Post-commit note (`0ea1829` → 2026-12-25): `docs/informe-formal/` currently has **5** files (`03-ui-bibliografia-anexos.md`, no `04-casos-uso-uml.md` or `05-ui-bibliografia-anexos.md`) and `docs/assets/informe/` holds **26 PNGs**. Broken links, empty image paths, swapped captions, `tsx`/suite counts, HU-09 decision, and the 3-macro-delivery ↔ 5-sprint mapping were reconciled on 2026-12-25. After review, export to `.docx` if needed.

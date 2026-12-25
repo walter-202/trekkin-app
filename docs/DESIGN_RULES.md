@@ -3,7 +3,7 @@
 Este documento abstrae la esencia visual y técnica del sistema de diseño de **Trekkin App**, garantizando coherencia estética entre las vistas de autenticación, el sidebar drawer y el resto de módulos en **Expo SDK 57** (React Native + `StyleSheet` + `AndeanTheme`).
 
 > **Fuente canónica de tokens:** [`src/presentation/theme.ts`](../src/presentation/theme.ts).  
-> **Prohibido** hardcodear hex fuera de `theme.ts` o de primitivas UI (`Button`, `Field`, `Banner`).
+> **Prohibido** hardcodear hex fuera de `theme.ts` o de primitivas UI (`Button`, `Field`, `Banner`). *(Actualizado tras Block 1: **0** literales hex fuera de `src/presentation/theme.ts`; los 18 de mapa viven en `AndeanTheme.mapPalette` y `locationService.ts` reutiliza `AndeanTheme.colors.primary`.)*
 
 ---
 
@@ -46,7 +46,7 @@ El verde (`primary`, `primaryLight`, `primaryDark`) es **acento**, no fondo univ
 * **Feedback**: `warningSoft` (`#FDE68A`) y `errorSoft` (`#FCA5A5`) — Textos de aviso/sincronización; `successBg/Border/Text` y `errorBg/Border/Text` — Banners de confirmación y validación.
 * **Dificultad**: `difficultyHard` (`#F97316`) — Chip de dificultad "Difícil".
 
-> **Excepción:** los colores CSS embebidos dentro de documentos de mapa (`TrekMap.web.tsx`, `rekMapDocument.ts`) son paint de renderer MapLibre, no tokens de UI; no aplican la regla de hex.
+> **Excepción:** los colores CSS embebidos dentro de documentos de mapa (`TrekMap.web.tsx`, `trekMapDocument.ts`, `mapStyle.ts`) son paint de renderer MapLibre, no tokens de UI; no aplican la regla de hex.
 
 ---
 
@@ -67,7 +67,7 @@ El verde (`primary`, `primaryLight`, `primaryDark`) es **acento**, no fondo univ
 
 ### A. HU-01 / HU-02 — Auth (referencia implementada)
 
-Vistas canónicas: `AuthView.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`, `AuthModal.tsx`.
+Vistas canónicas: `AuthView.tsx`, `LoginForm.tsx`, `RegisterForm.tsx`. (`AuthModal.tsx` no existe.)
 
 **Layout obligatorio — shell oscuro + hoja clara:**
 
@@ -115,9 +115,9 @@ Toda pantalla de la app sigue la misma estructura; no se reimplementa a mano:
 - **Presets compartidos (`sheetStyles`):** `sectionTitle`, `fieldLabel`, `card`, `inset`, `row`, `divider`, `searchRow`, `chips`/`chip*`, `muted`, `ink`, `inkSecondary`, `actions`, `center`. Reutilizar antes de crear estilos nuevos (Regla de Tres).
 - **Mapas:** el mapa (`TrekMap`, `OfflineRouteMap`) va dentro de la hoja clara o del visual block; los HUD/leyendas sobre él usan tarjetas `sheet`/`field` + `fieldBorder`.
 
-Vistas de referencia ya migradas: auth, perfil, catálogo (§A–C), `HomeView`, `DownloadsView`, `UserManagementView`/`UserDetailView`, `RouteDetailView`/`OfflineRouteDetailView` y los hubs `RecordView`/`ActivityView`/`FreeRecordView` con todos sus pasos.
+Vistas de referencia ya migradas: auth, perfil, catálogo (§A–C), `DownloadsView`, `UserManagementView`/`UserDetailView`, `RouteDetailView`/`OfflineRouteDetailView` y los hubs `RecordView`/`ActivityView`/`FreeRecordView` con todos sus pasos. (`HomeView.tsx` fue eliminado.)
 
-### E. Sidebar Drawer en Modo Oscuro
+### E. Sidebar Drawer en Modo Oscuro *(mockup visual aspiracional de referencia — no todos estos datos existen en `Drawer.tsx`)*
 - **Ancho del Drawer**: **Al menos el 60% del ancho del dispositivo** (`w-[82vw] max-w-sm sm:w-[65vw]`).
 - **Encabezado**: Logo Trek-Bolivia Pro con icono de montañista en caja verde + `ANDEAN TOPO GUIDE` + botón cerrar `X`.
 - **Ficha de Usuario**:
@@ -150,7 +150,7 @@ Vistas de referencia ya migradas: auth, perfil, catálogo (§A–C), `HomeView`,
 2. **Primitivas UI:** [`Button`](../src/presentation/components/ui/Button.tsx), [`Field`](../src/presentation/components/ui/Field.tsx), [`Banner`](../src/presentation/components/ui/Banner.tsx) — importar vía `components/ui`. **Layout:** [`ScreenShell` + `sheetStyles`](../src/presentation/components/layout/ScreenShell.tsx) — importar vía `components/layout`.
 3. **Dominio (`/src/core/domain`):** TypeScript puro, sin RN/Expo/Firebase.
 4. **Firebase:** JS SDK + `@react-native-async-storage/async-storage` para persistencia de auth.
-5. **Mapas offline:** IndexedDB en web; destino nativo `expo-file-system` + SQLite (HU-04).
+5. **Mapas offline:** nativo `expo-file-system` + manifiesto v2 en AsyncStorage (`tileCacheDB.ts`); no usa IndexedDB en web (en web se agrega guardia explícita `"no soportado"` porque `documentDirectory`/`cacheDirectory` son `null`).
 
 ### Checklist anti-verde (code review)
 

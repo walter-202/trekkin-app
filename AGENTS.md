@@ -1,7 +1,7 @@
 # AGENTS.md — Trekkin App (Expo SDK 57 + React Native)
 
-> Instrucciones canónicas para agentes OpenCode. Alcance del repo: **scaffold + HU-01, HU-02, HU-03 y HU-07**.
-> Stack: `expo@57.0.22` · `react-native@0.86.3` · `react@19.2.3` · TypeScript strict · Zustand + AsyncStorage · Firebase/Firestore · Zod · `expo-location` + MapLibre GL (`TrekMap`, HU-03…HU-08).
+> Instrucciones canónicas para agentes OpenCode. Alcance del repo: **HU-01…HU-08, HU-10, HU-12 y HU-13 implementadas en código (parciales según `docs/USER_STORIES.md`, ninguna al 100%); HU-09 = compartir ruta recién grabada (RF-36/37, sin rol moderador); HU-11 en roadmap (V2 nativo)**.
+> Stack: `expo@~57.0.24` · `react-native@0.86.3` · `react@19.2.3` · `typescript@~6.0.3` strict · Zustand + AsyncStorage · Firebase/Firestore · Zod · `expo-location` + MapLibre GL (`TrekMap`, HU-03…HU-08).
 
 ## Comandos (usar en este orden)
 
@@ -14,29 +14,32 @@ npm run lint       # tsc --noEmit — debe quedar en 0 errores
 npx expo-doctor    # Salud Expo SDK 57 — antes de tocar app.json/deps nativas/permisos
 ```
 
-Verificación mínima antes de dar por terminada una tarea: `npm run lint` + `npm test` + prueba en Expo Go del flujo tocado. Si tocaste `app.json`, deps nativas o permisos → suma `npx expo-doctor`. (Suite `npm test`: 16 casos HU-01/02 + Firestore en vivo.)
+Verificación mínima antes de dar por terminada una tarea: `npm run lint` + `npm test` + prueba en Expo Go del flujo tocado. Si tocaste `app.json`, deps nativas o permisos → suma `npx expo-doctor`. (`npm test` ejecuta las **32/32** suites en `src/tests/`, incluido el smoke de Firestore en vivo de `auth_hu1_hu2.test.ts`.)
 
 ## Arquitectura (Clean Architecture + puertos — respetar capas)
 
 ```
 src/
 ├── core/
-│   ├── domain/            # 100% TS puro, SIN imports de react-native/expo/firebase. types.ts, auth.schemas.ts (Zod)
-│   └── application/auth/  # Casos de uso puros con puertos inyectados (Register/Login/LogoutUser). Sin Firebase ni storage
+│   ├── domain/            # 100% TS puro, SIN imports de react-native/expo/firebase. types.ts, *.schemas.ts (Zod), routePreview, offline, trackFormats, geoBounds
+│   └── application/       # 50 casos de uso puros con puertos inyectados (activity, admin, auth, explore, offline, plan, route, share)
 ├── infrastructure/
-│   ├── auth/              # AuthContext (adapta Firebase → usecases) + RBAC (user | admin)
-│   ├── database/          # userProfileService (Firestore) + firestoreErrors
+│   ├── auth/              # AuthContext (adapta Firebase → usecases) + RBAC (user | admin, sin rol moderador)
+│   ├── database/          # *Service (Firestore/Storage) + sanitizeDoc + firestoreErrors
 │   ├── firebase/          # config.ts — único lugar que inicializa Firebase
-│   ├── map/               # mapStyle.ts (OpenFreeMap) + mapBridge.ts
-│   └── persistence/       # storage.ts (AsyncStorage)
-├── presentation/
-│   ├── theme.ts           # AndeanTheme — ÚNICA fuente de color/espaciado/tipo. No hardcodear hex fuera de aquí
-│   ├── components/auth|map|plan|ui   # Componentes compartidos (nombres canónicos, sin prefijo Native*)
-│   └── views/auth|home|record|_template/  # AuthView (HU-01/02), HomeView (post-login), record/ (HU-07), _template (base HU-03…HU-10)
-└── docs/                  # ARCHITECTURE.md, DESIGN_RULES.md, MODULE_GUIDE.md, USER_STORIES.md (HU-01/02/07 al 100%, resto roadmap)
+│   ├── location/          # locationService.ts + backgroundLocationTask.ts
+│   ├── map/               # mapStyle.ts (OpenFreeMap) + mapBridge.ts + bundledPmtiles.ts
+│   ├── media/             # photoService.ts (HU-12)
+│   ├── persistence/       # storage.ts, tileCacheDB.ts, routeDetailCache.ts, activityTrackDb.ts, useActivityStore.ts, usePlanStore.ts
+│   └── share/             # shareService.ts (HU-05 / HU-09)
+└── presentation/
+    ├── theme.ts           # AndeanTheme (+ mapPalette) — ÚNICA fuente de color/espaciado/tipo. 0 literales hex fuera de theme.ts
+    ├── components/        # layout, map, nav, plan, ui (nombres canónicos, sin prefijo Native*)
+    └── views/             # activity, auth, downloads, explore, profile, record, _template/ (HomeView.tsx eliminado)
+docs/                      # Raíz del repo: ARCHITECTURE.md, BACKLOG.md, DATABASE.md, DESIGN_RULES.md, MODULE_GUIDE.md, USER_STORIES.md (ninguna HU al 100%)
 ```
 
-Reglas de dependencia: `presentation → infrastructure → core/{application,domain}`. `core` nunca importa RN/Expo/Firebase. Validación solo con Zod (`core/domain/auth.schemas.ts`). `App.tsx` trae el `Gate`: sin sesión → `AuthView`, con sesión → `HomeView`. Estado global en store Zustand; nada de `localStorage`/`window`/`document` en nativo.
+Reglas de dependencia: `presentation → infrastructure → core/{application,domain}`. `core` nunca importa RN/Expo/Firebase. Validación solo con Zod (`core/domain/*.schemas.ts`). `App.tsx` trae el `Gate`: entrada pública por defecto → `ExploreView` (con sesión o visitante); acciones protegidas abren `AuthView`. Estado global en store Zustand; nada de `localStorage`/`window`/`document` en código de producto nativo (deuda técnica revisada: polyfills scaffold en `index.ts:2-21`, no retirar sin smoke test Hermes/Expo Go).
 
 **Componentización (detalle en `CLEAN_ARCH_RULES.md`):** vistas delgadas que componen (~150 líneas), forms de feature colocalizados (`views/<feature>/`), primitivas reusables compartidas vía `index.ts` (Regla de Tres). **Prohibido el prefijo `Native*`**: un concepto = un nombre canónico (`AuthView`, `Button`); la plataforma la da la carpeta. Antes de crear un componente: reusar → grep → extraer.
 
@@ -45,8 +48,9 @@ Reglas de dependencia: `presentation → infrastructure → core/{application,do
 - **Expo managed workflow. NO eject.** Módulos nativos solo vía Expo Modules API o config plugins.
 - **UI 100% nativa:** `View/Text/Pressable/TextInput/FlatList` + `StyleSheet` con `AndeanTheme`.
 - **Seguro por defecto:** `expo-location` solo en contexto con justificación (HU-07 confirma el punto
-  inicial real; HU-08 lo usará en la grabación GPS). RBAC vigente: `user`, `admin` (sin HU-09); fallbacks
-  locales de auth SOLO ante error de red (`isNetworkError`), nunca ante credencial inválida.
+  inicial real; HU-08 lo usa en la grabación GPS). RBAC vigente: `user`, `admin` (sin rol moderador;
+  HU-09 corresponde a **compartir ruta recién grabada**, RF-36/RF-37); fallbacks locales de auth SOLO
+  ante error de red (`isNetworkError`), nunca ante credencial inválida.
 - **Estilo código:** TypeScript strict, `import type` para tipos, casos de uso puros con puertos, componentes pequeños, nombres en inglés para código y props.
 - **Repo vivo (multi-dev):** el otro dev avanza HU-03… en paralelo y el repo se actualiza
   constantemente. Antes de codificar: `git pull --ff-only`, revisa `git status` y
@@ -109,12 +113,12 @@ Los defaults del sistema (rol `user`, timestamps) no cuentan como campos.
 - `CLEAN_ARCH_RULES.md` — capas, puertos/usecases, screaming/colocalización, Regla de Tres.
 - `docs/ARCHITECTURE.md` + `docs/MODULE_GUIDE.md` — estructura y cómo agregar módulos HU-03…HU-10.
 - `docs/DESIGN_RULES.md` — sistema visual completo.
-- `docs/USER_STORIES.md` — HU-01/02/07 al 100%, resto roadmap.
+- `docs/USER_STORIES.md` — estado real por HU (ninguna al 100%; regla T9 vigente).
 - `app.json` / `firestore.rules` — permisos y reglas antes de cambiar auth/datos.
 
 ## Anti-patrones (fallan review)
 
-1. Importar `localStorage`, `window`, `document` o `express` en código nativo.
+1. Importar `localStorage`, `window`, `document` o `express` en código nativo. *(Deuda pendiente de revisar: polyfills en `index.ts:2-21`.)*
 2. Hardcodear colores/espaciados fuera de `theme.ts`; crear archivos `Native*`; validar manual sin Zod.
 3. Lógica de negocio dentro de vistas (va en `core/application` con puertos); roles chequeados solo en UI.
 4. Fallbacks de auth ante credencial inválida (solo red, vía `isNetworkError`).

@@ -62,7 +62,7 @@ El desarrollo de Trekkin App se estructuró de forma incremental con Scrum: un P
 
 ### 3.1 Requerimientos funcionales
 
-Fichas consolidadas (prioridad alineada al MVP actual del equipo).
+Fichas consolidadas de implementación (`RF-01…RF-22` de este informe; para la numeración histórica `RF-01…RF-44` del levantamiento V1.0 ver `docs/Informe_Trekking_V1.md` y la trazabilidad por HU en `docs/USER_STORIES.md`).
 
 | Código | Título                       | Prioridad | Descripción breve                                                              | HU              |
 | :----- | :--------------------------- | :-------- | :----------------------------------------------------------------------------- | :-------------- |
@@ -132,7 +132,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero crear una cuenta con mis datos                                                                                                       |
 | Para                | Acceder a funciones protegidas y gestionar mi perfil                                                                                        |
 | Criterios (resumen) | Campos obligatorios completos; validación Zod; error amigable `email-already-in-use`; rol `user`; post-registro `signOut` y retorno a login |
-| Estado              | 🟢 95%                                                                                                                                      |
+| Estado              | 🟢 90%                                                                                                                                      |
 
 ### HU-02 — Sesión, perfil e identidad
 
@@ -142,8 +142,8 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Actor               | Usuario registrado / admin                                                                                                                               |
 | Como                | Quiero iniciar sesión, ver mi perfil y cerrar sesión                                                                                                     |
 | Para                | Mantener mi identidad y sesión seguras                                                                                                                   |
-| Criterios (resumen) | `LoginSchema`; distinción red vs credencial; `isBlocked` rechaza; sesión persistente; avatar + badge de rol; edición de nombre/alias; logout purga local |
-| Estado              | 🟢 90%                                                                                                                                                   |
+| Criterios (resumen) | `LoginSchema`; distinción red vs credencial; `isBlocked` rechaza; sesión persistente; avatar + badge de rol; edición estricta de `displayName`/`username`; logout purga local |
+| Estado              | 🟢 85%                                                                                                                                                   |
 
 ### HU-03 — Explorar y consultar rutas
 
@@ -154,7 +154,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero explorar el catálogo y ver el detalle con mapa                                                                                                                      |
 | Para                | Evaluar la excursión antes de salir                                                                                                                                        |
 | Criterios (resumen) | Guest libre; búsqueda + chips de dificultad; `RouteCard` sin mapas en el feed; `RouteDetailView` + `TrekMap`; paginación; cache local del detalle; publicación con preview |
-| Estado              | 🟢 90%                                                                                                                                                                     |
+| Estado              | 🟡 75% (corregido en código; pendiente deploy/campo)                                                                                                                       |
 
 ### HU-04 — Descargar ruta offline
 
@@ -165,7 +165,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero descargar ruta + mapa                                                                                                                                          |
 | Para                | Consultarla sin internet                                                                                                                                              |
 | Criterios (resumen) | Descarga solo autenticado y con par GPX+PMTiles válido; estimación de tamaño; verificación de hash/cabecera; traza desde GPX parseado; `offlinePackPath` con fallback |
-| Estado              | 🟡 80%                                                                                                                                                                |
+| Estado              | 🟡 55% (resumable/progress/outdated hechos; modo avión vectorial = V2 dev-build)                                                                                      |
 
 ### HU-05 — Compartir ruta publicada
 
@@ -176,7 +176,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero compartir una ruta pública                                                                       |
 | Para                | Difundirla con mi grupo                                                                                 |
 | Criterios (resumen) | Botón en detalle; solo `published`; URL canónica; modal con copiar; share sheet; deep link en `App.tsx` |
-| Estado              | 🟢 80%                                                                                                  |
+| Estado              | 🟡 75%                                                                                                  |
 
 ### HU-06 — Realizar una ruta existente
 
@@ -187,7 +187,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero seguir una ruta con GPS en vivo                                                                                            |
 | Para                | Guiarme y guardar mi historial                                                                                                    |
 | Criterios (resumen) | Prepare + Tracking sobre `TrekMap`; checkpoints; pausa/finaliza; background GPS implementado (evidencia de dispositivo pendiente) |
-| Estado              | 🟡 75%                                                                                                                            |
+| Estado              | 🟡 60% (retry queue backoff + `preview` hechos; pendiente campo)                                                                  |
 
 ### HU-07 — Planificar nueva ruta (borrador)
 
@@ -198,7 +198,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero trazar o importar una ruta                                                                         |
 | Para                | Consolidar datos antes de la expedición                                                                   |
 | Criterios (resumen) | Nombre obligatorio; waypoints; import GPX/KML/CSV; dual Firestore draft + autosave local; drafts y editor |
-| Estado              | 🟢 85%                                                                                                    |
+| Estado              | 🟢 85% (`undo/clear/move` en código)                                                                     |
 
 ### HU-08 — Grabar ruta con GPS
 
@@ -209,11 +209,18 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero registrar el trayecto                                                                                                    |
 | Para                | Medir distancia real y exportar GPX                                                                                             |
 | Criterios (resumen) | Muestreo + `cleanTrack` + `accuracy > 25 m`; checkpoints; resumen; export GPX 1.1; sin arrays en Firestore; handoff desde HU-07 |
-| Estado              | 🟢 85%                                                                                                                          |
+| Estado              | 🟡 60% (corregido en código; pendiente dev-build físico)                                                                          |
 
-### HU-09 — Moderación
+### HU-09 — Compartir ruta recién grabada (RF-36 / RF-37)
 
-**Eliminada** por el equipo. No hay rol `moderator`. Revisión = admin.
+| Campo               | Detalle                                                                                                                          |
+| :------------------ | :------------------------------------------------------------------------------------------------------------------------------- |
+| Código              | HU-09                                                                                                                            |
+| Actor               | Usuario                                                                                                                          |
+| Como                | Quiero compartir una ruta que acabo de grabar y guardar                                                                          |
+| Para                | Enviarla por enlace mediante WhatsApp u otro medio disponible                                                                    |
+| Criterios (resumen) | Resumen post-grabación, botón Compartir enlace en `ResultView` (`published`), deep link + gate auth. Sin rol `moderator`.       |
+| Estado              | 🟡 60%                                                                                                                           |
 
 ### HU-10 — Gestionar usuarios y roles
 
@@ -224,7 +231,7 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 | Como                | Quiero listar, bloquear y cambiar roles                                                                                          |
 | Para                | Asegurar la plataforma                                                                                                           |
 | Criterios (resumen) | Visible solo `admin`; filtros; detalle de usuario; bloqueo con modal + `accountLogs`; roles solo `user`↔`admin`; logs inmutables |
-| Estado              | 🟢 90%                                                                                                                           |
+| Estado              | 🟢 90% (`writeBatch` + `accountLogs` UI hechos)                                                                                  |
 
 ---
 
@@ -272,13 +279,13 @@ Fichas consolidadas (prioridad alineada al MVP actual del equipo).
 - **Must Have (MVP):** PB-01, PB-02, PB-04…PB-10, PB-12, PB-13, PB-15, PB-16, PB-17, PB-19, PB-21…PB-28.
 - **Should Have:** PB-03, PB-11, PB-14, PB-18, PB-20, PB-29.
 - **Could Have (V2 / pulido):** PB-30, V2 nativo MapLibre (`BK-001 🔄`), theme toggle, etc.
-- **Won't Have (fuera de alcance vigente):** HU-09 / rol moderador; facturación; segundo motor de mapas (`react-native-maps`); subcolecciones `points/chunk` en Firestore.
+- **Won't Have (fuera de alcance vigente):** rol `moderator`; facturación; segundo motor de mapas (`react-native-maps`); subcolecciones `points/chunk` en Firestore.
 
 ---
 
 ## 7. Planificación de sprints
 
-El MVP se estructura en **5 sprints de dos semanas**:
+El MVP se estructura en **5 sprints de dos semanas** (equivalentes a las **3 macro-entregas** de `docs/USER_STORIES.md`: **Entrega 1** = S1; **Entrega 2** = S2 + S3; **Entrega 3** = S4 + S5):
 
 | Sprint | Nombre              | Ventana (orientativa) | Objetivo principal                               | Ítems                                       |
 | :----- | :------------------ | :-------------------- | :----------------------------------------------- | :------------------------------------------ |

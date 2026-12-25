@@ -1,4 +1,4 @@
-# Plan Maestro de Mapas — Trekkin App (v7)
+# Plan Maestro de Mapas — Trekkin App (v8)
 
 > **Canónico.** Sustituye la V1 basada en `react-native-maps` + `UrlTile` (v6).
 > Formatos de pack (PMTiles/MBTiles) y roadmap HU-04: `docs/plan/offline_maps.md`.
@@ -53,9 +53,10 @@ infrastructure/map/mapStyle.ts                   # OpenFreeMap + URLs CDN
 infrastructure/map/mapBridge.ts                  # TrekMapScene / eventos
 ```
 
-**Paquetes V1:** `maplibre-gl` (tipos / referencia; el runtime web y el WebView cargan GL JS 5.6.1 por CDN) + `react-native-webview` (incluido en Expo Go).  
-**Se quita:** `react-native-maps`.  
-**No se instala aún:** `@maplibre/maplibre-react-native` (rompe Expo Go).
+**Paquetes V1:** `maplibre-gl` (tipos / referencia; el runtime web y el WebView cargan GL JS 5.6.1 por CDN `unpkg.com` — por eso el modo avión en frío con mapa base vectorial real queda como objetivo **V2** nativo) + `react-native-webview` (incluido en Expo Go).
+**Nota V1:** `mapBridge.ts` y `trekMapDocument.ts` están alineados (`followUser !== false || !firstFitDone`), los errores transitorios de tesela/sprite/glyph ya no disparan fallo global, y `TrekMap.web.tsx` soporta cambios consecutivos de `mapTheme` (`Oscuro → Claro → Satélite → Oscuro → Claro`, re-QA web PASS).
+**Se quita:** `react-native-maps`.
+**No se instala aún:** `@maplibre/maplibre-react-native` (rompe Expo Go; `expo-dev-client` ya está instalado en `package.json:24` para V2).
 
 `PlanMap.tsx` fue retirado junto con la caché raster. `OfflineRouteMap.tsx` se conserva únicamente como fallback neutral de GPX/trail en el detalle offline cuando el renderer PMTiles no está disponible; las vistas usan `TrekMap` para el mapa canónico.
 
@@ -75,20 +76,20 @@ infrastructure/map/mapBridge.ts                  # TrekMapScene / eventos
 Requisito: red (OpenFreeMap + CDN de MapLibre). HU-03 **no** descarga pack.
 
 ```bash
-pnpm install          # o npm install si pnpm falla por symlinks en Windows
-pnpm start            # Metro
+npm install           # gestor canónico (pnpm-lock.yaml fue eliminado)
+npm start             # Metro
 ```
 
 ### Web (localhost)
 
-1. En la terminal de Metro: tecla `w`, o `pnpm run web`.
+1. En la terminal de Metro: tecla `w`, o `npm run web`.
 2. Abrir **http://localhost:8081** (si Expo indica otro puerto, usar ese).
 3. Continuar como invitado → Explorar → una ruta (p. ej. Illimani).
 4. El bloque del mapa debe mostrar **calles/relieve OpenFreeMap** (estilo oscuro), polyline verde y pines de inicio/fin. No el placeholder “Vista Web — Trekkin Bolivia”.
 
 ### Expo Go (Android / iPhone)
 
-1. Misma Wi‑Fi que el PC. `pnpm start` → QR.
+1. Misma Wi‑Fi que el PC. `npm start` → QR.
 2. Android: el contenedor **no** debe quedar negro con logo Google. Debe verse el mapa vectorial (atribución OpenStreetMap / OpenFreeMap, no Google).
 3. iPhone: mismo mapa MapLibre (ya no Apple Maps). Gesto pan/pinch sobre el mapa.
 4. Planificar ruta (HU-07): tap en el mapa debe fijar coordenadas.
@@ -100,7 +101,7 @@ Si el WebView queda en verde oscuro vacío: hay red, ¿carga `unpkg.com` y `tile
 V2 **no** es para desbloquear el detalle: V1 ya pinta. V2 es para GPU, logo Google 0, y `OfflineManager` de campo.
 
 ```bash
-pnpm exec expo install @maplibre/maplibre-react-native
+npx expo install @maplibre/maplibre-react-native
 ```
 
 En `app.json` → `plugins`: `"@maplibre/maplibre-react-native"`.
@@ -130,19 +131,19 @@ OTA (`eas update`) no instala MapLibre Native: hace falta rebuild.
 
 `trackFormats.ts` (`parseGPX`, `buildGPX`/`buildGPX11`, `toGeoJSON`), import/export GPX. No depende del renderer.
 
-### Entrega 3 — Pack offline (HU-04) — detección hecha, downloader pendiente
+### Entrega 3 — Pack offline (HU-04) — downloader binario implementado (modo avión vectorial = V2)
 
-`mapPackFormats.ts` clasifica PMTiles vs MBTiles. `TrekMap.offlinePackPath` pinta PMTiles en V1. MBTiles = convertir. Estimación por bbox sigue en `geoBounds.ts`. **Prohibido** scrapear `tile.openstreetmap.org`.
+`mapPackFormats.ts` clasifica PMTiles vs MBTiles. `tileCacheDB.ts` implementa el manifiesto v2 en nativo (`createDownloadResumable` HTTP Range + `.resume.json`, progreso `%`/`MB`, `isOfflinePackOutdated`, `deletePack`, guardia web, `sha256File` guard EOF, `isBundledCopy`, y `storage.rules` con DB nombrada en código; pendiente deploy). En V1 WebView el runtime sigue viniendo de `https://unpkg.com`, por lo que el mapa base vectorial real en modo avión en frío es objetivo **V2** (`@maplibre/maplibre-react-native`). Estimación por bbox en `geoBounds.ts`. **Prohibido** scrapear `tile.openstreetmap.org`.
 
-### Entrega 4 — Firestore — hecha, paralela
+### Entrega 4 — Firestore — paginación cursor (sin chunks ni `persistentLocalCache`)
 
-Paginación, chunks, `persistentLocalCache`.
+Paginación por cursor (sin chunks en Firestore y sin `persistentLocalCache`; `src/infrastructure/firebase/config.ts:28` usa `getFirestore(app, firebaseConfig.firestoreDatabaseId)` estándar).
 
 ## 7. Verificación
 
 ```bash
-pnpm run lint     # tsc --noEmit → 0 errores
-pnpm test         # suites actuales
+npm run lint      # tsc --noEmit → 0 errores
+npm test          # 32/32 suites en src/tests/ (+ smoke Firestore en auth_hu1_hu2.test.ts)
 npx expo-doctor   # tras tocar app.json / deps nativas (V2)
 ```
 

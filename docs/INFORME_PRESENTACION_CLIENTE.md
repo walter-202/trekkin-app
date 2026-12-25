@@ -1,7 +1,7 @@
 # TREKKIN APP — Informe para el cliente (v1 en camino)
 
 > **Qué es este documento:** la explicación del proyecto en palabras comunes, sin tecnicismos excesivos. Dice qué hace la app hoy, con qué código y entregables se sostiene, qué falta para la versión 1 y cómo se va a comprobar. Todo lo que aquí se afirma se puede rastrear a una historia de usuario (`docs/USER_STORIES.md`), a una tarea del backlog (`docs/BACKLOG.md`) o a un artefacto del repositorio.
-> Revisión **2026-09-24**. Fuentes de avance: `docs/USER_STORIES.md` (figura oficial del equipo, rev. 2026-09-17). El informe académico `docs/Informe_Academico_UNANDES_Trekking.docx` aporta estructura UML/maquetas, **no** manda en porcentajes ni en hechos técnicos (ver §12).
+> Revisión **2026-12-25** (corte `0ea1829`). Fuentes de avance: `docs/USER_STORIES.md` (figura oficial del equipo). El informe académico `docs/Informe_Academico_UNANDES_Trekking.docx` aporta estructura UML/maquetas, **no** manda en porcentajes ni en hechos técnicos (ver §12).
 > Regla de la casa: **nada es 100% hasta probarlo en un teléfono real, con revisión de diseño y con el visto bueno del usuario**.
 
 ---
@@ -22,20 +22,23 @@ En la montaña boliviana (Cordillera Real, valles interandinos) **el celular se 
 ## 2. Estado honesto: qué funciona hoy y qué falta para la v1
 
 Semáforo: 🟢 funciona · 🟡 a medias · 🔴 pendiente.
-**Fuente de %:** `docs/USER_STORIES.md` (revisión técnica 2026-09-17). Si un número de otro documento difiere, manda este.
+**Fuente de %:** `docs/USER_STORIES.md` (actualizada 2026-12-25; correcciones P0/P1 verificadas en `npm test` `32/32` y `tsc` 0 errores — pendiente deploy, Emulator, Expo Go y dispositivo físico). Si un número de otro documento difiere, manda este.
 
 | Historia                  | En palabras simples                                                                                 |    Estado    | Qué falta para la v1 (ver backlog)                                                                  |
 | :------------------------ | :-------------------------------------------------------------------------------------------------- | :----------: | :-------------------------------------------------------------------------------------------------- |
-| HU-01 Crear cuenta        | Registrarse con nombre, correo, alias y contraseña                                                  |    🟢 95%    | Verificación de correo; matriz dev-build                                                            |
-| HU-02 Entrar y perfil     | Entrar, ver mi ficha, cambiar nombre/alias, salir                                                   |    🟢 90%    | Cambio de contraseña y tema visual (BK-042 parcial)                                                 |
-| HU-03 Ver rutas           | Catálogo abierto, fotos de portada, detalle con mapa MapLibre (OSM/OpenFreeMap, sin Google de pago) |    🟢 90%    | Probar en Expo Go Android y en `http://localhost:8081`                                              |
-| HU-04 Llevar sin internet | Botón descargar ruta y cálculo real de MB                                                           |    🟡 80%    | `packSpec` en Firestore (BK-012); progreso/cuota (BK-014); evidencia PMTiles en frío en dispositivo |
-| HU-05 Compartir           | Enviar ruta por enlace y WhatsApp/Telegram                                                          |    🟢 80%    | Adjuntar el archivo GPX al share sheet nativo                                                       |
-| HU-06 Caminar con guía    | Seguir la ruta con GPS, pausar, terminar, ver historial                                             |    🟡 75%    | Grabación con pantalla apagada en equipo; tracking 100% sobre `TrekMap` (BK-023)                    |
-| HU-07 Planear ruta        | Marcar puntos, guardar borrador e importar GPX/KML                                                  |    🟢 85%    | Edición fina de puntos en pantalla (undo/clear/drag — BK-041)                                       |
-| HU-08 Grabar ruta nueva   | Grabar caminata, paradas y exportar archivo GPX                                                     |    🟢 85%    | Evidencia con pantalla bloqueada / app terminada / endurance                                        |
-| HU-09 Moderación          | —                                                                                                   | 🚫 Eliminada | Los admin revisan; no hay rol moderador                                                             |
-| HU-10 Administrar         | Ver usuarios, bloquear, cambiar roles, con registro de todo                                         |    🟢 90%    | Paginación por cursor ya implementada en código; falta prueba Expo Go con >50 usuarios              |
+| HU-01 Crear cuenta        | Registrarse con nombre, correo, alias y contraseña                                                  |    🟢 90%    | Error de contraseñas distintas corregido en código; falta verificación de correo y dev-build        |
+| HU-02 Entrar y perfil     | Entrar, ver mi ficha, cambiar nombre/alias, **cambiar contraseña**, salir                           |    🟢 85%    | `ChangePasswordModal` + sesión/Google/`UpdateProfileSchema`/`maxWidth: 520` en código; falta dev-build y matriz física |
+| HU-03 Ver rutas           | Catálogo abierto, fotos de portada, detalle con mapa MapLibre (OSM/OpenFreeMap, sin Google de pago) |    🟡 75%    | `isGuest`, `mapTheme` consecutivo en web (verificado en QA), `removeCached`, índice compuesto y tildes corregidos; falta deploy, ejecución seed en vivo y matriz Expo Go |
+| HU-04 Llevar sin internet | Botón descargar ruta, **progreso `%`/`MB`, pausa/reanuda HTTP Range y aviso de actualización**      |    🟡 55%    | `createDownloadResumable`, `.resume.json`, `isOfflinePackOutdated`, `deletePack`, `storage.rules` en código; modo avión vectorial = **V2** dev-build |
+| HU-05 Compartir           | Enviar ruta por enlace y WhatsApp/Telegram                                                          |    🟡 75%    | `ShareModal` resultado real + deps corregidos en código; falta adjuntar GPX en share sheet nativo   |
+| HU-06 Caminar con guía    | Seguir la ruta con GPS, pausar, terminar, **cola de reintento con backoff**                         |    🟡 60%    | `StartActivity` + desvío `preview`, `RetrySyncQueueUseCase` (`30s→600s`), GPS vivo en unmount hechos; falta dev-build pantalla apagada |
+| HU-07 Planear ruta        | Marcar puntos, **deshacer/limpiar/mover**, guardar borrador e importar GPX/KML                      |    🟢 85%    | `SaveDraft` local-first, `GetDraft` `updatedAt`, `undo/clear/move` en código; falta matriz Expo Go / `/ui-review` |
+| HU-08 Grabar ruta nueva   | Grabar caminata, paradas y exportar archivo GPX                                                     |    🟡 60%    | Fallback RAM eliminado, sin recorte 300 pts web, `ResultView` `canUpdatePlan` y GPS en unmount corregidos en código; falta dev-build físico |
+| HU-09 Compartir grabada   | Compartir ruta recién grabada por enlace (RF-36/RF-37; sin rol moderador)                           |    🟡 60%    | Botón Compartir enlace en `ResultView` agregado en código; falta UAT y flujo post-registro en dispositivo |
+| HU-10 Administrar         | Ver usuarios, bloquear, cambiar roles, **`writeBatch` atómico + historial `accountLogs` en UI**     |    🟢 90%    | Paginación, debounce, rol en usecases, `writeBatch` + `listAccountLogs` UI hechos; falta deploy y prueba >50 usuarios |
+| HU-11 Certificar offline  | Confirmar modo avión en campo (extiende HU-04)                                                      |   ⏳ Roadmap | Bloqueada por modo avión V2 y matriz física Android/iOS                                             |
+| HU-12 Fotos en grabación  | Adjuntar fotos locales a paradas georreferenciadas (RF-29)                                          |    🟡 70%    | API SDK 57 + copia a `documentDirectory` + render en `ActivityDetailView` corregidos en código; falta prueba de permisos en dispositivo |
+| HU-13 Filtros avanzados   | Filtrar catálogo por **distancia y duración** (RF-06)                                               |    🟡 75%    | `distanceRange`/`durationRange` + barra `Filtros` colapsable en `ExploreView` en código; falta validación Expo Go y `/ui-review` |
 
 **Lectura ejecutiva:** cuentas, catálogo, compartir y administración están sólidas. La v1 se juega en **el mapa de fondo sin internet** y **el GPS en campo**. Trazabilidad: BK-001 a BK-053 en `docs/BACKLOG.md`.
 
@@ -115,7 +118,8 @@ erDiagram
         string status "draft | in_review | published | rejected"
         number distanceKm "Distancia"
         number durationMinutes "Tiempo estimado"
-        list waypoints "Puntos de la línea"
+        map preview "Polyline6 acotada (publicada; sin waypoints)"
+        map artifacts "Metadatos GPX + PMTiles en Storage"
         list checkpoints "Agua, descanso, peligro..."
     }
 
@@ -124,7 +128,7 @@ erDiagram
         string routeTitle "Qué ruta se caminó"
         string status "in_progress | paused | completed | incomplete"
         number distanceCoveredKm "Cuánto se caminó de verdad"
-        list recordedPoints "Solo metadatos/preview local; detalle en dispositivo"
+        map gpx "Metadatos GPX privado en Storage (sin puntos en nube)"
     }
 
     REVIEWS {
@@ -165,7 +169,7 @@ sequenceDiagram
     P->>A: Entro con correo y contraseña
     A->>N: Verifica quién soy y si estoy suspendido
     N-->>A: Mis datos
-    A-->>P: Veo mi ficha con mis cumbres y kilómetros
+    A-->>P: Veo mi ficha con mi avatar, alias, rol y correo
 ```
 
 ### 6.2. Descargar una ruta y usarla en modo avión (HU-03 / HU-04)
@@ -249,11 +253,11 @@ Cada capa solo conoce a la de abajo mediante contratos (interfaces TypeScript, e
 | Capa lógica           | Paquetes reales                                                                                                                                                          | Responsabilidad                                                                                                                              |
 | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Núcleo de dominio** | `src/core/domain/` — `types.ts`, `*.schemas.ts` (Zod), `trackFormats.ts`, `geoBounds.ts`, `calculations.ts`, `mapPackFormats.ts`, `offline.ts`, `plan.ts`, `activity.ts` | La verdad del sistema: entidades, validación, cálculos geográficos y formatos GPX/KML/CSV. **TypeScript puro** (sin RN/Expo/Firebase).       |
-| **Casos de uso**      | `src/core/application/{auth,explore,offline,share,activity,plan,route,admin}/` — **46** `*.usecase.ts`                                                                   | Las reglas del juego con **puertos inyectados**: registrar, explorar, descargar, compartir, caminar, planificar, grabar, administrar. Puros. |
+| **Casos de uso**      | `src/core/application/{auth,explore,offline,share,activity,plan,route,admin}/` — **50** `*.usecase.ts`                                                                   | Las reglas del juego con **puertos inyectados**: registrar, explorar, descargar, compartir, caminar, planificar, grabar, administrar. Puros. |
 | **Nube y sesión**     | `src/infrastructure/firebase/config.ts`, `auth/AuthContext.tsx`, `database/*`, `persistence/storage.ts`                                                                  | Firebase Auth + Firestore + AsyncStorage (clave `trekkin_auth_user`); RBAC `user`/`admin` y bloqueo.                                         |
 | **Mapa y GPS**        | `src/infrastructure/map/mapStyle.ts`, `mapBridge.ts`, `location/locationService.ts`, `persistence/tileCacheDB.ts` + `TrekMap`                                            | MapLibre GL (OpenFreeMap/OSM), `expo-location`, packs PMTiles locales.                                                                       |
-| **Presentación**      | `src/presentation/views/*`, `components/{ui,map,plan}`, `theme.ts` + `App.tsx` (Gate)                                                                                    | Vistas delgadas (~150 líneas), primitivas `Button`/`Field`/`Banner`, tokens solo desde `AndeanTheme`. Sin `firebase/*` directo.              |
-| **Verificación**      | `src/tests/*.test.ts` — **27** archivos de suite                                                                                                                         | Contrato ejecutable por HU (auth, mapa, offline, share, plan, activity, admin, formatos).                                                    |
+| **Presentación**      | `src/presentation/views/*`, `components/{ui,layout,map,nav,plan}`, `theme.ts` + `App.tsx` (Gate)                                                                         | Vistas delgadas (~150 líneas), primitivas `Button`/`Field`/`Banner`, tokens solo desde `AndeanTheme`. Sin `firebase/*` directo.              |
+| **Verificación**      | `src/tests/*.test.ts` — **32/32** suites en `npm test` (incluye smoke Firestore en `auth_hu1_hu2.test.ts`)                                                                 | Contrato ejecutable por HU (auth, mapa, offline, share, plan, activity, admin, reglas, formatos).                                            |
 
 ### 8.1 Contratos entre capas (cruces que importan)
 
@@ -273,7 +277,7 @@ flowchart TB
     subgraph PRES["Presentación"]
         V["Views + Button/Field/Banner + TrekMap + Gate"]
     end
-    subgraph APP["Aplicación — 46 use cases"]
+    subgraph APP["Aplicación — 50 use cases"]
         UC["auth | explore | offline | share | activity | plan | route | admin"]
     end
     subgraph DOM["Dominio puro"]
@@ -311,15 +315,15 @@ flowchart TB
 
 ### 9.2 Backlog: hecho vs pendiente (resumen `docs/BACKLOG.md`)
 
-- **Hecho ✅:** BK-002, BK-003, BK-004, BK-010, BK-011, BK-013, BK-020, BK-021, BK-022, BK-030, BK-031, BK-033, BK-040, BK-043, BK-044 (+ paginación HU-10 ya en código).
-- **En curso 🟡:** BK-012 (`packSpec`), BK-023 (tracking TrekMap), BK-051/BK-052 (matriz de dispositivo y reviews).
-- **Pendiente ⏳:** BK-014 (progreso/cuota), BK-032 (reintento unsynced), BK-041 (undo/clear/drag), BK-042 password/theme, gates de cierre BK-050…053.
+- **Hecho ✅ (código verificado; pendiente deploy/dispositivo):** BK-002, BK-003, BK-004, BK-010, BK-011, BK-012, BK-014, BK-020, BK-021, BK-022, BK-030, BK-031, BK-032, BK-040, BK-041, BK-042, BK-043, BK-044, BK-060…BK-066.
+- **En curso 🟡:** BK-013 (V2 nativo), BK-023 (desvío migrado; falta campo), BK-033 (falta dev-build físico), BK-051/BK-052 (matriz de dispositivo y reviews).
+- **Pendiente ⏳:** gates de cierre BK-050…053, deploy `firestore,storage`, seeds QA en vivo y `npx expo install --check` (expo-doctor 20/21).
 
 ### 9.3 Verificación automatizada
 
-- **27** archivos de suite en `src/tests/` (auth, catálogo, preview, offline, share, plan, formatos, activity, admin, storage rules, background…).
+- **32/32** suites en `src/tests/` ejecutadas con `npm test` (exit 0; `npm run lint` 0 errores; incluye smoke Firestore en `auth_hu1_hu2.test.ts`).
 - Comandos canónicos: `npm run lint` (0 errores `tsc`), `npm test`, `npx expo-doctor` si cambian nativos/permisos.
-- La cifra histórica documentada de **126 casos** de aceptación figura en `USER_STORIES.md`; no se redeclara 100% sin matriz de dispositivo.
+- Ninguna HU se declara al 100% sin matriz de dispositivo, Firebase Emulator y `/ui-review`.
 
 ---
 
@@ -329,7 +333,7 @@ Los mermaid de §3–§8 sirven para el flujo del cliente. Para revisión formal
 
 ### 10.1 Casos de uso, secuencia y comunicación
 
-Inventario completo (17 figuras UML extraídas del docx académico): ver `docs/informe-formal/03-sprints.md` — sección Diseño por sprint.
+Inventario completo: **26 PNG** en `docs/assets/informe/` (**17** figuras UML + **9** capturas UI). *(Nota: esta lista de imágenes aún no tiene un capítulo Markdown dedicado en `docs/informe-formal/`.)*
 
 **Visión general:**
 
@@ -364,11 +368,11 @@ Inventario completo (17 figuras UML extraídas del docx académico): ver `docs/i
 
 ![Detalle Valle de la Luna](assets/informe/ui-detalle-valle-luna.png)
 
-**Grabación GPS (pausa / finalizar):**
+**Grabación GPS — pausa y modal de finalizar *(nota: los nombres de archivo están invertidos respecto a su contenido visual)*:**
 
-![Grabar ruta pausada](assets/informe/ui-grabar-pausada.png)
+![Modal de confirmación de finalización (archivo ui-grabar-pausada.png)](assets/informe/ui-grabar-pausada.png)
 
-![Grabar ruta GPS](assets/informe/ui-grabar-ruta-gps.png)
+![Grabación en pausa — ACTIVIDAD PAUSADA (archivo ui-grabar-ruta-gps.png)](assets/informe/ui-grabar-ruta-gps.png)
 
 **Resultado y planificación:**
 
@@ -380,7 +384,7 @@ Inventario completo (17 figuras UML extraídas del docx académico): ver `docs/i
 
 ## 11. Cómo sabemos que funciona (validación real, no promesas)
 
-1. **Pruebas automáticas en verde** (`npm test`) cubren registro, sesión, catálogo, descarga, compartir, borradores, máquina de estados del GPS, formatos y bitácora admin. Inventario: 27 suites en `src/tests/`.
+1. **Pruebas automáticas en verde** (`npm test`: **32/32** suites, exit 0) cubren registro, sesión, catálogo, descarga, compartir, borradores, máquina de estados del GPS, formatos, reglas y bitácora admin.
 2. **Lo pendiente para decir 100%** (gates BK-050 a BK-054, obligatorios):
    - Probar en teléfono real con Expo Go **y** en versión instalada de desarrollo.
    - Probar en modo avión lo que dice funcionar sin internet.
@@ -432,10 +436,10 @@ _"Imaginen estar a 4.600 metros en el Huayna Potosí. El teléfono dice Sin Serv
 _"Muestren el catálogo: cualquiera puede ver rutas, filtrar por dificultad y abrir el detalle con distancia, tiempo y puntos de agua. Luego la descarga: un toque y la ruta queda Disponible sin conexión. Después el GPS: te ve moverte, te marca las paradas y te guarda la caminata. Y todo se puede compartir por enlace."_
 
 **Minuto 3:30–5:00 — Por qué es sólido.**
-_"Dos decisiones: el mapa tiene dos capas —tu caminata y el fondo— y las reglas del negocio no dependen del proveedor de nube. Dominio puro, 46 casos de uso con puertos, validación Zod, reglas Firestore y una bitácora que no se borra. Si algo se cae, el teléfono guarda y sincroniza después."_
+_"Dos decisiones: el mapa tiene dos capas —tu caminata y el fondo— y las reglas del negocio no dependen del proveedor de nube. Dominio puro, 50 casos de uso con puertos, validación Zod, reglas Firestore y una bitácora que no se borra. Si algo se cae, el teléfono guarda y sincroniza después."_
 
 **Minuto 5:00–6:30 — Cómo lo comprobamos.**
-_"27 suites automáticas en verde, y una regla dura: nada es 100% sin probarlo en teléfono real, en modo avión cuando aplique, con revisión de diseño y de código, y con su visto bueno."_
+_"32 suites automáticas en verde (`npm test` exit 0), y una regla dura: nada es 100% sin probarlo en teléfono real, en modo avión cuando aplique, con revisión de diseño y de código, y con su visto bueno."_
 
 **Minuto 6:30–7:00 — Cierre.**
 _"Cuentas, catálogo, compartir y administración ya caminan. La v1 se completa con el mapa sin internet y el GPS en campo, con plan y fechas en mano. Pasemos a la demo en el teléfono. Gracias."_
