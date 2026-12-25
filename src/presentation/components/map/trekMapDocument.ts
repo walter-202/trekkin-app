@@ -1,6 +1,7 @@
 import {
   MAPLIBRE_GL_CSS_URL,
   MAPLIBRE_GL_JS_URL,
+  MAPLIBRE_GL_WORKER_URL,
   PMTILES_JS_URL,
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
@@ -94,9 +95,19 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
 </head>
 <body>
   <div id="map"></div>
-  <script src="${MAPLIBRE_GL_JS_URL}"></script>
   <script src="${PMTILES_JS_URL}"></script>
-  <script>
+  <script type="module">
+    import * as maplibregl from ${JSON.stringify(MAPLIBRE_GL_JS_URL)};
+    try {
+      if (typeof maplibregl.setWorkerUrl === "function" && typeof Blob === "function") {
+        var workerBlob = new Blob(
+          ["import " + JSON.stringify(${JSON.stringify(MAPLIBRE_GL_WORKER_URL)}) + ";"],
+          { type: "text/javascript" }
+        );
+        maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
+      }
+      window.maplibregl = maplibregl;
+    } catch (e) {}
     (function () {
       var STYLE = ${onlineStyleJson};
       var OFFLINE_STYLE_TEMPLATE = ${JSON.stringify(buildOfflineVectorStyle("pmtiles://__PACK__"))};

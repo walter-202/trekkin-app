@@ -8,6 +8,7 @@ import {
   DEFAULT_ZOOM,
   MAPLIBRE_GL_CSS_URL,
   MAPLIBRE_GL_JS_URL,
+  MAPLIBRE_GL_WORKER_URL,
   PMTILES_JS_URL,
   buildOfflineVectorStyle,
 } from "../../../infrastructure/map/mapStyle";
@@ -100,11 +101,47 @@ function loadMapLibre(): Promise<any> {
       style.textContent = PUCK_CSS;
       doc.head.appendChild(style);
     }
+    const onReady = () => {
+      cleanup();
+      if (g.maplibregl) {
+        resolve(g.maplibregl);
+      } else {
+        g.__trekkinMapLibrePromise = undefined;
+        reject(new Error("No se pudo inicializar MapLibre GL 6"));
+      }
+    };
+    const onFail = () => {
+      cleanup();
+      g.__trekkinMapLibrePromise = undefined;
+      reject(new Error("No se pudo cargar MapLibre GL 6"));
+    };
+    const cleanup = () => {
+      g.removeEventListener?.("trekkin-maplibre-ready", onReady);
+      g.removeEventListener?.("trekkin-maplibre-error", onFail);
+    };
+    g.addEventListener?.("trekkin-maplibre-ready", onReady, { once: true });
+    g.addEventListener?.("trekkin-maplibre-error", onFail, { once: true });
+    // MapLibre GL 6 es ESM únicamente; cargamos el módulo y un worker Blob same-origin.
     const script = doc.createElement("script");
-    script.src = MAPLIBRE_GL_JS_URL;
-    script.async = true;
-    script.onload = () => resolve(g.maplibregl);
-    script.onerror = () => reject(new Error("No se pudo cargar MapLibre GL"));
+    script.type = "module";
+    script.textContent = `
+      import * as maplibregl from ${JSON.stringify(MAPLIBRE_GL_JS_URL)};
+      try {
+        if (typeof maplibregl.setWorkerUrl === "function" && typeof Blob === "function") {
+          const workerBlob = new Blob(
+            ["import " + JSON.stringify(${JSON.stringify(MAPLIBRE_GL_WORKER_URL)}) + ";"],
+            { type: "text/javascript" }
+          );
+          maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
+        }
+        window.maplibregl = maplibregl;
+        window.dispatchEvent(new Event("trekkin-maplibre-ready"));
+      } catch (err) {
+        console.error(err);
+        window.dispatchEvent(new Event("trekkin-maplibre-error"));
+      }
+    `;
+    script.onerror = onFail;
     doc.head.appendChild(script);
   });
   return g.__trekkinMapLibrePromise;
