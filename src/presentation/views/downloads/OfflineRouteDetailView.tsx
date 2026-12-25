@@ -107,12 +107,18 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
     { day: "2-digit", month: "short", year: "numeric" },
   );
   const hasUsableBasemap = isUsableOfflineBasemap(record);
-  const showTrailFallback = shouldUseOfflineTrailFallback({
-    hasLocalPack: hasUsableBasemap,
-    mapReady: offlinePackReady,
-    mapError: Boolean(mapError),
-    timedOut: mapTimedOut,
-  });
+  const showTrailFallback =
+    !hasUsableBasemap ||
+    shouldUseOfflineTrailFallback({
+      hasLocalPack: hasUsableBasemap,
+      mapReady: offlinePackReady,
+      mapError: Boolean(mapError),
+      timedOut: mapTimedOut,
+    });
+  const totalPackBytes = record.gpxBytes + record.pmtilesBytes;
+  const fallbackMessage = !hasUsableBasemap
+    ? "Mostrando el trazado GPX sin conexión. Esta descarga no incluye un paquete PMTiles válido para el mapa vectorial."
+    : "Mostrando el trazado GPX sin conexión. El mapa vectorial base (tiles) no está disponible sin red en esta versión (el visor WebView V1 depende de recursos CDN en línea); el soporte vectorial offline nativo está previsto para V2.";
 
   return (
     <ScreenShell
@@ -142,15 +148,12 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
       >
         <Banner
           tone="success"
-          message="Disponible sin conexión (usando datos descargados)."
+          message="Datos de ruta y trazado GPX disponibles sin conexión en este dispositivo."
         />
 
         {showTrailFallback ? (
           <>
-            <Banner
-              tone="error"
-              message="El GPX y el trazado están disponibles sin conexión, pero el renderizador del mapa vectorial no está disponible en esta compilación de Expo."
-            />
+            <Banner tone="error" message={fallbackMessage} />
             <OfflineRouteMap
               route={record}
               height={240}
@@ -238,10 +241,15 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
         <View style={styles.footer}>
           <WifiOff size={12} color={AndeanTheme.colors.fieldIcon} />
           <Text style={styles.footerText}>
-            Descargada {downloadedLabel} · {formatBytes(record.estimatedSizeMB * 1024 * 1024)}
+            Descargada {downloadedLabel} ·{" "}
+            {formatBytes(
+              totalPackBytes > 0
+                ? totalPackBytes
+                : record.estimatedSizeMB * 1024 * 1024,
+            )}
           </Text>
           <HardDrive size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.footerText}>PMTiles + GPX + manifiesto</Text>
+          <Text style={styles.footerText}>Paquete local: PMTiles + GPX + manifiesto</Text>
           <CheckCircle2 size={12} color={AndeanTheme.colors.primaryDark} />
         </View>
       </ScrollView>

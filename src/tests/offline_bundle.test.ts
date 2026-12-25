@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import type { RouteModel, RoutePublicationArtifacts } from "../core/domain/types";
 import { routeArtifactStoragePath } from "../core/application/route/PublishRoute.usecase";
-import { DownloadRouteOfflineUseCase, type DownloadedOfflineArtifact } from "../core/application/offline/DownloadRouteOffline.usecase";
+import { DownloadRouteOfflineUseCase, type DownloadProgressInfo, type DownloadedOfflineArtifact } from "../core/application/offline/DownloadRouteOffline.usecase";
 import { OfflineRouteSchema } from "../core/domain/offline.schemas";
-import type { OfflineRoute } from "../core/domain/offline";
+import { isOfflinePackOutdated, type OfflineRoute } from "../core/domain/offline";
 
 const DOWNLOADED_TRACK_POINTS = [
   { lat: -16.5, lng: -68.1, altitude: 4000 },
@@ -80,6 +80,100 @@ async function main() {
   assert.equal(generations.length, 4);
   assert.notEqual(generations[0].split(":")[1], generations[2].split(":")[1]);
   assert.notEqual(committedPaths[0], committedPaths[1], "re-download uses a new generation instead of overwriting current files");
-  console.log("Offline bundle: metadata/path/version, size/hash, cleanup and atomic manifest invariants passed");
+
+  const bundledRecord = await DownloadRouteOfflineUseCase(
+    route(),
+    ports(async (kind) =>
+      kind === "pmtiles"
+        ? file(kind, {
+            byteSize: 8192,
+            sha256: undefined,
+            isBundledCopy: true,
+            isLocalFallback: false,
+          })
+        : file(kind),
+    ),
+    { downloadedAt: 99 },
+  );
+  assert.equal(bundledRecord.pmtilesBytes, 8192, "bundled PMTiles copy passes verification");
+  await assert.rejects(
+    () =>
+      DownloadRouteOfflineUseCase(
+        route(),
+        ports(async (kind) =>
+          kind === "pmtiles"
+            ? file(kind, { isLocalFallback: true, isBundledCopy: false })
+            : file(kind),
+        ),
+      ),
+    /no está publicado/i,
+  );
+  const routeWithoutSha: RouteModel = {
+    ...route(),
+    artifacts: {
+      ...route().artifacts!,
+      pmtiles: {
+        ...route().artifacts!.pmtiles,
+        sha256: undefined,
+      },
+    },
+  };
+  const cdnRecord = await DownloadRouteOfflineUseCase(
+    routeWithoutSha,
+    ports(async (kind) =>
+      kind === "pmtiles"
+        ? file(kind, { byteSize: 9000, sha256: undefined, allowApproximateSize: true })
+        : file(kind),
+    ),
+    { downloadedAt: 100 },
+  );
+  assert.equal(cdnRecord.pmtilesBytes, 9000, "CDN PMTiles without metadata.downloadUrl allows approximate size when >= minimum");
+
+  const progressLog: DownloadProgressInfo[] = [];
+  const progressed = await DownloadRouteOfflineUseCase(
+    route(),
+    {
+      downloadArtifact: async (_id, kind, _meta, _gen, onProgress) => {
+        onProgress?.({ bytesWritten: kind === "pmtiles" ? 2.5 * 1024 * 1024 : 5, resumed: kind === "pmtiles" });
+        return file(kind);
+      },
+      cleanupArtifact: async () => {},
+      finalize: async () => {},
+    },
+    {
+      downloadedAt: 101,
+      onProgress: (info) => progressLog.push(info),
+    },
+  );
+  assert.ok(
+    progressLog.some((p) => p.stage === "map" && p.progressPercent === 50 && p.resumed === true),
+    "progress falls back to metadata byteSize when callback omits bytesExpected",
+  );
+  assert.ok(
+    progressLog.some((p) => p.stage === "trail" && p.progressPercent === 50),
+    "trail progress computes 50% from GPX byteSize",
+  );
+  assert.equal(isOfflinePackOutdated(progressed, route()).outdated, false);
+  assert.equal(
+    isOfflinePackOutdated(progressed, {
+      artifacts: {
+        ...route().artifacts!,
+        version: 2,
+        gpx: { ...route().artifacts!.gpx, version: 2 },
+        pmtiles: { ...route().artifacts!.pmtiles, version: 2 },
+      },
+    }).outdated,
+    true,
+  );
+  assert.equal(
+    isOfflinePackOutdated(progressed, {
+      artifacts: {
+        ...route().artifacts!,
+        pmtiles: { ...route().artifacts!.pmtiles, sha256: "f".repeat(64) },
+      },
+    }).outdated,
+    true,
+  );
+  console.log("Offline bundle: metadata/path/version, size/hash, bundled/CDN, resume progress, outdated detection and atomic manifest invariants passed");
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

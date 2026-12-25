@@ -23,19 +23,9 @@ import type { RoutePublicationArtifacts } from "../../core/domain/types";
 import { PublishRouteUseCase, ValidateRoutePublicationUseCase } from "../../core/application/route/PublishRoute.usecase";
 import { parseOptionalRoutePreview } from "../../core/domain/routeCatalog";
 import { handleFirestoreError, OperationType } from "./firestoreErrors";
+import { stripUndefined } from "./sanitizeDoc";
 
 const ROUTES_COLLECTION = "routes";
-function cleanUpdates(
-  updates: Record<string, unknown>,
-): Record<string, unknown> {
-  return Object.entries(updates).reduce<Record<string, unknown>>(
-    (acc, [key, val]) => {
-      if (val !== undefined) acc[key] = val;
-      return acc;
-    },
-    {},
-  );
-}
 
 function toPublishedCatalogRoute(
   snapshot: QueryDocumentSnapshot<DocumentData>,
@@ -156,7 +146,7 @@ export const routeService = {
     const docPath = `${ROUTES_COLLECTION}/${route.id}`;
     try {
       const docRef = doc(db, ROUTES_COLLECTION, route.id);
-      await setDoc(docRef, route);
+      await setDoc(docRef, stripUndefined(route) as RouteModel);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, docPath);
     }
@@ -204,7 +194,7 @@ export const routeService = {
   async updateRoute(id: string, updates: Partial<RouteModel>): Promise<void> {
     const docPath = `${ROUTES_COLLECTION}/${id}`;
     try {
-      const clean = cleanUpdates(updates as Record<string, unknown>);
+      const clean = stripUndefined(updates) as Record<string, unknown>;
       if (Object.keys(clean).length === 0) return;
       const docRef = doc(db, ROUTES_COLLECTION, id);
       await updateDoc(docRef, clean);

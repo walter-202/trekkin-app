@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -60,6 +60,12 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [doneRecord, setDoneRecord] = useState<OfflineRoute | null>(null);
   const [space, setSpace] = useState<OfflineSpaceCheck | null>(null);
+  const [isReplacing, setIsReplacing] = useState(false);
+  const [bytesWritten, setBytesWritten] = useState<number | null>(null);
+  const [bytesExpected, setBytesExpected] = useState<number | null>(null);
+  const [progressPercent, setProgressPercent] = useState<number | null>(null);
+  const [resumedHint, setResumedHint] = useState(false);
+  const attemptIdRef = useRef(0);
 
   const effectiveRoute = route;
 
@@ -82,47 +88,113 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
       setErrorMsg(null);
       setDoneRecord(null);
       setSpace(null);
+      setIsReplacing(false);
+      setBytesWritten(null);
+      setBytesExpected(null);
+      setProgressPercent(null);
+      setResumedHint(false);
+    } else {
+      attemptIdRef.current += 1;
     }
+    return () => {
+      attemptIdRef.current += 1;
+    };
   }, [visible]);
 
-  // HU-04 — Gate de espacio: compara el estimado con el disco libre y
-  // bloquea Confirmar si no alcanza. `unknown` advierte sin bloquear.
+  // HU-04 — Gate de espacio: compara el estimado (2× si reemplaza un paquete
+  // existente porque conserva la generación anterior hasta confirmar) con el
+  // disco libre y bloquea Confirmar si no alcanza. `unknown` advierte sin bloquear.
   useEffect(() => {
     if (!visible || !estimate) return;
     let alive = true;
     (async () => {
       try {
-        const check = await CheckOfflineSpaceUseCase(estimate.totalBytes, {
+        const replacing = await tileCacheDB.isDownloaded(route.id);
+        const requiredBytes = replacing
+          ? estimate.totalBytes * 2
+          : estimate.totalBytes;
+        const check = await CheckOfflineSpaceUseCase(requiredBytes, {
           getFreeDiskBytes: () => tileCacheDB.getFreeDiskBytes(),
         });
-        if (alive) setSpace(check);
+        if (alive) {
+          setIsReplacing(replacing);
+          setSpace(check);
+        }
       } catch {
-        if (alive) setSpace(null);
+        if (alive) {
+          setIsReplacing(false);
+          setSpace(null);
+        }
       }
     })();
     return () => {
       alive = false;
     };
-  }, [visible, estimate]);
+  }, [visible, estimate, route.id]);
+
+  const handleClose = () => {
+    attemptIdRef.current += 1;
+    if (flow === "downloading") {
+      void tileCacheDB.pauseActiveDownload(route.id);
+    }
+    onClose();
+  };
+
+  const pauseDownload = async () => {
+    attemptIdRef.current += 1;
+    await tileCacheDB.pauseActiveDownload(route.id);
+    setErrorMsg(
+      "Descarga en pausa. Tu avance parcial quedó guardado para reanudar.",
+    );
+    setFlow("paused");
+  };
+
+  const cancelDownload = async () => {
+    attemptIdRef.current += 1;
+    await tileCacheDB.cancelActiveDownload(route.id);
+    setStage(null);
+    setBytesWritten(null);
+    setBytesExpected(null);
+    setProgressPercent(null);
+    setResumedHint(false);
+    setErrorMsg(null);
+    setFlow("estimate");
+  };
 
   const startDownload = async () => {
+    const attemptId = ++attemptIdRef.current;
     setFlow("downloading");
     setErrorMsg(null);
+    setResumedHint(false);
     try {
       const record = await DownloadRouteOfflineUseCase(
         effectiveRoute,
         {
-          downloadArtifact: (id, kind, metadata, generation) =>
-            tileCacheDB.downloadArtifact(id, kind, metadata, generation),
+          downloadArtifact: (id, kind, metadata, generation, onProgress) =>
+            tileCacheDB.downloadArtifact(id, kind, metadata, generation, onProgress),
           cleanupArtifact: (path) => tileCacheDB.cleanupArtifact(path),
           finalize: (id, r, files) => tileCacheDB.finalize(id, r, files),
         },
-        { onStage: (s) => setStage(s) },
+        {
+          onStage: (s) => {
+            if (attemptIdRef.current === attemptId) setStage(s);
+          },
+          onProgress: (p) => {
+            if (attemptIdRef.current !== attemptId) return;
+            setStage(p.stage);
+            if (p.bytesWritten !== undefined) setBytesWritten(p.bytesWritten);
+            if (p.bytesExpected !== undefined) setBytesExpected(p.bytesExpected);
+            if (p.progressPercent !== undefined) setProgressPercent(p.progressPercent);
+            if (p.resumed) setResumedHint(true);
+          },
+        },
       );
+      if (attemptIdRef.current !== attemptId) return;
       setDoneRecord(record);
       setFlow("done");
       onCompleted(record);
     } catch (err: any) {
+      if (attemptIdRef.current !== attemptId) return;
       // Corte de red → auto-pausa con avance conservado (reanuda por
       // artefacto); corrupción → error con reintento limpio.
       if (isResumableDownloadError(err)) {
@@ -146,7 +218,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
       accessibilityViewIsModal
     >
       <View style={styles.overlay}>
@@ -157,10 +229,10 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               <Text style={styles.sheetTitle}>Descargar ruta</Text>
             </View>
             <Pressable
-              onPress={onClose}
-              disabled={flow === "downloading"}
+              onPress={handleClose}
               accessibilityLabel="Cerrar"
               accessibilityRole="button"
+              hitSlop={8}
             >
               <X size={18} color={AndeanTheme.colors.inkSecondary} />
             </Pressable>
@@ -213,7 +285,9 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <View style={styles.errorBox}>
                   <HardDrive size={16} color={AndeanTheme.colors.danger} />
                   <Text style={styles.errorText}>
-                    Espacio insuficiente: necesitas {formatBytes(estimate.totalBytes)} y
+                    Espacio insuficiente: necesitas{" "}
+                    {formatBytes(space?.requiredBytes ?? estimate.totalBytes)}
+                    {isReplacing ? " (2× para reemplazar el paquete actual)" : ""} y
                     tienes {formatBytes(space?.freeBytes ?? 0)} libres. Libera espacio
                     e intenta de nuevo.
                   </Text>
@@ -230,7 +304,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <Text style={styles.confirmText}>Confirmar descarga</Text>
               </Pressable>
               <Pressable
-                onPress={onClose}
+                onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
               >
@@ -240,13 +314,66 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
           ) : null}
 
           {flow === "downloading" ? (
-            <View style={styles.progressBox}>
-              <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
-              <Text style={styles.progressLabel}>{stageLabel}</Text>
-              <Text style={styles.progressHint}>
-                Descargando mapa, GPX y manifiesto…
-              </Text>
-            </View>
+            <>
+              <View style={styles.progressBox}>
+                <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
+                <Text style={styles.progressLabel}>{stageLabel}</Text>
+                <View style={styles.progressTrack} accessibilityRole="progressbar" accessibilityValue={progressPercent !== null ? { min: 0, max: 100, now: progressPercent } : undefined}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width:
+                          progressPercent !== null
+                            ? `${Math.max(2, Math.min(100, progressPercent))}%`
+                            : "25%",
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={styles.progressMetaRow}>
+                  <Text style={styles.progressPercent}>
+                    {progressPercent !== null ? `${progressPercent}%` : "Descargando…"}
+                  </Text>
+                  {bytesWritten !== null && bytesExpected !== null && bytesExpected > 0 ? (
+                    <Text style={styles.progressBytes}>
+                      {formatBytes(bytesWritten)} / {formatBytes(bytesExpected)}
+                    </Text>
+                  ) : bytesWritten !== null && bytesWritten > 0 ? (
+                    <Text style={styles.progressBytes}>
+                      {formatBytes(bytesWritten)}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={styles.progressHint}>
+                  {resumedHint
+                    ? "Reanudando desde avance guardado…"
+                    : "Descargando mapa, GPX y manifiesto…"}
+                </Text>
+              </View>
+              <View style={styles.downloadBtnRow}>
+                <Pressable
+                  onPress={() => {
+                    void pauseDownload();
+                  }}
+                  style={[styles.cancelBtn, styles.flexBtn]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pausar descarga"
+                >
+                  <Text style={styles.cancelText}>Pausar</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    void cancelDownload();
+                  }}
+                  style={[styles.cancelDangerBtn, styles.flexBtn]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancelar descarga"
+                >
+                  <Text style={styles.cancelDangerText}>Cancelar</Text>
+                </Pressable>
+              </View>
+            </>
           ) : null}
 
           {flow === "paused" ? (
@@ -273,7 +400,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <Text style={styles.confirmText}>Reanudar</Text>
               </Pressable>
               <Pressable
-                onPress={onClose}
+                onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
               >
@@ -289,7 +416,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <Text style={styles.doneTitle}>¡Ruta descargada!</Text>
                 <Text style={styles.doneHint}>
                   Disponible sin conexión en Descargas ·{" "}
-                  {formatBytes(doneRecord.estimatedSizeMB * 1024 * 1024)}
+                  {formatBytes(doneRecord.gpxBytes + doneRecord.pmtilesBytes)}
                 </Text>
               </View>
               <View style={styles.doneMeta}>
@@ -299,7 +426,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 </Text>
               </View>
               <Pressable
-                onPress={onClose}
+                onPress={handleClose}
                 style={styles.confirmBtn}
                 accessibilityRole="button"
               >
@@ -322,7 +449,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <Text style={styles.confirmText}>Reintentar</Text>
               </Pressable>
               <Pressable
-                onPress={onClose}
+                onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
               >
@@ -411,9 +538,52 @@ const styles = StyleSheet.create({
     borderColor: AndeanTheme.colors.fieldBorder,
   },
   cancelText: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, fontWeight: "800" },
-  progressBox: { alignItems: "center", gap: 10, paddingVertical: 18 },
+  progressBox: { alignItems: "center", gap: 10, paddingVertical: 14 },
   progressLabel: { color: AndeanTheme.colors.ink, fontSize: 14, fontWeight: "800" },
+  progressTrack: {
+    width: "100%",
+    height: 8,
+    borderRadius: AndeanTheme.borderRadius.full,
+    backgroundColor: AndeanTheme.colors.fieldBorder,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: AndeanTheme.borderRadius.full,
+    backgroundColor: AndeanTheme.colors.primaryDark,
+  },
+  progressMetaRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  progressPercent: {
+    color: AndeanTheme.colors.primaryDark,
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  progressBytes: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 11,
+    fontWeight: "700",
+  },
   progressHint: { color: AndeanTheme.colors.fieldHint, fontSize: 11 },
+  downloadBtnRow: { flexDirection: "row", gap: 8 },
+  flexBtn: { flex: 1 },
+  cancelDangerBtn: {
+    backgroundColor: AndeanTheme.colors.errorBg,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.errorBorder,
+  },
+  cancelDangerText: {
+    color: AndeanTheme.colors.errorText,
+    fontSize: 12,
+    fontWeight: "800",
+  },
   doneBox: { alignItems: "center", gap: 8, paddingVertical: 10 },
   doneTitle: { color: AndeanTheme.colors.ink, fontSize: 16, fontWeight: "900" },
   doneHint: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, textAlign: "center" },

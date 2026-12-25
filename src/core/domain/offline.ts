@@ -127,8 +127,86 @@ export function isResumableDownloadError(cause: unknown): boolean {
     text.includes("econn") ||
     text.includes("socket") ||
     text.includes("retry-limit") ||
-    text.includes("sin conexi")
+    text.includes("sin conexi") ||
+    text.includes("pausad") ||
+    text.includes("paused")
   );
+}
+
+/** Resultado de comparar un manifiesto descargado contra la ruta publicada (BK-012). */
+export interface OfflinePackOutdatedResult {
+  outdated: boolean;
+  reason?: string;
+}
+
+/**
+ * HU-04 (BK-012) — Detecta si el paquete local quedó desactualizado frente a
+ * `route.artifacts` (nueva versión o SHA-256 distinto cuando ambos existen).
+ */
+export function isOfflinePackOutdated(
+  manifest: Pick<
+    OfflineRoute,
+    "artifactVersion" | "gpxSha256" | "pmtilesSha256"
+  >,
+  route: Pick<RouteModel, "artifacts">,
+): OfflinePackOutdatedResult {
+  const artifacts = route.artifacts;
+  if (!artifacts) return { outdated: false };
+  if (
+    artifacts.gpx.status !== "uploaded" ||
+    artifacts.pmtiles.status !== "uploaded"
+  ) {
+    return { outdated: false };
+  }
+  if (artifacts.version > manifest.artifactVersion) {
+    return {
+      outdated: true,
+      reason: `Nueva versión del paquete disponible (v${artifacts.version}).`,
+    };
+  }
+  if (
+    artifacts.pmtiles.sha256 &&
+    manifest.pmtilesSha256 &&
+    artifacts.pmtiles.sha256.toLowerCase() !==
+      manifest.pmtilesSha256.toLowerCase()
+  ) {
+    return {
+      outdated: true,
+      reason: "El mapa vectorial publicado cambió.",
+    };
+  }
+  if (
+    artifacts.gpx.sha256 &&
+    manifest.gpxSha256 &&
+    artifacts.gpx.sha256.toLowerCase() !== manifest.gpxSha256.toLowerCase()
+  ) {
+    return {
+      outdated: true,
+      reason: "El archivo GPX publicado cambió.",
+    };
+  }
+  return { outdated: false };
+}
+
+/**
+ * HU-04 (BK-014) — Porcentaje entero 0..100 seguro ante totales 0/indefinidos.
+ * Devuelve null si el servidor no entregó `bytesExpected` (> 0).
+ */
+export function computeDownloadProgressPercent(
+  bytesWritten: number,
+  bytesExpected?: number | null,
+): number | null {
+  if (
+    typeof bytesExpected !== "number" ||
+    !Number.isFinite(bytesExpected) ||
+    bytesExpected <= 0
+  ) {
+    return null;
+  }
+  if (!Number.isFinite(bytesWritten) || bytesWritten <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round((bytesWritten / bytesExpected) * 100)));
 }
 
 /** Entrada plana para verificar un artefacto descargado (dominio puro). */
@@ -143,6 +221,8 @@ export interface OfflineArtifactCheck {
   /** Puntos del trazado (solo GPX); el PMTiles se valida por cabecera. */
   trackPointCount?: number;
   isLocalFallback?: boolean;
+  /** True si proviene de un PMTiles legítimo empaquetado en el bundle de la app. */
+  isBundledCopy?: boolean;
   /** PMTiles vía Protomaps/CDN sin SHA: validar mínimo, no tamaño exacto. */
   allowApproximateSize?: boolean;
 }
@@ -154,11 +234,16 @@ export interface OfflineArtifactCheck {
  */
 export function verifyOfflineArtifactBytes(check: OfflineArtifactCheck): void {
   const { kind, expectedByteSize, actualByteSize } = check;
+  const isBundledPmtiles =
+    kind === "pmtiles" &&
+    Boolean(check.isBundledCopy) &&
+    !check.isLocalFallback;
   if (!Number.isInteger(actualByteSize) || actualByteSize <= 0) {
     throw new Error(`El archivo ${kind} está vacío o incompleto.`);
   }
   if (
     !check.isLocalFallback &&
+    !isBundledPmtiles &&
     !check.allowApproximateSize &&
     actualByteSize !== expectedByteSize
   ) {
@@ -175,7 +260,7 @@ export function verifyOfflineArtifactBytes(check: OfflineArtifactCheck): void {
       `El archivo de mapa es demasiado pequeño (${actualByteSize} bytes). La descarga está incompleta.`,
     );
   }
-  if (!check.isLocalFallback && check.expectedSha256) {
+  if (!check.isLocalFallback && !isBundledPmtiles && check.expectedSha256) {
     if (!check.actualSha256) {
       throw new Error(`No se pudo verificar el SHA-256 del artefacto ${kind}.`);
     }

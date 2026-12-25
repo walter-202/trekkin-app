@@ -36,9 +36,17 @@ export function sha256File(path: string): string {
     for(let i=0;i<full;i+=64) compress(data.subarray(i,i+64));
     if(full<data.length) carry=data.slice(full);
   };
-  try { while (total < size) { const chunk=handle.readBytes(Math.min(64*1024,size-total)); total+=chunk.length; consume(chunk); } }
-  finally { handle.close(); }
-  const bitLength = size * 8;
+  try {
+    while (total < size) {
+      const chunk = handle.readBytes(Math.min(64 * 1024, size - total));
+      if (chunk.length === 0) break;
+      total += chunk.length;
+      consume(chunk);
+    }
+  } finally {
+    handle.close();
+  }
+  const bitLength = total * 8;
   const padded = new Uint8Array(((carry.length + 9 + 63) >> 6) << 6); padded.set(carry); padded[carry.length]=0x80;
   for(let i=0;i<8;i++) padded[padded.length-1-i]=Math.floor(bitLength/2**(i*8))&0xff;
   for(let i=0;i<padded.length;i+=64) compress(padded.subarray(i,i+64));

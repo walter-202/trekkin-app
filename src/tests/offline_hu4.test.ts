@@ -13,14 +13,21 @@ import type { RouteModel } from '../core/domain/types';
 import { OfflineRouteSchema } from '../core/domain/offline.schemas';
 import {
   DOWNLOAD_STAGES,
+  MIN_OFFLINE_PMTILES_BYTES,
+  computeDownloadProgressPercent,
   formatBytes,
+  isOfflinePackOutdated,
   isResumableDownloadError,
+  verifyOfflineArtifactBytes,
   type OfflineDownloadStage,
   type OfflineRoute,
 } from '../core/domain/offline';
 import { EstimateRouteDownloadSizeUseCase } from '../core/application/offline/EstimateRouteDownloadSize.usecase';
 import { CheckOfflineSpaceUseCase } from '../core/application/offline/CheckOfflineSpace.usecase';
-import { DownloadRouteOfflineUseCase } from '../core/application/offline/DownloadRouteOffline.usecase';
+import {
+  DownloadRouteOfflineUseCase,
+  type DownloadProgressInfo,
+} from '../core/application/offline/DownloadRouteOffline.usecase';
 import { ListOfflineRoutesUseCase } from '../core/application/offline/ListOfflineRoutes.usecase';
 import { GetOfflineRouteUseCase } from '../core/application/offline/GetOfflineRoute.usecase';
 
@@ -391,6 +398,183 @@ export async function runOfflineAcceptanceTests(): Promise<TestResult[]> {
     resumedLog.join(',') === `pmtiles:${PUBLISHED_ROUTE.id},gpx:${PUBLISHED_ROUTE.id},finalize:${PUBLISHED_ROUTE.id}` &&
       OfflineRouteSchema.safeParse(resumed).success,
     resumedLog.join(' → '),
+  );
+
+  // =========================================================================
+  // VERIFICACIÓN: isBundledCopy vs isLocalFallback y allowApproximateSize
+  // =========================================================================
+  let bundledAccepted = true;
+  try {
+    verifyOfflineArtifactBytes({
+      kind: 'pmtiles',
+      expectedByteSize: 5 * 1024 * 1024,
+      expectedSha256: 'b'.repeat(64),
+      actualByteSize: MIN_OFFLINE_PMTILES_BYTES + 256,
+      headerPrefix: 'PMTiles\u0003',
+      isBundledCopy: true,
+      isLocalFallback: false,
+    });
+  } catch {
+    bundledAccepted = false;
+  }
+
+  let fallbackRejected = false;
+  try {
+    verifyOfflineArtifactBytes({
+      kind: 'pmtiles',
+      expectedByteSize: 5 * 1024 * 1024,
+      actualByteSize: 5 * 1024 * 1024,
+      headerPrefix: 'PMTiles\u0003',
+      isLocalFallback: true,
+      isBundledCopy: true,
+    });
+  } catch (err) {
+    fallbackRejected = String(err).includes('no está publicado');
+  }
+
+  let approxGpxRejected = false;
+  try {
+    verifyOfflineArtifactBytes({
+      kind: 'gpx',
+      expectedByteSize: 128,
+      actualByteSize: 256,
+      headerPrefix: '<gpx',
+      trackPointCount: 3,
+      isBundledCopy: true,
+    });
+  } catch (err) {
+    approxGpxRejected = String(err).includes('no coincide');
+  }
+
+  recordTest(
+    'Integridad: isBundledCopy permite PMTiles válido; isLocalFallback se rechaza y GPX exige tamaño exacto',
+    bundledAccepted && fallbackRejected && approxGpxRejected,
+    `bundledAccepted=${bundledAccepted}, fallbackRejected=${fallbackRejected}, approxGpxRejected=${approxGpxRejected}`,
+  );
+
+  // =========================================================================
+  // BK-010/012/014: PAUSA, DETECCIÓN DESACTUALIZADO Y PROGRESO POR BYTES
+  // =========================================================================
+  recordTest(
+    'BK-010: pausa explícita se clasifica como reanudable (conserva parcial)',
+    isResumableDownloadError(new Error('Descarga pausada por el usuario.')),
+    'pausada → true',
+  );
+
+  const samePack = isOfflinePackOutdated(
+    { artifactVersion: 1, gpxSha256: 'a'.repeat(64), pmtilesSha256: 'b'.repeat(64) },
+    {
+      artifacts: {
+        ...PUBLISHED_ROUTE.artifacts!,
+        gpx: { ...PUBLISHED_ROUTE.artifacts!.gpx, sha256: 'a'.repeat(64) },
+        pmtiles: { ...PUBLISHED_ROUTE.artifacts!.pmtiles, sha256: 'b'.repeat(64) },
+      },
+    },
+  );
+  const newerVersion = isOfflinePackOutdated(
+    { artifactVersion: 1, gpxSha256: 'a'.repeat(64), pmtilesSha256: 'b'.repeat(64) },
+    {
+      artifacts: {
+        ...PUBLISHED_ROUTE.artifacts!,
+        version: 2,
+        gpx: { ...PUBLISHED_ROUTE.artifacts!.gpx, version: 2, sha256: 'a'.repeat(64) },
+        pmtiles: { ...PUBLISHED_ROUTE.artifacts!.pmtiles, version: 2, sha256: 'b'.repeat(64) },
+      },
+    },
+  );
+  const changedPmtilesSha = isOfflinePackOutdated(
+    { artifactVersion: 1, gpxSha256: 'a'.repeat(64), pmtilesSha256: 'b'.repeat(64) },
+    {
+      artifacts: {
+        ...PUBLISHED_ROUTE.artifacts!,
+        gpx: { ...PUBLISHED_ROUTE.artifacts!.gpx, sha256: 'a'.repeat(64) },
+        pmtiles: { ...PUBLISHED_ROUTE.artifacts!.pmtiles, sha256: 'c'.repeat(64) },
+      },
+    },
+  );
+  const changedGpxSha = isOfflinePackOutdated(
+    { artifactVersion: 1, gpxSha256: 'a'.repeat(64), pmtilesSha256: 'b'.repeat(64) },
+    {
+      artifacts: {
+        ...PUBLISHED_ROUTE.artifacts!,
+        gpx: { ...PUBLISHED_ROUTE.artifacts!.gpx, sha256: 'd'.repeat(64) },
+        pmtiles: { ...PUBLISHED_ROUTE.artifacts!.pmtiles, sha256: 'b'.repeat(64) },
+      },
+    },
+  );
+  const bundledNoSha = isOfflinePackOutdated(
+    { artifactVersion: 1 },
+    {
+      artifacts: {
+        ...PUBLISHED_ROUTE.artifacts!,
+        pmtiles: { ...PUBLISHED_ROUTE.artifacts!.pmtiles, sha256: 'b'.repeat(64) },
+      },
+    },
+  );
+  const missingArtifacts = isOfflinePackOutdated(
+    { artifactVersion: 1 },
+    { artifacts: undefined },
+  );
+  recordTest(
+    'BK-012: isOfflinePackOutdated detecta versión mayor y cambios de SHA sin falsos positivos',
+    !samePack.outdated &&
+      newerVersion.outdated &&
+      changedPmtilesSha.outdated &&
+      changedGpxSha.outdated &&
+      !bundledNoSha.outdated &&
+      !missingArtifacts.outdated,
+    `same=${samePack.outdated}, ver=${newerVersion.outdated}, pmtilesSha=${changedPmtilesSha.outdated}, gpxSha=${changedGpxSha.outdated}, noSha=${bundledNoSha.outdated}`,
+  );
+
+  const pctChecks =
+    computeDownloadProgressPercent(0, 1000) === 0 &&
+    computeDownloadProgressPercent(500, 1000) === 50 &&
+    computeDownloadProgressPercent(1500, 1000) === 100 &&
+    computeDownloadProgressPercent(100, 0) === null &&
+    computeDownloadProgressPercent(100, -1) === null &&
+    computeDownloadProgressPercent(100, undefined) === null &&
+    computeDownloadProgressPercent(Number.NaN, 100) === 0;
+  recordTest(
+    'BK-014: computeDownloadProgressPercent acota 0..100 y tolera totales desconocidos/0',
+    pctChecks,
+    `0%=${computeDownloadProgressPercent(0, 1000)}, 50%=${computeDownloadProgressPercent(500, 1000)}, clamp=${computeDownloadProgressPercent(1500, 1000)}, zero=${computeDownloadProgressPercent(100, 0)}`,
+  );
+
+  const progressEvents: DownloadProgressInfo[] = [];
+  await DownloadRouteOfflineUseCase(
+    PUBLISHED_ROUTE,
+    {
+      downloadArtifact: async (id, kind, _metadata, _gen, onProgress) => {
+        if (kind === 'pmtiles') {
+          onProgress?.({ bytesWritten: 2 * 1024 * 1024, bytesExpected: 5 * 1024 * 1024, resumed: true });
+          onProgress?.({ bytesWritten: 5 * 1024 * 1024, bytesExpected: 5 * 1024 * 1024 });
+        } else {
+          onProgress?.({ bytesWritten: 64, bytesExpected: 128 });
+          onProgress?.({ bytesWritten: 128, bytesExpected: 128 });
+        }
+        return okArtifact(kind);
+      },
+      cleanupArtifact: async () => {},
+      finalize: async () => {},
+    },
+    {
+      downloadedAt: 1720000000000,
+      onProgress: (p) => progressEvents.push(p),
+    },
+  );
+  const sawResumed40 = progressEvents.some(
+    (p) => p.stage === 'map' && p.progressPercent === 40 && p.resumed === true,
+  );
+  const sawTrail50 = progressEvents.some(
+    (p) => p.stage === 'trail' && p.progressPercent === 50,
+  );
+  const sawInfo100 = progressEvents.some(
+    (p) => p.stage === 'info' && p.progressPercent === 100,
+  );
+  recordTest(
+    'BK-014: DownloadRouteOfflineUseCase propaga progreso por bytes y bandera resumed',
+    sawResumed40 && sawTrail50 && sawInfo100,
+    `events=${progressEvents.length}, resumed40=${sawResumed40}, trail50=${sawTrail50}, info100=${sawInfo100}`,
   );
 
   return results;

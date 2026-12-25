@@ -7,10 +7,11 @@ import * as LegacyFileSystem from "expo-file-system/legacy";
 import { File } from "expo-file-system";
 import { storage } from "../firebase/config";
 import { appStorage } from "./storage";
-import type { RouteArtifactKind, RouteArtifactMetadata } from "../../core/domain/types";
+import type { Coordinates, RouteArtifactKind, RouteArtifactMetadata, RouteModel } from "../../core/domain/types";
 import type { OfflineRoute } from "../../core/domain/offline";
-import { isResumableDownloadError, verifyOfflineArtifactBytes } from "../../core/domain/offline";
-import type { DownloadedOfflineArtifact } from "../../core/application/offline/DownloadRouteOffline.usecase";
+import { computeDownloadProgressPercent, isResumableDownloadError, verifyOfflineArtifactBytes } from "../../core/domain/offline";
+import type { DownloadArtifactProgressCallback, DownloadedOfflineArtifact } from "../../core/application/offline/DownloadRouteOffline.usecase";
+import { decodePolyline6 } from "../../core/domain/routePreview";
 import { parseGPX, buildGPX11 } from "../../core/domain/trackFormats";
 import { routeDetailCache } from "./routeDetailCache";
 import { routeService } from "../database/routeService";
@@ -23,16 +24,298 @@ function pmtilesCdnBase(): string | null {
   return base || null;
 }
 
+function allowsApproximatePmtilesSize(
+  routeId: string,
+  kind: RouteArtifactKind,
+  metadata: RouteArtifactMetadata,
+): boolean {
+  if (kind !== "pmtiles" || metadata.sha256) return false;
+  return (
+    ResolvePmtilesDownloadUrlUseCase(routeId, metadata, {
+      cdnBase: pmtilesCdnBase(),
+    }) !== null
+  );
+}
+
+function resolveFallbackGpxPoints(route: RouteModel): Coordinates[] {
+  if (Array.isArray(route.waypoints) && route.waypoints.length >= 2) {
+    return route.waypoints;
+  }
+  if (route.preview?.polyline) {
+    try {
+      const decoded = decodePolyline6(route.preview.polyline);
+      if (decoded.length >= 2) return decoded;
+    } catch {
+      throw new Error(
+        "No se pudo reconstruir el trazado de la ruta porque la vista previa está dañada.",
+      );
+    }
+  }
+  throw new Error(
+    "No se pudo descargar el GPX ni reconstruir el trazado porque la ruta no tiene geometría válida.",
+  );
+}
+
 const OFFLINE_ROUTE_PREFIX = "trekkin_offline_route";
 const INDEX_KEY = "trekkin_offline_routes_index";
 const safeId = (id: string): string => id.replace(/[^a-zA-Z0-9_-]/g, "_");
 const finalKey = (id: string) => `${OFFLINE_ROUTE_PREFIX}_${id}`;
-const root = (): string => `${LegacyFileSystem.documentDirectory ?? LegacyFileSystem.cacheDirectory}trekkin/offline/routes/`;
+const root = (): string => {
+  const base = LegacyFileSystem.documentDirectory ?? LegacyFileSystem.cacheDirectory;
+  if (!base) {
+    throw new Error(
+      "El almacenamiento offline de archivos no está disponible en web. Usa la app móvil (iOS o Android).",
+    );
+  }
+  return `${base}trekkin/offline/routes/`;
+};
 const routeDirectory = (id: string): string => `${root()}${safeId(id)}/`;
 const filePath = (id: string, name: string): string => `${routeDirectory(id)}${name}`;
 const tempPath = (id: string, kind: RouteArtifactKind): string => filePath(id, `${kind}.download`);
+const resumePath = (id: string, kind: RouteArtifactKind): string => filePath(id, `${kind}.resume.json`);
 const finalPath = (id: string, kind: RouteArtifactKind, generation: string): string =>
   filePath(id, `generations/${generation}/${kind === "gpx" ? "route.gpx" : "basemap.pmtiles"}`);
+
+interface ArtifactResumeSnapshot {
+  version: 1;
+  artifactVersion: number;
+  expectedByteSize: number;
+  expectedSha256?: string;
+  url: string;
+  pauseState: LegacyFileSystem.DownloadPauseState;
+  bytesWritten: number;
+  bytesExpected?: number;
+  updatedAt: number;
+}
+
+interface ActiveDownloadEntry {
+  resumable: LegacyFileSystem.DownloadResumable;
+  routeId: string;
+  kind: RouteArtifactKind;
+  artifactVersion: number;
+  expectedByteSize: number;
+  expectedSha256?: string;
+  url: string;
+  bytesWritten: number;
+  bytesExpected?: number;
+  pausedByUser: boolean;
+  canceledByUser: boolean;
+}
+
+const activeDownloads = new Map<string, ActiveDownloadEntry>();
+const PAUSED_ERROR_MESSAGE = "Descarga pausada por el usuario.";
+const CANCELED_ERROR_MESSAGE = "Descarga cancelada por el usuario.";
+const PROGRESS_THROTTLE_MS = 120;
+
+function isUserPausedOrCanceled(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return message === PAUSED_ERROR_MESSAGE || message === CANCELED_ERROR_MESSAGE;
+}
+
+async function readResumeSnapshot(
+  routeId: string,
+  kind: RouteArtifactKind,
+  metadata: RouteArtifactMetadata,
+): Promise<ArtifactResumeSnapshot | null> {
+  const sidecar = resumePath(routeId, kind);
+  const part = tempPath(routeId, kind);
+  try {
+    const raw = await LegacyFileSystem.readAsStringAsync(sidecar);
+    const parsed = parseJson<ArtifactResumeSnapshot>(raw);
+    const partExists = await hasFile(part);
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      !parsed.pauseState?.url ||
+      !parsed.pauseState?.fileUri ||
+      parsed.artifactVersion !== metadata.version ||
+      parsed.expectedByteSize !== metadata.byteSize ||
+      (parsed.expectedSha256 ?? undefined) !== (metadata.sha256 ?? undefined) ||
+      !partExists
+    ) {
+      await removeFile(sidecar);
+      return null;
+    }
+    return parsed;
+  } catch {
+    await removeFile(sidecar);
+    return null;
+  }
+}
+
+async function writeResumeSnapshot(
+  routeId: string,
+  kind: RouteArtifactKind,
+  snapshot: ArtifactResumeSnapshot,
+): Promise<void> {
+  await LegacyFileSystem.writeAsStringAsync(
+    resumePath(routeId, kind),
+    JSON.stringify(snapshot),
+    { encoding: LegacyFileSystem.EncodingType.UTF8 },
+  );
+}
+
+/**
+ * HU-04 (BK-010/014) — Descarga con `createDownloadResumable` y progreso por
+ * bytes. Persiste `.resume.json` junto a `.download` ante pausa o corte de red
+ * para continuar con `resumeAsync()` (HTTP Range cuando el servidor lo soporta).
+ */
+async function downloadWithResumable(
+  routeId: string,
+  kind: RouteArtifactKind,
+  metadata: RouteArtifactMetadata,
+  url: string,
+  part: string,
+  onProgress?: DownloadArtifactProgressCallback,
+  allowResume = true,
+): Promise<void> {
+  const snapshot = allowResume ? await readResumeSnapshot(routeId, kind, metadata) : null;
+  const fallbackExpected = metadata.byteSize > 0 ? metadata.byteSize : undefined;
+  let lastEmitAt = 0;
+  let lastPercent: number | null = null;
+  let entryRef: ActiveDownloadEntry | null = null;
+
+  const emitProgress = (
+    written: number,
+    expectedRaw: number,
+    resumed: boolean,
+    force = false,
+  ): void => {
+    const expected = expectedRaw > 0 ? expectedRaw : (fallbackExpected ?? 0);
+    const pct = computeDownloadProgressPercent(written, expected > 0 ? expected : undefined);
+    const now = Date.now();
+    if (
+      !force &&
+      pct !== 100 &&
+      pct === lastPercent &&
+      now - lastEmitAt < PROGRESS_THROTTLE_MS
+    ) {
+      return;
+    }
+    lastEmitAt = now;
+    lastPercent = pct;
+    onProgress?.({
+      bytesWritten: written,
+      ...(expected > 0 ? { bytesExpected: expected } : {}),
+      progressPercent: pct,
+      ...(resumed ? { resumed: true } : {}),
+    });
+  };
+
+  if (snapshot) {
+    emitProgress(snapshot.bytesWritten, snapshot.bytesExpected ?? 0, true, true);
+  }
+
+  const resumable = LegacyFileSystem.createDownloadResumable(
+    snapshot ? snapshot.pauseState.url : url,
+    part,
+    snapshot?.pauseState.options ?? { md5: false },
+    (data) => {
+      if (entryRef) {
+        entryRef.bytesWritten = data.totalBytesWritten;
+        if (data.totalBytesExpectedToWrite > 0) {
+          entryRef.bytesExpected = data.totalBytesExpectedToWrite;
+        }
+      }
+      emitProgress(
+        data.totalBytesWritten,
+        data.totalBytesExpectedToWrite,
+        Boolean(snapshot),
+      );
+    },
+    snapshot?.pauseState.resumeData,
+  );
+
+  const entry: ActiveDownloadEntry = {
+    resumable,
+    routeId,
+    kind,
+    artifactVersion: metadata.version,
+    expectedByteSize: metadata.byteSize,
+    ...(metadata.sha256 ? { expectedSha256: metadata.sha256 } : {}),
+    url: snapshot ? snapshot.pauseState.url : url,
+    bytesWritten: snapshot?.bytesWritten ?? 0,
+    ...(snapshot?.bytesExpected ? { bytesExpected: snapshot.bytesExpected } : {}),
+    pausedByUser: false,
+    canceledByUser: false,
+  };
+  entryRef = entry;
+  activeDownloads.set(routeId, entry);
+
+  try {
+    const result = snapshot
+      ? await resumable.resumeAsync()
+      : await resumable.downloadAsync();
+
+    if (entry.pausedByUser) {
+      throw new Error(PAUSED_ERROR_MESSAGE);
+    }
+    if (entry.canceledByUser) {
+      await Promise.allSettled([removeFile(part), removeFile(resumePath(routeId, kind))]);
+      throw new Error(CANCELED_ERROR_MESSAGE);
+    }
+    if (!result) {
+      throw new Error("La descarga se interrumpió por un corte de red.");
+    }
+    if (result.status < 200 || result.status >= 300) {
+      await removeFile(resumePath(routeId, kind));
+      if (snapshot) {
+        await removeFile(part);
+        activeDownloads.delete(routeId);
+        await downloadWithResumable(routeId, kind, metadata, url, part, onProgress, false);
+        return;
+      }
+      throw new Error(`Error HTTP ${result.status} al descargar ${kind}.`);
+    }
+    await removeFile(resumePath(routeId, kind));
+    const finalSize = (await LegacyFileSystem.getInfoAsync(part));
+    if (finalSize.exists && finalSize.size > 0) {
+      emitProgress(finalSize.size, entry.bytesExpected ?? finalSize.size, Boolean(snapshot), true);
+    }
+  } catch (err) {
+    if (entry.pausedByUser || isUserPausedOrCanceled(err)) {
+      throw err;
+    }
+    if (entry.canceledByUser) {
+      await Promise.allSettled([removeFile(part), removeFile(resumePath(routeId, kind))]);
+      throw new Error(CANCELED_ERROR_MESSAGE);
+    }
+    if (isResumableDownloadError(err)) {
+      try {
+        const savable = resumable.savable();
+        if (savable.resumeData) {
+          await writeResumeSnapshot(routeId, kind, {
+            version: 1,
+            artifactVersion: metadata.version,
+            expectedByteSize: metadata.byteSize,
+            ...(metadata.sha256 ? { expectedSha256: metadata.sha256 } : {}),
+            url: entry.url,
+            pauseState: savable,
+            bytesWritten: entry.bytesWritten,
+            ...(entry.bytesExpected ? { bytesExpected: entry.bytesExpected } : {}),
+            updatedAt: Date.now(),
+          });
+        }
+      } catch {
+        /* keep partial file if snapshot persistence fails */
+      }
+      throw err;
+    }
+    // Snapshot corrupto/incompatible al reanudar → limpiar y reintentar limpio una vez.
+    await removeFile(resumePath(routeId, kind));
+    if (snapshot) {
+      await removeFile(part);
+      activeDownloads.delete(routeId);
+      await downloadWithResumable(routeId, kind, metadata, url, part, onProgress, false);
+      return;
+    }
+    throw err;
+  } finally {
+    if (activeDownloads.get(routeId) === entry) {
+      activeDownloads.delete(routeId);
+    }
+  }
+}
 
 async function readIndex(): Promise<string[]> {
   const raw = await appStorage.getItem(INDEX_KEY);
@@ -94,11 +377,13 @@ async function peekVerifiedTemp(
       const points = parseGPX(await LegacyFileSystem.readAsStringAsync(part)).points;
       trackPointCount = points.length;
     }
+    const allowApproximateSize = allowsApproximatePmtilesSize(routeId, kind, metadata);
     const staged: DownloadedOfflineArtifact = {
       tempPath: part,
       finalPath: finalPath(routeId, kind, generation),
       byteSize: info.size ?? 0,
       headerBytes: header,
+      ...(allowApproximateSize ? { allowApproximateSize: true } : {}),
       ...(metadata.sha256 ? { sha256: sha256File(part) } : {}),
       ...(kind === "gpx"
         ? {
@@ -115,10 +400,7 @@ async function peekVerifiedTemp(
       ...(staged.sha256 ? { actualSha256: staged.sha256 } : {}),
       headerPrefix: header,
       ...(trackPointCount !== undefined ? { trackPointCount } : {}),
-      allowApproximateSize:
-        kind === "pmtiles" &&
-        Boolean(metadata.downloadUrl) &&
-        !metadata.sha256,
+      allowApproximateSize,
     });
     return staged;
   } catch {
@@ -127,16 +409,90 @@ async function peekVerifiedTemp(
 }
 
 export const tileCacheDB = {
-  async downloadArtifact(routeId: string, kind: RouteArtifactKind, metadata: RouteArtifactMetadata, generation = "current"): Promise<DownloadedOfflineArtifact> {
+  /**
+   * HU-04 (BK-010) — Pausa una descarga activa y persiste su snapshot
+   * `DownloadPauseState` en `.resume.json` para reanudación posterior.
+   */
+  async pauseActiveDownload(routeId: string): Promise<boolean> {
+    const entry = activeDownloads.get(routeId);
+    if (!entry) return false;
+    entry.pausedByUser = true;
+    try {
+      const pauseState = await entry.resumable.pauseAsync();
+      await writeResumeSnapshot(entry.routeId, entry.kind, {
+        version: 1,
+        artifactVersion: entry.artifactVersion,
+        expectedByteSize: entry.expectedByteSize,
+        ...(entry.expectedSha256 ? { expectedSha256: entry.expectedSha256 } : {}),
+        url: entry.url,
+        pauseState,
+        bytesWritten: entry.bytesWritten,
+        ...(entry.bytesExpected ? { bytesExpected: entry.bytesExpected } : {}),
+        updatedAt: Date.now(),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * HU-04 (BK-010) — Cancela una descarga activa y limpia parciales + snapshots.
+   */
+  async cancelActiveDownload(routeId: string): Promise<void> {
+    const entry = activeDownloads.get(routeId);
+    if (entry) {
+      entry.canceledByUser = true;
+      try {
+        await entry.resumable.cancelAsync();
+      } catch {
+        /* best effort cancel */
+      }
+      activeDownloads.delete(routeId);
+    }
+    if (!(LegacyFileSystem.documentDirectory ?? LegacyFileSystem.cacheDirectory)) {
+      return;
+    }
+    await Promise.allSettled([
+      removeFile(tempPath(routeId, "pmtiles")),
+      removeFile(tempPath(routeId, "gpx")),
+      removeFile(resumePath(routeId, "pmtiles")),
+      removeFile(resumePath(routeId, "gpx")),
+    ]);
+  },
+
+  // Reanudación dual: (1) temporales completos verificados (peekVerifiedTemp)
+  // y (2) reanudación parcial con createDownloadResumable + `.resume.json`.
+  async downloadArtifact(
+    routeId: string,
+    kind: RouteArtifactKind,
+    metadata: RouteArtifactMetadata,
+    generation = "current",
+    onProgress?: DownloadArtifactProgressCallback,
+  ): Promise<DownloadedOfflineArtifact> {
     await ensureDirectory(routeId);
     const part = tempPath(routeId, kind);
     // Reanudar: un temporal verificado de un intento previo evita re-descargar.
     const resumed = await peekVerifiedTemp(routeId, kind, metadata, generation);
-    if (resumed) return resumed;
-    await removeFile(part);
+    if (resumed) {
+      await removeFile(resumePath(routeId, kind));
+      onProgress?.({
+        bytesWritten: resumed.byteSize,
+        bytesExpected: resumed.byteSize,
+        progressPercent: 100,
+        resumed: true,
+      });
+      return resumed;
+    }
+    const existingSnapshot = await readResumeSnapshot(routeId, kind, metadata);
+    if (!existingSnapshot) {
+      await removeFile(part);
+    }
     try {
       let downloadedFromRemote = false;
+      let downloadedFromCdn = false;
       let isBundledCopy = false;
+      let lastResumableNetworkError: unknown = null;
 
       if (kind === "pmtiles") {
         const bundled = await getBundledPmtilesCachedPath(routeId);
@@ -147,6 +503,12 @@ export const tileCacheDB = {
             if (info.exists && (info.size ?? 0) > 0) {
               downloadedFromRemote = true;
               isBundledCopy = true;
+              await removeFile(resumePath(routeId, kind));
+              onProgress?.({
+                bytesWritten: info.size,
+                bytesExpected: info.size,
+                progressPercent: 100,
+              });
             }
           } catch {
             downloadedFromRemote = false;
@@ -165,12 +527,15 @@ export const tileCacheDB = {
 
       if (!downloadedFromRemote && protomapsUrl?.startsWith("https://")) {
         try {
-          await LegacyFileSystem.downloadAsync(protomapsUrl, part, { md5: false });
+          await downloadWithResumable(routeId, kind, metadata, protomapsUrl, part, onProgress);
           const info = await LegacyFileSystem.getInfoAsync(part);
           if (info.exists && (info.size ?? 0) > 0) {
             downloadedFromRemote = true;
+            downloadedFromCdn = kind === "pmtiles";
           }
-        } catch {
+        } catch (err) {
+          if (isUserPausedOrCanceled(err)) throw err;
+          if (isResumableDownloadError(err)) lastResumableNetworkError = err;
           downloadedFromRemote = false;
         }
       }
@@ -178,18 +543,23 @@ export const tileCacheDB = {
       if (!downloadedFromRemote) {
         try {
           const url = await getDownloadURL(ref(storage, metadata.storagePath));
-          await LegacyFileSystem.downloadAsync(url, part, { md5: false });
+          await downloadWithResumable(routeId, kind, metadata, url, part, onProgress);
           const info = await LegacyFileSystem.getInfoAsync(part);
           if (info.exists && (info.size ?? 0) > 0) {
             downloadedFromRemote = true;
           }
-        } catch {
+        } catch (err) {
+          if (isUserPausedOrCanceled(err)) throw err;
+          if (isResumableDownloadError(err)) lastResumableNetworkError = err;
           downloadedFromRemote = false;
         }
       }
 
       let isLocalFallback = false;
       if (!downloadedFromRemote) {
+        if (kind === "pmtiles" && lastResumableNetworkError) {
+          throw lastResumableNetworkError;
+        }
         isLocalFallback = true;
         if (kind === "gpx") {
           const cached = await routeDetailCache.get(routeId);
@@ -197,15 +567,24 @@ export const tileCacheDB = {
           if (!route) {
             throw new Error("No se pudo obtener la información de la ruta para generar el archivo GPX.");
           }
+          const gpxPoints = resolveFallbackGpxPoints(route);
           const gpxXml = buildGPX11({
             name: route.title,
             description: route.description,
-            points: route.waypoints,
-            waypoints: route.checkpoints,
+            points: gpxPoints,
+            waypoints: Array.isArray(route.checkpoints) ? route.checkpoints : [],
           });
           await LegacyFileSystem.writeAsStringAsync(part, gpxXml, {
             encoding: LegacyFileSystem.EncodingType.UTF8,
           });
+          const fallbackInfo = await LegacyFileSystem.getInfoAsync(part);
+          if (fallbackInfo.exists && fallbackInfo.size > 0) {
+            onProgress?.({
+              bytesWritten: fallbackInfo.size,
+              bytesExpected: fallbackInfo.size,
+              progressPercent: 100,
+            });
+          }
         } else if (kind === "pmtiles") {
           throw new Error(
             "No se pudo descargar el mapa offline desde el servidor. Verifica tu conexión o que la ruta tenga un paquete PMTiles publicado.",
@@ -215,27 +594,57 @@ export const tileCacheDB = {
 
       const info = await LegacyFileSystem.getInfoAsync(part);
       if (!info.exists || !info.size) throw new Error(`El archivo ${kind} no está disponible o quedó vacío.`);
+      const allowApproximateSize =
+        downloadedFromCdn && allowsApproximatePmtilesSize(routeId, kind, metadata);
       return {
         tempPath: part,
         finalPath: finalPath(routeId, kind, generation),
         byteSize: info.size,
         headerBytes: headerBytes(part),
-        isLocalFallback: isLocalFallback || isBundledCopy,
-        ...(metadata.sha256 && !isLocalFallback ? { sha256: sha256File(part) } : {}),
+        isLocalFallback,
+        ...(isBundledCopy ? { isBundledCopy: true } : {}),
+        ...(allowApproximateSize ? { allowApproximateSize: true } : {}),
+        ...(metadata.sha256 && !isLocalFallback && !isBundledCopy ? { sha256: sha256File(part) } : {}),
         ...(kind === "gpx" ? {
           readTrackPoints: async () => parseGPX(await LegacyFileSystem.readAsStringAsync(part)).points,
         } : {}),
       };
     } catch (error) {
-      // Ante un corte de red el parcial se conserva (el próximo intento lo
-      // valida por tamaño/SHA y lo reutiliza o lo descarta); ante corrupción
-      // se elimina para reintentar limpio.
-      if (!isResumableDownloadError(error)) await removeFile(part);
+      // Ante pausa o corte de red se conservan `.download` + `.resume.json`;
+      // ante cancelación o corrupción se eliminan para reintentar limpio.
+      if (!isResumableDownloadError(error)) {
+        await Promise.allSettled([removeFile(part), removeFile(resumePath(routeId, kind))]);
+      }
       throw error;
     }
   },
 
   async cleanupArtifact(path: string): Promise<void> { await removeFile(path); },
+
+  /**
+   * HU-04 — Elimina el paquete offline local (directorio de archivos + manifiesto
+   * e índice en AsyncStorage). En web lanza error explícito sin construir rutas "null...".
+   */
+  async deletePack(routeId: string): Promise<void> {
+    if (activeDownloads.has(routeId)) {
+      await this.cancelActiveDownload(routeId);
+    }
+    const dir = routeDirectory(routeId);
+    const previous = parseJson<OfflineRoute>(await appStorage.getItem(finalKey(routeId)));
+    await LegacyFileSystem.deleteAsync(dir, { idempotent: true });
+    if (previous && previous.manifestVersion === 2) {
+      const extraRemovals: Promise<void>[] = [];
+      if (!previous.gpxPath.startsWith(dir)) extraRemovals.push(removeFile(previous.gpxPath));
+      if (!previous.pmtilesPath.startsWith(dir)) extraRemovals.push(removeFile(previous.pmtilesPath));
+      if (extraRemovals.length > 0) await Promise.allSettled(extraRemovals);
+    }
+    await appStorage.removeItemStrict(finalKey(routeId));
+    const index = await readIndex();
+    const nextIndex = index.filter((id) => id !== routeId);
+    if (nextIndex.length !== index.length) {
+      await appStorage.setItemStrict(INDEX_KEY, JSON.stringify(nextIndex));
+    }
+  },
 
   /** HU-04 — Espacio libre del dispositivo para el gate previo a descargar. */
   async getFreeDiskBytes(): Promise<number | null> {

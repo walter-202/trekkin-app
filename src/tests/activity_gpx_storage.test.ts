@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   ActivityGpxExistsUseCase,
   DeleteActivityGpxUseCase,
@@ -14,6 +16,8 @@ class FakeStorage implements ActivityGpxStoragePort {
   files = new Map<string, Uint8Array>();
   uploads = 0;
   failUploads = 0;
+  uploadError: Error | null = null;
+  existsError: (Error & { code?: string }) | null = null;
   uploadedFileNames: string[] = [];
 
   async upload(input: {
@@ -26,7 +30,7 @@ class FakeStorage implements ActivityGpxStoragePort {
     );
     if (this.failUploads > 0) {
       this.failUploads -= 1;
-      throw new Error("offline");
+      throw this.uploadError ?? new Error("offline");
     }
     const bytes =
       typeof input.data === "string"
@@ -43,6 +47,10 @@ class FakeStorage implements ActivityGpxStoragePort {
   }
 
   async exists(path: string): Promise<boolean> {
+    if (this.existsError) {
+      if (this.existsError.code === "storage/object-not-found") return false;
+      throw this.existsError;
+    }
     return this.files.has(path);
   }
 
@@ -148,12 +156,58 @@ async function main() {
   });
   assert.equal(retry.metadata.status, "uploaded");
   assert.equal(storage.files.size, 1);
+
+  // Storage permission / missing-bucket errors must propagate (no fake RAM success).
+  storage.uploadError = Object.assign(new Error("storage/unauthorized"), {
+    code: "storage/unauthorized",
+  });
+  storage.failUploads = 1;
+  const authFailed = await SyncActivityGpxUseCase(
+    { ...payload, activityId: "activity-2" },
+    ports(async () => {}),
+  );
+  assert.equal(authFailed.metadata.status, "failed");
+  assert.match(authFailed.error?.message ?? "", /unauthorized/);
+  assert.equal(
+    await ActivityGpxExistsUseCase("user-1", "activity-2", storage),
+    false,
+  );
+
+  // exists() returns false only for storage/object-not-found and propagates other errors.
+  storage.existsError = Object.assign(new Error("Object missing"), {
+    code: "storage/object-not-found",
+  });
+  assert.equal(
+    await ActivityGpxExistsUseCase("user-1", "activity-2", storage),
+    false,
+  );
+  storage.existsError = Object.assign(new Error("Permission denied"), {
+    code: "storage/unauthorized",
+  });
+  await assert.rejects(
+    () => ActivityGpxExistsUseCase("user-1", "activity-2", storage),
+    /Permission denied/,
+  );
+  storage.existsError = null;
+
+  // Guard against reintroducing the silent in-memory fallback in the Firebase adapter.
+  const adapterSource = readFileSync(
+    resolve(__dirname, "../infrastructure/database/activityGpxService.ts"),
+    "utf8",
+  );
+  assert.equal(
+    adapterSource.includes("localGpxCache"),
+    false,
+    "activityGpxService must never fake upload success with an in-memory cache",
+  );
+  assert.match(adapterSource, /storage\/object-not-found/);
+
   assert.throws(
     () => activityGpxStoragePath("user/other", "activity-1"),
     /usuario/,
   );
   console.log(
-    "Activity GPX Storage: success, retry/offline failure, metadata transitions and owner path passed",
+    "Activity GPX Storage: success, real error propagation, exists() guard, metadata transitions and owner path passed",
   );
 }
 
