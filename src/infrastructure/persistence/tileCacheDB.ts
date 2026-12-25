@@ -349,7 +349,7 @@ async function hasFile(path: string): Promise<boolean> {
 function headerBytes(path: string): Uint8Array {
   const file = new File(path);
   const handle = file.open();
-  try { return handle.readBytes(8); } finally { handle.close(); }
+  try { return handle.readBytesSync(8); } finally { handle.close(); }
 }
 
 function headerPrefixOf(bytes: Uint8Array): string {

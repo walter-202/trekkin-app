@@ -27,7 +27,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   // El documento (con su estilo online) se reconstruye si cambia el tema.
   const html = useMemo(() => buildTrekMapHtml(mapTheme), [mapTheme]);
 
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<WebView<object>>(null);
   const readyRef = useRef(false);
   const scene = useMemo(() => buildTrekMapScene(props), [props]);
 
@@ -78,7 +78,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       style={containerStyle}
       accessibilityLabel={accessibilityLabel || "Mapa interactivo de la ruta"}
     >
-      <WebView
+      <WebView<object>
         ref={webRef}
         source={{ html, baseUrl: "https://tiles.openfreemap.org" }}
         style={styles.webview}

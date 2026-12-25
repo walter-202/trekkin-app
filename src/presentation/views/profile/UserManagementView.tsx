@@ -354,7 +354,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                   </Text>
                 )}
               </View>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item }) => (
             <UserCard user={item} onPress={() => setSelectedId(item.uid)} />

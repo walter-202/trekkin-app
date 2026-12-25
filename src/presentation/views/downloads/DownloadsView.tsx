@@ -182,7 +182,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
               <View style={styles.errorWrap}>
                 <Banner tone="error" message={actionError} />
               </View>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <View style={styles.emptyWrap}>

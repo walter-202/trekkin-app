@@ -38,7 +38,7 @@ export function sha256File(path: string): string {
   };
   try {
     while (total < size) {
-      const chunk = handle.readBytes(Math.min(64 * 1024, size - total));
+      const chunk = handle.readBytesSync(Math.min(64 * 1024, size - total));
       if (chunk.length === 0) break;
       total += chunk.length;
       consume(chunk);
