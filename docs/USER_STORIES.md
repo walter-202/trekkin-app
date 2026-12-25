@@ -363,4 +363,4 @@ npx expo-doctor # obligatorio antes de tocar dependencias o permisos nativos
 ```
 
 > Nota seed: `scripts/seed-routes-propuesta.mjs` y `scripts/seed-firestore.mjs` ya exigen variables de entorno (`SEED_PASSWORD` / `SEED_TEST_PASSWORD`), sin contraseñas hardcodeadas; `seed-routes-propuesta.mjs` genera `preview` válido, omite `waypoints` al publicar, fija `pmtiles.byteSize >= 4096` y corrige `elevationGainM` (`choro 1250`, `takesi 350`, `valle-animas 270`, `condoriri 300`, `unandes 0` / `18 min`).
-> Entorno host Windows: `firebase`, `java`, `eas`, `adb`, `pmtiles` no instalados; `npx expo-doctor` **20/21** (11 patch mismatches SDK 57, `npx expo install --check`).
+> Entorno host Windows: `firebase`, `java`, `eas`, `adb`, `pmtiles` no instalados; `npx expo-doctor` **21/21** (paquetes Expo SDK 57 alineados vía `npx expo install --fix`).

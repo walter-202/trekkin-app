@@ -317,7 +317,7 @@ flowchart TB
 
 - **Hecho ✅ (código verificado; pendiente deploy/dispositivo):** BK-002, BK-003, BK-004, BK-010, BK-011, BK-012, BK-014, BK-020, BK-021, BK-022, BK-030, BK-031, BK-032, BK-040, BK-041, BK-042, BK-043, BK-044, BK-060…BK-066.
 - **En curso 🟡:** BK-013 (V2 nativo), BK-023 (desvío migrado; falta campo), BK-033 (falta dev-build físico), BK-051/BK-052 (matriz de dispositivo y reviews).
-- **Pendiente ⏳:** gates de cierre BK-050…053, deploy `firestore,storage`, seeds QA en vivo y `npx expo install --check` (expo-doctor 20/21).
+- **Pendiente ⏳:** gates de cierre BK-050…053, deploy `firestore,storage` y seeds QA en vivo (`npx expo-doctor` **21/21**).
 
 ### 9.3 Verificación automatizada
 

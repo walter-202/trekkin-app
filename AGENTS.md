@@ -1,7 +1,7 @@
 # AGENTS.md — Trekkin App (Expo SDK 57 + React Native)
 
 > Instrucciones canónicas para agentes OpenCode. Alcance del repo: **HU-01…HU-08, HU-10, HU-12 y HU-13 implementadas en código (parciales según `docs/USER_STORIES.md`, ninguna al 100%); HU-09 = compartir ruta recién grabada (RF-36/37, sin rol moderador); HU-11 en roadmap (V2 nativo)**.
-> Stack: `expo@~57.0.24` · `react-native@0.86.3` · `react@19.2.3` · `typescript@~6.0.3` strict · Zustand + AsyncStorage · Firebase/Firestore · Zod · `expo-location` + MapLibre GL (`TrekMap`, HU-03…HU-08).
+> Stack: `expo@~57.0.34` · `react-native@0.86.3` · `react@19.2.3` · `typescript@~6.0.3` strict · Zustand + AsyncStorage · Firebase/Firestore · Zod · `expo-location` + MapLibre GL (`TrekMap`, HU-03…HU-08).
 
 ## Comandos (usar en este orden)
 

@@ -53,7 +53,9 @@
           "cameraPermission": "Trekking Bolivia necesita acceso a tu cámara para fotografiar paradas durante la grabación de rutas."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-sharing",
+      "expo-sqlite"
     ],
     "extra": {
       "eas": {

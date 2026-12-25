@@ -89,6 +89,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const { currentUser, isAuthenticated, isGuest, exitGuest } = useAuth();
   const [catalogRoutes, setCatalogRoutes] = useState<RouteModel[]>([]);
   const [filteredRoutes, setFilteredRoutes] = useState<RouteModel[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [filteredReady, setFilteredReady] = useState(false);
   const [lastVisible, setLastVisible] = useState<unknown | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -123,6 +125,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
+    setCatalogLoaded(false);
+    setFilteredReady(false);
     setLoadError(null);
     try {
       const page = await ListPublishedRoutesPaginatedUseCase(CATALOG_PAGE_SIZE, undefined, {
@@ -130,6 +134,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           routeService.listPublishedRoutesPaginated(pageSize, cursor),
       });
       setCatalogRoutes(page.routes);
+      setCatalogLoaded(true);
       setLastVisible(page.lastVisible);
       setHasMore(page.hasMore);
     } catch (err: unknown) {
@@ -140,6 +145,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       );
       setCatalogRoutes([]);
       setFilteredRoutes([]);
+      setCatalogLoaded(true);
+      setFilteredReady(true);
       setLastVisible(null);
       setHasMore(false);
     } finally {
@@ -152,6 +159,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   }, [loadCatalog]);
 
   useEffect(() => {
+    if (!catalogLoaded) return;
     let isCurrent = true;
     void SearchRoutesUseCase(
       {
@@ -166,17 +174,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         if (!isCurrent) return;
         setFilteredRoutes(result);
         setFilterError(null);
+        setFilteredReady(true);
       })
       .catch((err: unknown) => {
         if (!isCurrent) return;
         setFilterError(
           err instanceof Error ? err.message : "Filtro inválido.",
         );
+        setFilteredReady(true);
       });
     return () => {
       isCurrent = false;
     };
-  }, [catalogRoutes, texto, dificultad, distanceRange, durationRange]);
+  }, [catalogLoaded, catalogRoutes, texto, dificultad, distanceRange, durationRange]);
 
   const onSearchSubmit = useCallback(() => {
     // Filters already react to input changes; submit keeps the native search affordance explicit.
@@ -423,7 +433,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           ) : null}
         </View>
 
-        {loading ? (
+        {loading || !filteredReady ? (
           <View style={styles.center}>
             <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
             <Text style={styles.muted}>Cargando rutas publicadas…</Text>

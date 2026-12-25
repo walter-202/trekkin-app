@@ -112,7 +112,7 @@ El alcance es **descriptivo**: se describen la situación actual del flujo de pl
 
 **Guía de criterios de aceptación por historia de usuario** (plantilla en `docs/USER_STORIES.md`): cada HU define narrativa, criterios DoD y evidencia técnica. Es el instrumento de trazabilidad entre necesidad, implementación y prueba.
 
-> **Nota de integridad académica.** Si la cátedra exige entrevistas de levantamiento, deben adjuntarse en [Anexos](03-ui-bibliografia-anexos.md) y reflejarse en el §1–§5 del marco práctico. Este borrador **no inventa** entrevistas ni nombres de entrevistados.
+> **Nota de integridad académica.** Si la cátedra exige entrevistas de levantamiento, deben adjuntarse en [Anexos](04-ui-bibliografia-anexos.md) y reflejarse en el §1–§5 del marco práctico. Este borrador **no inventa** entrevistas ni nombres de entrevistados.
 
 ---
 

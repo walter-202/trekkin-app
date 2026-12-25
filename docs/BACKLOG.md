@@ -11,7 +11,7 @@
 - **Tareas Completadas en código (`50` use cases, `0` hex fuera de `theme.ts`, `HomeView.tsx` eliminado):** `BK-002`, `BK-003`, `BK-004`, `BK-010`, `BK-011`, `BK-012`, `BK-014`, `BK-020`, `BK-021`, `BK-022`, `BK-030`, `BK-031`, `BK-032`, `BK-040`, `BK-041`, `BK-042`, `BK-043`, `BK-044`, `BK-060`…`BK-066` *(pendiente deploy Firebase / seeds en vivo / Emulator / Expo Go / dispositivo físico según corresponda)*.
 - **Bloqueadores de entorno / próximos gates (verificación host Windows):**
   1. CLIs faltantes en esta máquina: `firebase`, `java`, `eas`, `adb`, `pmtiles` (`node v26.8.2`, `npm 11.19.1`, sin Android SDK local).
-  2. `npx expo-doctor`: **20/21** — 11 patch mismatches de Expo SDK 57 (`npx expo install --check` recomendado antes de `eas build`).
+  2. `npx expo-doctor`: **21/21** — paquetes Expo SDK 57 alineados (`expo ~57.0.34` + plugins `expo-sharing`/`expo-sqlite`).
   3. **Siguientes gates:** deploy `firestore,storage`, seeds QA en vivo (`seed-routes-propuesta.mjs` ya con `elevationGainM` corregido), prueba física Expo Go + dev-build background + **V2** offline nativo (`@maplibre/maplibre-react-native`, `expo-dev-client` instalado) + Firebase Emulator + `/ui-review`.
 
 ---

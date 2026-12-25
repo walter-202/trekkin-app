@@ -43,7 +43,7 @@ El proyecto se encuentra configurado con Firebase y Cloud Firestore (`ai-studio-
 
 ## Deploy, seeds y V2 dev-build (Windows PowerShell)
 
-> Diagnóstico de entorno host actual (solo lectura): `node v26.8.2`, `npm 11.19.1`; faltan `firebase`, `java`, `eas`, `adb` y `pmtiles`. `npx expo-doctor`: **20/21** (11 patch mismatches de Expo SDK 57; alinear con `npx expo install --check`).
+> Diagnóstico de entorno host actual (solo lectura): `node v26.8.2`, `npm 11.19.1`; faltan `firebase`, `java`, `eas`, `adb` y `pmtiles`. `npx expo-doctor`: **21/21** (paquetes Expo SDK 57 alineados con `npx expo install --fix`).
 
 ```powershell
 # 1. Reglas e índices (proyecto gen-lang-client-0923763848)

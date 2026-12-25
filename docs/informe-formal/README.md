@@ -13,14 +13,14 @@
 | 1   | [01-parte-teorica.md](01-parte-teorica.md)                   | Introducción, problema, objetivos, justificación, metodología (Scrum + investigación), recursos, marco teórico |
 | 2   | [02-marco-practico.md](02-marco-practico.md)                 | Análisis del problema, RF/RNF/RN, HU, Product Backlog, MoSCoW, planificación de sprints                        |
 | 3   | [03-sprints.md](03-sprints.md)                               | **Extensión:** 5 sprints (equivalentes a 3 macro-entregas) — análisis, diseño, implementación y pruebas        |
-| 4   | [03-ui-bibliografia-anexos.md](03-ui-bibliografia-anexos.md) | Interfaz de usuario, bibliografía, anexos *(los 17 UML viven en `docs/assets/informe/uml-*.png`)*              |
+| 4   | [04-ui-bibliografia-anexos.md](04-ui-bibliografia-anexos.md) | Interfaz de usuario, bibliografía, anexos *(los 17 UML viven en `docs/assets/informe/uml-*.png`)*              |
 
 ## Cómo mejorar este informe
 
 1. Editá el archivo correspondiente (un capítulo por archivo).
 2. Si cambia el avance de una HU, actualizá `%` solo en `USER_STORIES.md` y luego reflejalo aquí.
 3. Si agregás una imagen nueva, guardala en `docs/assets/informe/` y referenciala con ruta relativa `../assets/informe/…`.
-4. Al exportar a `.docx`, podés concatenar los archivos `01`…`03-ui-bibliografia-anexos.md` en ese orden (el índice queda como TOC).
+4. Al exportar a `.docx`, podés concatenar los archivos `01`…`04-ui-bibliografia-anexos.md` en ese orden (el índice queda como TOC).
 
 ## Fuentes que mandan
 
