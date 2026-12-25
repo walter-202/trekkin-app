@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * HU-10 — Gestión de usuarios (dominio puro, sin Firebase/RN).
  * Fuente de verdad de filtros del listado y de la bitácora de cuentas.
- * Roles vigentes: 'user' | 'admin' (HU-09 eliminada por el equipo).
+ * Roles vigentes: 'user' | 'admin' (HU-09 = compartir ruta recién grabada; no existe moderador).
  */
 
 /** Filtros del módulo "Gestión de usuarios" (T1). */

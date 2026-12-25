@@ -2,11 +2,11 @@ import type { LiveActivity } from "../../domain/activity";
 import {
   ACTIVITY_CONFIG,
   canTransition,
+  isFreeRecording,
   toTrekkinActivity,
 } from "../../domain/activity";
 import type {
   ActivityStatus,
-  Coordinates,
   TrekkinActivity,
 } from "../../domain/types";
 import { isNearM } from "../../domain/calculations";
@@ -62,7 +62,7 @@ export async function FinishActivityUseCase(
     distanceCoveredKm >=
       activity.route.distanceKm * ACTIVITY_CONFIG.COMPLETE_COVERAGE_RATIO;
   const freeRecordingComplete =
-    activity.origin === "free" && activity.recordedPoints.length >= 2;
+    isFreeRecording(activity) && activity.recordedPoints.length >= 2;
   const finalStatus: ActivityStatus =
     freeRecordingComplete || reachedEnd || nearFullCoverage
       ? "completed"
@@ -77,7 +77,7 @@ export async function FinishActivityUseCase(
     finalStatus,
     updatedAt: now,
   };
-  const saved = toTrekkinActivity(finished, { isSynced: true });
+  const saved = toTrekkinActivity(finished, { isSynced: false });
 
   // Prioridad: no perder recorrido. Local primero, Firestore después.
   await ports.saveLocalActivity(finished);

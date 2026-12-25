@@ -12,13 +12,17 @@ import {
   orderBy,
   startAfter,
   documentId,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
-import { UserProfile, UserRole } from '../../core/domain/types';
+import type { AccountLogEntry, UserProfile } from '../../core/domain/types';
+import { AccountLogSchema } from '../../core/domain/userManagement.schemas';
 import type { UserPage, UserPageCursor } from '../../core/application/admin/ListUsers.usecase';
 import { handleFirestoreError, OperationType } from './firestoreErrors';
+import { stripUndefined } from './sanitizeDoc';
 
 const USERS_COLLECTION = 'users';
+const ACCOUNT_LOGS_COLLECTION = 'accountLogs';
 
 export const userProfileService = {
   /**
@@ -45,10 +49,11 @@ export const userProfileService = {
     const docPath = `${USERS_COLLECTION}/${profile.uid}`;
     try {
       const docRef = doc(db, USERS_COLLECTION, profile.uid);
-      await setDoc(docRef, {
+      const cleanProfile = stripUndefined({
         ...profile,
         createdAt: profile.createdAt || Date.now(),
-      });
+      }) as Record<string, unknown>;
+      await setDoc(docRef, cleanProfile);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, docPath);
     }
@@ -70,6 +75,33 @@ export const userProfileService = {
       await updateDoc(docRef, cleanUpdates);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, docPath);
+    }
+  },
+
+  /**
+   * Atomically updates a user profile (role / isBlocked) and writes its
+   * corresponding `accountLogs` audit entry in one Firestore `writeBatch`.
+   */
+  async applyAdminUserMutationWithLog(
+    uid: string,
+    updates: Partial<UserProfile>,
+    logEntry: AccountLogEntry,
+  ): Promise<void> {
+    const docPath = `${USERS_COLLECTION}/${uid}`;
+    const parsedLog = AccountLogSchema.parse(logEntry);
+    try {
+      const cleanUpdates = stripUndefined(
+        updates as Record<string, unknown>,
+      ) as Record<string, unknown>;
+      const cleanLog = stripUndefined(
+        parsedLog as Record<string, unknown>,
+      ) as Record<string, unknown>;
+      const batch = writeBatch(db);
+      batch.update(doc(db, USERS_COLLECTION, uid), cleanUpdates);
+      batch.set(doc(db, ACCOUNT_LOGS_COLLECTION, parsedLog.id), cleanLog);
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, docPath);
     }
   },
 
@@ -107,8 +139,8 @@ export const userProfileService = {
         }
       },
       (error) => {
+        console.warn(`Firestore Error [${OperationType.GET}] on ${docPath}:`, error);
         if (onError) onError(error);
-        handleFirestoreError(error, OperationType.GET, docPath);
       }
     );
   },

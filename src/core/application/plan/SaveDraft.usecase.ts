@@ -11,6 +11,7 @@ import type { RoutePlan } from '../../domain/plan';
 export interface SaveDraftPorts {
   saveDraft: (route: RouteModel) => Promise<void>;
   saveLocalPlan: (plan: RoutePlan) => Promise<void>;
+  onRemoteError?: (error: unknown) => void;
 }
 
 export function makeDraftId(): string {
@@ -69,8 +70,6 @@ export async function SaveDraftUseCase(
     updatedAt: now,
   };
 
-  await ports.saveDraft(route);
-
   const saved: RoutePlan = {
     ...plan,
     id,
@@ -83,6 +82,20 @@ export async function SaveDraftUseCase(
     updatedAt: now,
   };
 
+  // Persistir primero en local para no perder el borrador si no hay conexión.
   await ports.saveLocalPlan(saved);
+
+  try {
+    await ports.saveDraft(route);
+  } catch (error) {
+    if (ports.onRemoteError) {
+      ports.onRemoteError(error);
+      return saved;
+    }
+    throw new Error(
+      'Borrador guardado en el dispositivo, pero sin conexión para sincronizar en la nube.',
+    );
+  }
+
   return saved;
 }

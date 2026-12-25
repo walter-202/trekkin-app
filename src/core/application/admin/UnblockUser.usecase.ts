@@ -13,12 +13,20 @@ export interface UnblockUserPorts {
     updates: Partial<UserProfile>,
   ) => Promise<void>;
   createAccountLog: (entry: AccountLogEntry) => Promise<void>;
+  applyWithLog?: (
+    uid: string,
+    updates: Partial<UserProfile>,
+    entry: AccountLogEntry,
+  ) => Promise<void>;
 }
 
 export async function UnblockUserUseCase(
   args: { targetUid: string; actor: UserProfile },
   ports: UnblockUserPorts,
 ): Promise<void> {
+  if (args.actor.role !== "admin") {
+    throw new Error("Solo un administrador puede desbloquear cuentas.");
+  }
   const targetUid = args.targetUid.trim();
   if (!targetUid) {
     throw new Error("Selecciona un usuario para desbloquear.");
@@ -34,15 +42,21 @@ export async function UnblockUserUseCase(
     throw new Error("El usuario ya está activo.");
   }
 
-  await ports.updateUserProfile(targetUid, { isBlocked: false });
-  await ports.createAccountLog(
-    AccountLogSchema.parse({
-      id: `unblk-${targetUid}-${Date.now()}`,
-      userId: targetUid,
-      action: "unblock",
-      actorId: args.actor.uid,
-      actorName: args.actor.displayName,
-      createdAt: Date.now(),
-    }),
-  );
+  const updates: Partial<UserProfile> = { isBlocked: false };
+  const entry = AccountLogSchema.parse({
+    id: `unblk-${targetUid}-${Date.now()}`,
+    userId: targetUid,
+    action: "unblock",
+    actorId: args.actor.uid,
+    actorName: args.actor.displayName,
+    createdAt: Date.now(),
+  });
+
+  if (ports.applyWithLog) {
+    await ports.applyWithLog(targetUid, updates, entry);
+    return;
+  }
+
+  await ports.updateUserProfile(targetUid, updates);
+  await ports.createAccountLog(entry);
 }

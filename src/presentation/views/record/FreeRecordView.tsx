@@ -22,17 +22,18 @@ import type { FinishActivityResult } from "../../../core/application/activity/Fi
 import type { TrekkinActivity } from "../../../core/domain/types";
 import { TrackingView } from "../activity/TrackingView";
 import { ResultView } from "../activity/ResultView";
+import { HistoryView } from "../activity/HistoryView";
 import { ActivityDetailView } from "../activity/ActivityDetailView";
 import { freeRecordingBootAction } from "./freeRecordingBoot";
 import { AndeanTheme } from "../../theme";
 
 /**
  * HU-08 — Grabación libre: GRABAR RUTA sin plan, borrador ni destino.
- * locating → tracking → result → detail.
+ * locating → tracking → result → history / detail.
  * El punto inicial proviene del GPS actual del teléfono. Reutiliza
- * TrackingView / ResultView / store (autosave offline) sin tocar HU-06/07.
+ * TrackingView / ResultView / HistoryView / store (autosave offline) sin tocar HU-06/07.
  */
-type FreeStep = "locating" | "tracking" | "result" | "detail";
+type FreeStep = "locating" | "tracking" | "result" | "history" | "detail";
 
 interface FreeRecordViewProps {
   onClose?: () => void;
@@ -42,6 +43,8 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
   const { currentUser } = useAuth();
   const [step, setStep] = useState<FreeStep>("locating");
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailFromHistory, setDetailFromHistory] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
 
@@ -169,8 +172,17 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
   };
 
   const goBack = () => {
+    if (step === "detail") {
+      setDetailId(null);
+      setStep(detailFromHistory ? "history" : "result");
+      return;
+    }
+    if (step === "history") {
+      setStep("result");
+      return;
+    }
     if (step === "tracking") {
-      // No se detiene el GPS al navegar: se pausa para no perder el track.
+      // Pausa la grabación al salir para detener el GPS y no perder el track guardado.
       void useActivityStore.getState().pauseActivity();
     }
     if (onClose) onClose();
@@ -263,18 +275,42 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
         {step === "result" && lastSaved && (
           <ResultView
             saved={lastSaved}
-            onViewTrack={() => setStep("detail")}
-            onGoHistory={() => setStep("detail")}
+            onViewTrack={() => {
+              setDetailId(null);
+              setDetailFromHistory(false);
+              setStep("detail");
+            }}
+            onGoHistory={() => setStep("history")}
             onClose={handleDone}
           />
         )}
 
-        {step === "detail" && lastSaved && (
-          <ActivityDetailView
-            activity={lastSaved}
+        {step === "history" && (
+          <HistoryView
+            onSelect={(id) => {
+              setDetailId(id);
+              setDetailFromHistory(true);
+              setStep("detail");
+            }}
             onBack={() => setStep("result")}
           />
         )}
+
+        {step === "detail" &&
+          (detailId ? (
+            <ActivityDetailView
+              id={detailId}
+              onBack={() => {
+                setDetailId(null);
+                setStep("history");
+              }}
+            />
+          ) : lastSaved ? (
+            <ActivityDetailView
+              activity={lastSaved}
+              onBack={() => setStep("result")}
+            />
+          ) : null)}
       </View>
     </View>
   );

@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
-import * as Location from 'expo-location';
 import { Navigation, CheckCircle2 } from 'lucide-react-native';
 import { TrekMap } from '../../components/map/TrekMap';
 import { MapThemeSelector } from '../../components/map/MapThemeSelector';
 import type { OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
+import { locationService } from '../../../infrastructure/location/locationService';
 import { Button } from '../../components/ui';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import type { PlannedPoint } from '../../../core/domain/plan';
@@ -12,7 +12,7 @@ import { AndeanTheme } from '../../theme';
 
 /**
  * HU-07 T8/T9 — Confirmar o modificar el punto inicial real al llegar al lugar.
- * Usa expo-location para prellenar la ubicación actual y permite corregirla
+ * Usa locationService para prellenar la ubicación actual y permite corregirla
  * con un tap en el mapa antes de confirmar.
  */
 interface StartPointConfirmViewProps {
@@ -35,22 +35,18 @@ export const StartPointConfirmView: React.FC<StartPointConfirmViewProps> = ({ on
       setLocating(true);
       setLocationError(null);
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          if (active) {
-            setLocationError('Permiso de ubicación denegado. Puedes fijar el punto con un tap en el mapa.');
-            setLocating(false);
-          }
+        const pos = await locationService.getCurrentPosition();
+        if (!active) return;
+        if (!pos) {
+          setLocationError('Permiso de ubicación denegado o GPS no disponible. Puedes fijar el punto con un tap en el mapa.');
+          setLocating(false);
           return;
         }
-        const pos = await Location.getCurrentPositionAsync({});
-        if (active) {
-          const loc: PlannedPoint = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: 'Ubicación actual' };
-          setCurrent(loc);
-          // Si aún no hay punto fijado, se usa la ubicación actual como propuesta.
-          setPending((prev) => prev ?? loc);
-          setLocating(false);
-        }
+        const loc: PlannedPoint = { lat: pos.latitude, lng: pos.longitude, name: 'Ubicación actual' };
+        setCurrent(loc);
+        // Si aún no hay punto fijado, se usa la ubicación actual como propuesta.
+        setPending((prev) => prev ?? loc);
+        setLocating(false);
       } catch (err: any) {
         if (active) {
           setLocationError(err?.message ?? 'No se pudo obtener la ubicación. Usa el mapa.');
@@ -126,7 +122,7 @@ export const StartPointConfirmView: React.FC<StartPointConfirmViewProps> = ({ on
         </View>
       </View>
 
-      {current && !pending && (
+      {current && (
         <Button
           title="USAR MI UBICACIÓN ACTUAL"
           variant="outline-green"

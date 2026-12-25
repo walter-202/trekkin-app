@@ -32,6 +32,7 @@ import {
 } from "../../../infrastructure/location/locationService";
 import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
 import { routeService } from "../../../infrastructure/database/routeService";
+import { routeDetailCache } from "../../../infrastructure/persistence/routeDetailCache";
 import { isUsableOfflineBasemap } from "../../../core/domain/offline";
 import {
   getBundledPmtilesCachedPath,
@@ -162,15 +163,39 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
     const routeId = live?.route?.routeId;
     if (!routeId) return;
     let active = true;
-    void routeService.getRouteById(routeId).then((full) => {
-      if (!active) return;
-      if (full) {
-        setRouteTrail(GetRoutePreviewPointsUseCase(full));
-        return;
+    void (async () => {
+      try {
+        const full = await routeService.getRouteById(routeId);
+        if (!active) return;
+        if (full) {
+          try {
+            setRouteTrail(GetRoutePreviewPointsUseCase(full));
+            return;
+          } catch {
+            // Fall through to cache or snapshot waypoints.
+          }
+        }
+      } catch {
+        // Offline or network failure: try local route detail cache.
       }
+      try {
+        const cached = await routeDetailCache.get(routeId);
+        if (!active) return;
+        if (cached) {
+          try {
+            setRouteTrail(GetRoutePreviewPointsUseCase(cached));
+            return;
+          } catch {
+            // Fall through to snapshot waypoints.
+          }
+        }
+      } catch {
+        // Ignore cache read error.
+      }
+      if (!active) return;
       const fallback = live?.route?.waypoints ?? [];
       setRouteTrail(fallback.length >= 2 ? fallback : []);
-    });
+    })();
     return () => {
       active = false;
     };
@@ -197,7 +222,12 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
   const isFarFromStart = distanceToStartKm != null && distanceToStartKm > 0.5;
 
   const handleOpenDownload = async () => {
-    const full = await routeService.getRouteById(route.routeId);
+    let full: RouteModel | null = null;
+    try {
+      full = await routeService.getRouteById(route.routeId);
+    } catch {
+      full = await routeDetailCache.get(route.routeId).catch(() => null);
+    }
     if (!full?.artifacts) {
       setLocationError(
         "Esta ruta aún no tiene paquete offline publicado (GPX + PMTiles).",

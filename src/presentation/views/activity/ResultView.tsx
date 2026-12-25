@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { View, Text, Pressable, StyleSheet, ScrollView, Alert } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
 import {
   ChevronLeft,
   History,
@@ -22,13 +22,18 @@ import { shareService } from "../../../infrastructure/share/shareService";
 import { usePlanStore } from "../../../infrastructure/persistence/usePlanStore";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
 import { routeService } from "../../../infrastructure/database/routeService";
-import type { TrekkinActivity } from "../../../core/domain/types";
+import { ShareModal } from "../explore/ShareModal";
+import { ConfirmActionModal } from "../profile/ConfirmActionModal";
+import type { RouteModel, TrekkinActivity } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
 import { Banner, Button } from "../../components/ui";
 
+const MAX_PLAN_WAYPOINTS = 5000;
+
 /**
- * HU-06 — Resumen de la actividad finalizada (COMPLETA / INCOMPLETA),
- * con el recorrido en el mapa y acceso al detalle y al historial.
+ * HU-06 / HU-08 / HU-09 — Resumen de la actividad finalizada (COMPLETA / INCOMPLETA),
+ * con el recorrido en el mapa, exportación GPX, actualización segura del plan y
+ * acceso a compartir si la ruta vinculada está publicada (HU-09).
  */
 interface ResultViewProps {
   saved: TrekkinActivity;
@@ -58,15 +63,51 @@ export const ResultView: React.FC<ResultViewProps> = ({
   const plan = usePlanStore((s) => s.plan);
   const [savingPlan, setSavingPlan] = useState(false);
   const [savedPlanSuccess, setSavedPlanSuccess] = useState(false);
+  const [planFeedback, setPlanFeedback] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [confirmPlanUpdate, setConfirmPlanUpdate] = useState(false);
+  const [linkedRoute, setLinkedRoute] = useState<RouteModel | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const canUpdatePlan =
     Boolean(plan?.id) &&
-    (plan?.id === saved.routeId || saved.routeId?.startsWith("plan-")) &&
+    plan?.id === saved.routeId &&
     saved.recordedPoints.length > 0;
 
+  useEffect(() => {
+    const routeId = saved.routeId;
+    if (!routeId || routeId.startsWith("free-")) {
+      setLinkedRoute(null);
+      return;
+    }
+    let active = true;
+    void routeService
+      .getRouteById(routeId)
+      .then((route) => {
+        if (active) setLinkedRoute(route);
+      })
+      .catch(() => {
+        if (active) setLinkedRoute(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [saved.routeId]);
+
   const handleUpdatePlannedRoute = async () => {
-    if (!plan?.id) return;
+    if (!plan?.id || plan.id !== saved.routeId) return;
+    if (saved.recordedPoints.length > MAX_PLAN_WAYPOINTS) {
+      setConfirmPlanUpdate(false);
+      setPlanFeedback({
+        tone: "error",
+        message: `El trazado tiene ${saved.recordedPoints.length} puntos y supera el límite permitido de ${MAX_PLAN_WAYPOINTS} waypoints para Firestore.`,
+      });
+      return;
+    }
     setSavingPlan(true);
+    setPlanFeedback(null);
     try {
       const difficulty = suggestRouteDifficulty(
         saved.distanceCoveredKm,
@@ -81,13 +122,17 @@ export const ResultView: React.FC<ResultViewProps> = ({
         updatedAt: Date.now(),
       });
       setSavedPlanSuccess(true);
-      Alert.alert(
-        "Ruta actualizada",
-        "Tu ruta planificada se actualizó con los puntos GPS reales y quedó enviada para revisión.",
-      );
+      setConfirmPlanUpdate(false);
+      setPlanFeedback({
+        tone: "success",
+        message:
+          "Tu ruta planificada se actualizó con los puntos GPS reales y quedó enviada para revisión.",
+      });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error al actualizar la ruta.";
-      Alert.alert("Error", msg);
+      const msg =
+        err instanceof Error ? err.message : "Error al actualizar la ruta.";
+      setConfirmPlanUpdate(false);
+      setPlanFeedback({ tone: "error", message: msg });
     } finally {
       setSavingPlan(false);
     }
@@ -236,10 +281,22 @@ export const ResultView: React.FC<ResultViewProps> = ({
       </View>
 
       {exportError ? <Banner tone="error" message={exportError} /> : null}
+      {planFeedback ? (
+        <Banner tone={planFeedback.tone} message={planFeedback.message} />
+      ) : null}
 
       {canUpdatePlan ? (
         <Pressable
-          onPress={handleUpdatePlannedRoute}
+          onPress={() => {
+            if (saved.recordedPoints.length > MAX_PLAN_WAYPOINTS) {
+              setPlanFeedback({
+                tone: "error",
+                message: `El trazado tiene ${saved.recordedPoints.length} puntos y supera el límite permitido de ${MAX_PLAN_WAYPOINTS} waypoints para Firestore.`,
+              });
+              return;
+            }
+            setConfirmPlanUpdate(true);
+          }}
           disabled={savingPlan || savedPlanSuccess}
           style={({ pressed }) => [
             styles.planBtn,
@@ -263,6 +320,28 @@ export const ResultView: React.FC<ResultViewProps> = ({
           </Text>
         </Pressable>
       ) : null}
+
+      {linkedRoute?.status === "published" ? (
+        <Pressable
+          onPress={() => setShareOpen(true)}
+          style={({ pressed }) => [
+            styles.secondaryBtn,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Compartir ruta publicada"
+        >
+          <Share2 size={16} color={AndeanTheme.colors.primaryDark} />
+          <Text style={styles.shareBtnText}>COMPARTIR</Text>
+        </Pressable>
+      ) : (
+        <View style={styles.shareNotice}>
+          <Text style={styles.shareNoticeText}>
+            Esta ruta aún está en borrador o sin publicar. Cuando se publique
+            podrás compartir su enlace público (HU-09).
+          </Text>
+        </View>
+      )}
 
       <Button
         title={exporting ? "EXPORTANDO…" : "EXPORTAR GPX"}
@@ -309,6 +388,23 @@ export const ResultView: React.FC<ResultViewProps> = ({
         <ChevronLeft size={14} color={AndeanTheme.colors.inkSecondary} />
         <Text style={styles.linkText}>Volver al inicio</Text>
       </Pressable>
+
+      <ConfirmActionModal
+        visible={confirmPlanUpdate}
+        title="Actualizar ruta planificada"
+        message={`Se reemplazarán los waypoints de "${plan?.title ?? "tu borrador"}" con ${saved.recordedPoints.length} puntos GPS reales y se enviará para revisión.`}
+        confirmLabel="Sí, actualizar"
+        tone="primary"
+        loading={savingPlan}
+        onConfirm={handleUpdatePlannedRoute}
+        onCancel={() => {
+          if (!savingPlan) setConfirmPlanUpdate(false);
+        }}
+      />
+
+      {shareOpen && linkedRoute?.status === "published" ? (
+        <ShareModal route={linkedRoute} onClose={() => setShareOpen(false)} />
+      ) : null}
     </ScrollView>
   );
 };
@@ -422,6 +518,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.6,
+  },
+  shareBtnText: {
+    color: AndeanTheme.colors.primaryDark,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+  },
+  shareNotice: {
+    backgroundColor: AndeanTheme.colors.field,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    borderRadius: 12,
+    padding: 10,
+  },
+  shareNoticeText: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 11,
+    lineHeight: 15,
   },
   linkBtn: {
     flexDirection: "row",

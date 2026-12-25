@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { ArrowLeft, X } from 'lucide-react-native';
 import { useAuth } from '../../../infrastructure/auth/AuthContext';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
@@ -14,8 +14,13 @@ import { ReadyForGpsView } from './ReadyForGpsView';
 import { TrackingView } from '../activity/TrackingView';
 import { ResultView } from '../activity/ResultView';
 import { ActivityDetailView } from '../activity/ActivityDetailView';
+import { ConfirmActionModal } from '../profile/ConfirmActionModal';
 import type { TrekkinActivity } from '../../../core/domain/types';
-import { isFreeRecording, isResumableLive } from '../../../core/domain/activity';
+import {
+  isFreeRecording,
+  isResumableLive,
+  type LiveActivity,
+} from '../../../core/domain/activity';
 import { AndeanTheme } from '../../theme';
 
 /**
@@ -47,30 +52,50 @@ const STEP_TITLES: Record<RecordStep, string> = {
   detail: 'RECORRIDO',
 };
 
+function belongsToPlan(
+  live: LiveActivity | null,
+  planId: string | undefined,
+): boolean {
+  return (
+    isResumableLive(live) &&
+    !isFreeRecording(live) &&
+    live?.origin === 'plan' &&
+    Boolean(planId) &&
+    live?.route.routeId === planId
+  );
+}
+
 export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
   const { currentUser } = useAuth();
   const { plan, initializePlan, newDraftPlan } = usePlanStore();
   const [step, setStep] = useState<RecordStep>('drafts');
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   useEffect(() => {
-    if (currentUser) {
-      initializePlan(currentUser.uid, currentUser.displayName);
-    }
-    const live = useActivityStore.getState().live;
-    if (isResumableLive(live) && !isFreeRecording(live)) {
-      setStep('recording');
-    } else {
-      useActivityStore
-        .getState()
-        .restoreLiveSession()
-        .then((hasActive) => {
-          const restored = useActivityStore.getState().live;
-          if (hasActive && isResumableLive(restored) && !isFreeRecording(restored)) {
-            setStep('recording');
-          }
-        });
-    }
+    let active = true;
+    const boot = async () => {
+      if (currentUser) {
+        await initializePlan(currentUser.uid, currentUser.displayName);
+      }
+      if (!active) return;
+      const currentPlanId = usePlanStore.getState().plan?.id;
+      const live = useActivityStore.getState().live;
+      if (belongsToPlan(live, currentPlanId)) {
+        setStep('recording');
+        return;
+      }
+      const hasActive = await useActivityStore.getState().restoreLiveSession();
+      if (!active) return;
+      const restored = useActivityStore.getState().live;
+      if (hasActive && belongsToPlan(restored, currentPlanId)) {
+        setStep('recording');
+      }
+    };
+    void boot();
+    return () => {
+      active = false;
+    };
   }, [currentUser?.uid]);
 
   if (!currentUser) return null;
@@ -97,20 +122,7 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
       return;
     }
     if (step === 'recording') {
-      Alert.alert(
-        'Grabación en curso',
-        'La actividad sigue registrándose en primer plano. ¿Pausar y volver al menú?',
-        [
-          { text: 'Seguir grabando', style: 'cancel' },
-          {
-            text: 'Salir al menú',
-            onPress: async () => {
-              await useActivityStore.getState().pauseActivity();
-              setStep('drafts');
-            },
-          },
-        ],
-      );
+      setShowExitConfirm(true);
       return;
     }
     if (onClose) onClose();
@@ -129,19 +141,16 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
   const handleSaved = () => setStep('editor');
 
   const handleStartRecording = async () => {
+    const currentPlan = usePlanStore.getState().plan;
+    if (!currentPlan) return;
     const live = useActivityStore.getState().live;
-    if (live && (live.phase === 'in_progress' || live.phase === 'paused')) {
+    if (belongsToPlan(live, currentPlan.id)) {
       setStep('recording');
       return;
     }
-    const currentPlan = usePlanStore.getState().plan;
-    if (!currentPlan) return;
-    await usePlanStore.getState().markReadyForGps();
-    const readyPlan = usePlanStore.getState().plan;
-    if (!readyPlan) return;
     const ok = await useActivityStore
       .getState()
-      .startFromPlan(readyPlan, currentUser.uid, currentUser.displayName);
+      .startFromPlan(currentPlan, currentUser.uid, currentUser.displayName);
     if (ok) setStep('recording');
   };
 
@@ -181,8 +190,8 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
         {step === 'confirm' && (
           <StartPointConfirmView
             onConfirmed={async () => {
-              await usePlanStore.getState().markReadyForGps();
-              setStep('ready');
+              const ok = await usePlanStore.getState().markReadyForGps();
+              if (ok) setStep('ready');
             }}
           />
         )}
@@ -216,6 +225,20 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
           <Text style={styles.footNote}>Autosave activo · No perderás tu planificación</Text>
         )}
       </View>
+
+      <ConfirmActionModal
+        visible={showExitConfirm}
+        title="Grabación en curso"
+        message="La actividad está registrándose. ¿Deseas pausarla y volver al menú?"
+        confirmLabel="Pausar y salir"
+        tone="primary"
+        onConfirm={async () => {
+          setShowExitConfirm(false);
+          await useActivityStore.getState().pauseActivity();
+          setStep('drafts');
+        }}
+        onCancel={() => setShowExitConfirm(false)}
+      />
     </View>
   );
 };

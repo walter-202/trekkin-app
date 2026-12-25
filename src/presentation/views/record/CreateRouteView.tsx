@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView } from 'react-native';
-import { Save } from 'lucide-react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView } from 'react-native';
+import { Save, Undo2, Trash2 } from 'lucide-react-native';
 import { PlanPointPicker } from '../../components/plan/PlanPointPicker';
-import { Button } from '../../components/ui';
+import { Banner, Button } from '../../components/ui';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import type { PlannedPoint } from '../../../core/domain/plan';
 import { AndeanTheme } from '../../theme';
@@ -16,13 +16,27 @@ interface CreateRouteViewProps {
   onSaved: () => void;
 }
 
+const WAYPOINT_NUDGE_DEG = 0.0002;
+
 export const CreateRouteView: React.FC<CreateRouteViewProps> = ({ onSaved }) => {
   const plan = usePlanStore((s) => s.plan);
-  const { setPoints, saveDraft, saving, setPlanMeta } = usePlanStore();
+  const {
+    setPoints,
+    saveDraft,
+    saving,
+    setPlanMeta,
+    undoLastWaypoint,
+    clearWaypoints,
+    moveWaypoint,
+    error,
+  } = usePlanStore();
   const [title, setTitle] = useState(plan?.title ?? '');
   const [start, setStart] = useState<PlannedPoint | null>(plan?.startPoint ?? null);
   const [end, setEnd] = useState<PlannedPoint | null>(plan?.endPoint ?? null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const waypoints = plan?.waypoints ?? [];
 
   const handleSave = async () => {
     setLocalError(null);
@@ -67,7 +81,92 @@ export const CreateRouteView: React.FC<CreateRouteViewProps> = ({ onSaved }) => 
         onEndChange={setEnd}
       />
 
+      {waypoints.length > 0 ? (
+        <View style={styles.waypointsCard}>
+          <View style={styles.waypointsHeader}>
+            <Text style={styles.label}>PUNTOS INTERMEDIOS ({waypoints.length})</Text>
+            <View style={styles.waypointHeaderActions}>
+              <Pressable
+                onPress={undoLastWaypoint}
+                style={styles.wpToolBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Deshacer último punto"
+              >
+                <Undo2 size={13} color={AndeanTheme.colors.inkSecondary} />
+                <Text style={styles.wpToolText}>Deshacer</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setConfirmClear(true)}
+                style={styles.wpToolBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar puntos intermedios"
+              >
+                <Trash2 size={13} color={AndeanTheme.colors.errorText} />
+                <Text style={styles.wpClearText}>Limpiar</Text>
+              </Pressable>
+            </View>
+          </View>
+          {confirmClear ? (
+            <View style={styles.confirmRow}>
+              <Text style={styles.confirmText}>
+                ¿Eliminar los {waypoints.length} puntos?
+              </Text>
+              <Pressable
+                onPress={() => setConfirmClear(false)}
+                style={styles.confirmCancelBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.wpToolText}>Cancelar</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  clearWaypoints();
+                  setConfirmClear(false);
+                }}
+                style={styles.confirmDeleteBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.confirmDeleteText}>Confirmar</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {waypoints.map((wp, idx) => (
+            <View key={`wp-${idx}`} style={styles.wpRow}>
+              <Text style={styles.wpCoords}>
+                #{idx + 1} · {wp.lat.toFixed(5)}, {wp.lng.toFixed(5)}
+              </Text>
+              <View style={styles.nudgeRow}>
+                {(
+                  [
+                    ['N', WAYPOINT_NUDGE_DEG, 0],
+                    ['S', -WAYPOINT_NUDGE_DEG, 0],
+                    ['E', 0, WAYPOINT_NUDGE_DEG],
+                    ['O', 0, -WAYPOINT_NUDGE_DEG],
+                  ] as const
+                ).map(([dir, dLat, dLng]) => (
+                  <Pressable
+                    key={dir}
+                    onPress={() =>
+                      moveWaypoint(idx, {
+                        lat: Number((wp.lat + dLat).toFixed(6)),
+                        lng: Number((wp.lng + dLng).toFixed(6)),
+                      })
+                    }
+                    style={styles.nudgeBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mover punto ${idx + 1} al ${dir}`}
+                  >
+                    <Text style={styles.nudgeText}>{dir}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       {localError && <Text style={styles.error}>{localError}</Text>}
+      {error ? <Banner tone="error" message={error} /> : null}
 
       <Button
         title="GUARDAR BORRADOR"
@@ -110,6 +209,80 @@ const styles = StyleSheet.create({
   help: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, lineHeight: 17 },
   helpStart: { color: AndeanTheme.colors.primaryDark, fontWeight: '800' },
   helpEnd: { color: AndeanTheme.colors.amber, fontWeight: '800' },
+  waypointsCard: {
+    backgroundColor: AndeanTheme.colors.field,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  waypointsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  waypointHeaderActions: { flexDirection: 'row', gap: 6 },
+  wpToolBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    backgroundColor: AndeanTheme.colors.sheet,
+  },
+  wpToolText: { fontSize: 11, fontWeight: '700', color: AndeanTheme.colors.inkSecondary },
+  wpClearText: { fontSize: 11, fontWeight: '700', color: AndeanTheme.colors.errorText },
+  confirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: AndeanTheme.colors.errorBg,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.errorBorder,
+    borderRadius: 10,
+    padding: 8,
+  },
+  confirmText: { flex: 1, fontSize: 11, color: AndeanTheme.colors.errorText, fontWeight: '700' },
+  confirmCancelBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: AndeanTheme.colors.sheet,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+  },
+  confirmDeleteBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: AndeanTheme.colors.dangerDark,
+  },
+  confirmDeleteText: { fontSize: 11, fontWeight: '800', color: AndeanTheme.colors.white },
+  wpRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  wpCoords: { fontSize: 11, color: AndeanTheme.colors.inkSecondary, flex: 1 },
+  nudgeRow: { flexDirection: 'row', gap: 4 },
+  nudgeBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.fieldBorder,
+    backgroundColor: AndeanTheme.colors.sheet,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nudgeText: { fontSize: 10, fontWeight: '800', color: AndeanTheme.colors.ink },
   error: { color: AndeanTheme.colors.errorText, fontSize: 11 },
   note: { color: AndeanTheme.colors.fieldHint, fontSize: 11, textAlign: 'center' },
 });

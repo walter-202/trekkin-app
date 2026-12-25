@@ -4,6 +4,7 @@ import { Plus, FilePlus2, Route, Clock } from 'lucide-react-native';
 import { useAuth } from '../../../infrastructure/auth/AuthContext';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import { AndeanTheme } from '../../theme';
+import { Banner } from '../../components/ui';
 import { sheetStyles } from '../../components/layout';
 
 /**
@@ -18,7 +19,7 @@ interface DraftsViewProps {
 
 export const DraftsView: React.FC<DraftsViewProps> = ({ onCreate, onOpen }) => {
   const { currentUser } = useAuth();
-  const { drafts, isLoading, listDrafts } = usePlanStore();
+  const { drafts, isLoading, error, listDrafts } = usePlanStore();
 
   useEffect(() => {
     if (currentUser) listDrafts(currentUser.uid);
@@ -46,6 +47,8 @@ export const DraftsView: React.FC<DraftsViewProps> = ({ onCreate, onOpen }) => {
       </Pressable>
 
       <Text style={sheetStyles.sectionTitle}>Mis borradores</Text>
+
+      {error ? <Banner tone="error" message={error} /> : null}
 
       {isLoading ? (
         <View style={styles.center}>

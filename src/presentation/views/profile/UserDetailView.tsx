@@ -23,6 +23,7 @@ import { AndeanTheme } from "../../theme";
 import { Banner } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { ConfirmActionModal } from "./ConfirmActionModal";
+import { formatDate } from "../../utils/format";
 
 interface UserDetailViewProps {
   userId: string;
@@ -36,6 +37,17 @@ const ROLE_OPTIONS: Array<{ role: UserRole; label: string }> = [
   { role: "user", label: "Usuario" },
   { role: "admin", label: "Admin" },
 ];
+
+const ACTION_LABEL: Record<AccountLogEntry["action"], string> = {
+  block: "Bloqueo",
+  unblock: "Desbloqueo",
+  role_change: "Cambio de rol",
+};
+
+const ROLE_LABEL: Record<UserRole, string> = {
+  user: "Usuario",
+  admin: "Admin",
+};
 
 const successMessageFor = (action: PendingAction, name: string): string => {
   if (action.type === "block")
@@ -62,6 +74,26 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const [success, setSuccess] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PendingAction | null>(null);
   const [acting, setActing] = useState(false);
+  const [logs, setLogs] = useState<AccountLogEntry[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState<string | null>(null);
+
+  const loadLogs = useCallback(async () => {
+    setLogsLoading(true);
+    setLogsError(null);
+    try {
+      const items = await accountLogService.listAccountLogs(userId, 30);
+      setLogs(items);
+    } catch (err: unknown) {
+      setLogsError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo cargar el historial de auditoría.",
+      );
+    } finally {
+      setLogsLoading(false);
+    }
+  }, [userId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,7 +109,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+    void loadLogs();
+  }, [loadLogs, userId]);
 
   useEffect(() => {
     load();
@@ -96,6 +129,11 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
         userProfileService.updateUserProfile(uid, updates),
       createAccountLog: (entry: AccountLogEntry) =>
         accountLogService.createLog(entry),
+      applyWithLog: (
+        uid: string,
+        updates: Partial<UserProfile>,
+        entry: AccountLogEntry,
+      ) => userProfileService.applyAdminUserMutationWithLog(uid, updates, entry),
     };
     try {
       if (confirm.type === "block") {
@@ -273,6 +311,50 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
         </>
       )}
 
+      <Text style={sheetStyles.sectionTitle}>Historial de auditoría</Text>
+      <View style={sheetStyles.card}>
+        {logsLoading ? (
+          <View style={styles.logsState}>
+            <ActivityIndicator color={AndeanTheme.colors.primaryDark} size="small" />
+            <Text style={sheetStyles.muted}>Cargando auditoría…</Text>
+          </View>
+        ) : logsError ? (
+          <View style={styles.logsErrorWrap}>
+            <Banner tone="error" message={logsError} />
+          </View>
+        ) : logs.length === 0 ? (
+          <View style={styles.logsState}>
+            <Text style={sheetStyles.muted}>
+              Sin eventos de auditoría registrados.
+            </Text>
+          </View>
+        ) : (
+          logs.map((entry, idx) => (
+            <View key={entry.id}>
+              {idx > 0 ? <View style={sheetStyles.divider} /> : null}
+              <View style={styles.logRow}>
+                <View style={styles.logTop}>
+                  <Text style={styles.logAction}>
+                    {ACTION_LABEL[entry.action]}
+                  </Text>
+                  <Text style={styles.logDate}>
+                    {formatDate(entry.createdAt)}
+                  </Text>
+                </View>
+                <Text style={styles.logMeta}>
+                  Por: {entry.actorName || entry.actorId}
+                  {entry.action === "role_change" &&
+                  entry.previousRole &&
+                  entry.newRole
+                    ? ` · ${ROLE_LABEL[entry.previousRole]} → ${ROLE_LABEL[entry.newRole]}`
+                    : ""}
+                </Text>
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+
       <ConfirmActionModal
         visible={confirm !== null}
         title={confirmTitle}
@@ -432,5 +514,33 @@ const styles = StyleSheet.create({
     color: AndeanTheme.colors.ink,
     fontSize: 12,
     fontWeight: "800",
+  },
+  logsState: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    padding: 16,
+  },
+  logsErrorWrap: { padding: 12 },
+  logRow: { paddingHorizontal: 16, paddingVertical: 12, gap: 4 },
+  logTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  logAction: {
+    color: AndeanTheme.colors.ink,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  logDate: {
+    color: AndeanTheme.colors.fieldHint,
+    fontSize: 11,
+  },
+  logMeta: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 11,
   },
 });

@@ -14,12 +14,20 @@ export interface BlockUserPorts {
     updates: Partial<UserProfile>,
   ) => Promise<void>;
   createAccountLog: (entry: AccountLogEntry) => Promise<void>;
+  applyWithLog?: (
+    uid: string,
+    updates: Partial<UserProfile>,
+    entry: AccountLogEntry,
+  ) => Promise<void>;
 }
 
 export async function BlockUserUseCase(
   args: { targetUid: string; actor: UserProfile },
   ports: BlockUserPorts,
 ): Promise<void> {
+  if (args.actor.role !== "admin") {
+    throw new Error("Solo un administrador puede bloquear cuentas.");
+  }
   const targetUid = args.targetUid.trim();
   if (!targetUid) {
     throw new Error("Selecciona un usuario para bloquear.");
@@ -35,15 +43,21 @@ export async function BlockUserUseCase(
     throw new Error("El usuario ya está bloqueado.");
   }
 
-  await ports.updateUserProfile(targetUid, { isBlocked: true });
-  await ports.createAccountLog(
-    AccountLogSchema.parse({
-      id: `blk-${targetUid}-${Date.now()}`,
-      userId: targetUid,
-      action: "block",
-      actorId: args.actor.uid,
-      actorName: args.actor.displayName,
-      createdAt: Date.now(),
-    }),
-  );
+  const updates: Partial<UserProfile> = { isBlocked: true };
+  const entry = AccountLogSchema.parse({
+    id: `blk-${targetUid}-${Date.now()}`,
+    userId: targetUid,
+    action: "block",
+    actorId: args.actor.uid,
+    actorName: args.actor.displayName,
+    createdAt: Date.now(),
+  });
+
+  if (ports.applyWithLog) {
+    await ports.applyWithLog(targetUid, updates, entry);
+    return;
+  }
+
+  await ports.updateUserProfile(targetUid, updates);
+  await ports.createAccountLog(entry);
 }

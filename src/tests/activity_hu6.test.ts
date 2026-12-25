@@ -15,9 +15,13 @@ import {
   ACTIVITY_CONFIG,
   activeElapsedMs,
   canTransition,
+  computeSyncBackoffMs,
+  isRetryDue,
+  shouldSkipPermanentSyncError,
   toLiveRouteInfo,
   toTrekkinActivity,
 } from "../core/domain/activity";
+import { RetrySyncQueueUseCase } from "../core/application/activity/RetrySyncQueue.usecase";
 import {
   accumulatedDistanceKm,
   cleanTrack,
@@ -31,6 +35,7 @@ import {
   RecordedPointSchema,
 } from "../core/domain/activity.schemas";
 import type { RouteModel, Coordinates } from "../core/domain/types";
+import { buildRoutePreview } from "../core/domain/routePreview";
 import { StartActivityUseCase } from "../core/application/activity/StartActivity.usecase";
 import { BeginTrackingUseCase } from "../core/application/activity/BeginTracking.usecase";
 import { RecordPointUseCase } from "../core/application/activity/RecordPoint.usecase";
@@ -288,6 +293,42 @@ async function runActivityAcceptanceTests(): Promise<TestResult[]> {
     })(),
     "Ruta draft lanzó error",
   );
+  const previewRoute: RouteModel = {
+    ...routeFixture,
+    waypoints: [],
+    preview: buildRoutePreview(routeFixture.waypoints),
+  };
+  const readyFromPreview = await StartActivityUseCase(
+    { routeId: "route-1", userId: "user-123", userName: "Mateo Condori" },
+    { getRoute: async () => previewRoute },
+  );
+  recordTest(
+    "StartActivityUseCase decodifica preview polyline6 en rutas publicadas sin waypoints",
+    readyFromPreview.phase === "ready" &&
+      readyFromPreview.route.waypoints.length >= 2,
+    `Puntos decodificados: ${readyFromPreview.route.waypoints.length}`,
+  );
+  recordTest(
+    "StartActivityUseCase rechaza rutas sin preview ni waypoints válidos",
+    await (async () => {
+      try {
+        await StartActivityUseCase(
+          { routeId: "route-1", userId: "u", userName: "x" },
+          {
+            getRoute: async () => ({
+              ...routeFixture,
+              waypoints: [],
+              preview: undefined,
+            }),
+          },
+        );
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
+    "Ruta sin trazado lanzó error",
+  );
   recordTest(
     "toLiveRouteInfo crea un snapshot desacoplado (startPoint/endPoint copiados)",
     toLiveRouteInfo(routeFixture).startPoint.name ===
@@ -400,11 +441,11 @@ async function runActivityAcceptanceTests(): Promise<TestResult[]> {
     `Estado: ${finished.saved.status}`,
   );
   recordTest(
-    "toTrekkinActivity expone métricas y distancia restante coherentes",
+    "toTrekkinActivity expone métricas coherentes e inicia con isSynced=false antes de confirmar nube",
     finished.saved.distanceCoveredKm > 0 &&
       finished.saved.remainingDistanceKm >= 0 &&
-      finished.saved.isSynced === true,
-    `Recorrido: ${finished.saved.distanceCoveredKm} km · restante: ${finished.saved.remainingDistanceKm} km`,
+      finished.saved.isSynced === false,
+    `Recorrido: ${finished.saved.distanceCoveredKm} km · restante: ${finished.saved.remainingDistanceKm} km · isSynced: ${finished.saved.isSynced}`,
   );
 
   // Finish: inicio temprano → INCOMPLETA.
@@ -481,6 +522,78 @@ async function runActivityAcceptanceTests(): Promise<TestResult[]> {
     "GetActivityUseCase entrega la actividad solo a su dueño (ownership)",
     ownerOk && intruderBlocked,
     `Dueño: ${ownerOk} · intruso bloqueado: ${intruderBlocked}`,
+  );
+
+  // BK-032: Backoff exponencial y RetrySyncQueueUseCase
+  const scheduleOk =
+    computeSyncBackoffMs(1) === 30_000 &&
+    computeSyncBackoffMs(2) === 60_000 &&
+    computeSyncBackoffMs(3) === 120_000 &&
+    computeSyncBackoffMs(4) === 240_000 &&
+    computeSyncBackoffMs(5) === 600_000 &&
+    computeSyncBackoffMs(9) === 600_000;
+  recordTest(
+    "computeSyncBackoffMs aplica backoff exponencial con tope en 10 min (30→60→120→240→600s)",
+    scheduleOk,
+    `1=${computeSyncBackoffMs(1)} 5=${computeSyncBackoffMs(5)} 9=${computeSyncBackoffMs(9)}`,
+  );
+
+  recordTest(
+    "shouldSkipPermanentSyncError distingue errores permanentes de transitorios",
+    shouldSkipPermanentSyncError({ code: "storage/unauthorized", message: "forbidden" }) === true &&
+      shouldSkipPermanentSyncError(new Error("permission-denied")) === true &&
+      shouldSkipPermanentSyncError(new Error("network timeout")) === false &&
+      isRetryDue({ nextRetryAt: 5000, permanent: false }, 4999) === false &&
+      isRetryDue({ nextRetryAt: 5000, permanent: false }, 5000) === true &&
+      isRetryDue({ nextRetryAt: 0, permanent: true }, 9999) === false,
+    "Clasificación permanente/transitoria y ventana nextRetryAt OK",
+  );
+
+  const nowMs = 1_000_000;
+  const pendingTransient = { ...finished.saved, id: "act-transient", isSynced: false };
+  const pendingPerm = { ...finished.saved, id: "act-perm", isSynced: false };
+  const pendingWait = { ...finished.saved, id: "act-wait", isSynced: false };
+  const queueRun1 = await RetrySyncQueueUseCase(
+    [pendingTransient, pendingPerm, pendingWait],
+    {
+      "act-wait": { attempts: 1, nextRetryAt: nowMs + 60_000, permanent: false },
+    },
+    {
+      syncActivity: async (act) => {
+        if (act.id === "act-transient") {
+          return { activity: act, error: new Error("offline timeout") };
+        }
+        return {
+          activity: act,
+          error: { code: "permission-denied", message: "Missing or insufficient permissions" },
+        };
+      },
+    },
+    { nowMs },
+  );
+  const queueRunForce = await RetrySyncQueueUseCase(
+    [pendingTransient, pendingPerm],
+    queueRun1.nextRetryState,
+    {
+      syncActivity: async (act) => ({
+        activity: { ...act, isSynced: true },
+      }),
+    },
+    { nowMs: nowMs + 1000, force: true },
+  );
+  recordTest(
+    "RetrySyncQueueUseCase respeta backoff, marca errores permanentes y force=true reintenta",
+    !queueRun1.processedIds.includes("act-wait") &&
+      queueRun1.nextRetryState["act-transient"]?.attempts === 1 &&
+      queueRun1.nextRetryState["act-transient"]?.nextRetryAt === nowMs + 30_000 &&
+      queueRun1.nextRetryState["act-transient"]?.permanent === false &&
+      queueRun1.permanentIds.includes("act-perm") &&
+      queueRun1.nextRetryState["act-perm"]?.permanent === true &&
+      queueRunForce.succeededIds.length === 2 &&
+      !queueRunForce.nextRetryState["act-transient"] &&
+      !queueRunForce.nextRetryState["act-perm"] &&
+      queueRunForce.nextRetryState["act-wait"]?.nextRetryAt === nowMs + 60_000,
+    `run1=${queueRun1.processedIds.join(",")} perm=${queueRun1.permanentIds.join(",")} forceOk=${queueRunForce.succeededIds.length}`,
   );
 
   return results;

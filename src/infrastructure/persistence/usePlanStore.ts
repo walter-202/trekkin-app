@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { PlannedPoint, RoutePlan } from '../../core/domain/plan';
-import type { RouteDifficulty, RouteModel } from '../../core/domain/types';
+import type { Coordinates, RouteDifficulty, RouteModel } from '../../core/domain/types';
 import { appStorage } from './storage';
 import { routeService } from '../database/routeService';
 import { InitializePlanUseCase } from '../../core/application/plan/InitializePlan.usecase';
@@ -46,6 +46,9 @@ interface PlanState {
   newDraftPlan: (uid: string, creatorName: string) => Promise<void>;
   setPoints: (start: PlannedPoint, end: PlannedPoint) => Promise<boolean>;
   setPlanMeta: (updates: { title?: string; difficulty?: RouteDifficulty; waypoints?: RoutePlan['waypoints'] }) => void;
+  undoLastWaypoint: () => void;
+  clearWaypoints: () => void;
+  moveWaypoint: (index: number, coord: Coordinates) => void;
   saveDraft: () => Promise<boolean>;
   listDrafts: (uid: string) => Promise<void>;
   loadDraft: (id: string, uid: string) => Promise<boolean>;
@@ -98,7 +101,56 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     const plan = get().plan;
     if (!plan) return;
     const next: RoutePlan = { ...plan, ...updates, updatedAt: Date.now() };
-    saveLocalPlan(next);
+    void saveLocalPlan(next);
+    set({ plan: next });
+  },
+
+  undoLastWaypoint: () => {
+    const plan = get().plan;
+    if (!plan || plan.waypoints.length === 0) return;
+    const next: RoutePlan = {
+      ...plan,
+      waypoints: plan.waypoints.slice(0, -1),
+      updatedAt: Date.now(),
+    };
+    void saveLocalPlan(next);
+    set({ plan: next });
+  },
+
+  clearWaypoints: () => {
+    const plan = get().plan;
+    if (!plan || plan.waypoints.length === 0) return;
+    const next: RoutePlan = {
+      ...plan,
+      waypoints: [],
+      updatedAt: Date.now(),
+    };
+    void saveLocalPlan(next);
+    set({ plan: next });
+  },
+
+  moveWaypoint: (index, coord) => {
+    const plan = get().plan;
+    if (!plan || index < 0 || index >= plan.waypoints.length) return;
+    if (
+      !Number.isFinite(coord.lat) ||
+      !Number.isFinite(coord.lng) ||
+      coord.lat < -90 ||
+      coord.lat > 90 ||
+      coord.lng < -180 ||
+      coord.lng > 180
+    ) {
+      return;
+    }
+    const nextWaypoints = plan.waypoints.map((wp, i) =>
+      i === index ? { ...wp, lat: coord.lat, lng: coord.lng } : wp,
+    );
+    const next: RoutePlan = {
+      ...plan,
+      waypoints: nextWaypoints,
+      updatedAt: Date.now(),
+    };
+    void saveLocalPlan(next);
     set({ plan: next });
   },
 

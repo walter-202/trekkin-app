@@ -59,6 +59,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
+  const [debouncedTexto, setDebouncedTexto] = useState("");
   const [stateFilter, setStateFilter] = useState<StateFilter>("all");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -69,6 +70,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     cursor: null,
     reset: true,
   });
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedTexto(texto);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [texto]);
 
   const loadPage = useCallback(async (
     cursor: UserPageCursor | null,
@@ -83,7 +91,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     setError(null);
     try {
       const page = await ListUsersUseCase(
-        { texto, state: stateFilter, role: roleFilter },
+        { texto: debouncedTexto, state: stateFilter, role: roleFilter },
         { listUsersPage: (args) => userProfileService.listUsersPage(args) },
         cursor,
       );
@@ -108,7 +116,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         setLoadingMore(false);
       }
     }
-  }, [texto, stateFilter, roleFilter]);
+  }, [debouncedTexto, stateFilter, roleFilter]);
 
   useEffect(() => {
     const generation = requestGuardRef.current.reset();

@@ -1,5 +1,6 @@
 import * as Location from "expo-location";
 import { BACKGROUND_LOCATION_TASK_NAME } from "./backgroundLocationTask";
+import { AndeanTheme } from "../../presentation/theme";
 
 /**
  * The background task is defined at module scope (required by Expo TaskManager).
@@ -233,7 +234,7 @@ export const locationService = {
               notificationTitle: "Grabando ruta",
               notificationBody:
                 "Trekkin registra tu recorrido en segundo plano.",
-              notificationColor: "#0F766E",
+              notificationColor: AndeanTheme.colors.primary,
               killServiceOnDestroy: false,
             },
           },

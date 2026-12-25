@@ -23,6 +23,7 @@ import { MapThemeSelector } from "../../components/map/MapThemeSelector";
 import { GetRoutePreviewPointsUseCase } from "../../../core/application/explore/RouteDetailSupport.usecase";
 import type { OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
 import { routeService } from "../../../infrastructure/database/routeService";
+import { routeDetailCache } from "../../../infrastructure/persistence/routeDetailCache";
 import type { Coordinates } from "../../../core/domain/types";
 import { AddCheckpointModal } from "./AddCheckpointModal";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
@@ -97,15 +98,23 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
     const current = useActivityStore.getState().live;
     if (current && current.phase === "in_progress") {
       useActivityStore
         .getState()
         .startWatch(watchOptions)
-        .then((ok) => setGpsWarning(!ok));
+        .then((ok) => {
+          if (active) setGpsWarning(!ok);
+        });
     }
     return () => {
-      useActivityStore.getState().stopWatch();
+      active = false;
+      // Do not stop GPS when leaving TrackingView while still recording.
+      // Stopping happens explicitly on pause, finish, or clearLive.
+      if (useActivityStore.getState().live?.phase !== "in_progress") {
+        useActivityStore.getState().stopWatch();
+      }
     };
   }, [watchOptions]);
 
@@ -150,19 +159,25 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
       setOfflinePackPath(undefined);
       return;
     }
+    let active = true;
     void (async () => {
       try {
         const record = await tileCacheDB.get(routeId);
+        if (!active) return;
         if (record && isUsableOfflineBasemap(record)) {
           setOfflinePackPath(record.pmtilesPath);
           return;
         }
         const bundled = await getBundledPmtilesCachedPath(routeId);
+        if (!active) return;
         setOfflinePackPath(bundled ?? undefined);
       } catch {
-        setOfflinePackPath(undefined);
+        if (active) setOfflinePackPath(undefined);
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [live?.route?.routeId, mode]);
 
   useEffect(() => {
@@ -172,44 +187,70 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
       return;
     }
     let active = true;
-    void routeService.getRouteById(routeId).then((full) => {
-      if (!active) return;
-      if (full) {
-        setRouteTrail(GetRoutePreviewPointsUseCase(full));
-        return;
+    void (async () => {
+      try {
+        const full = await routeService.getRouteById(routeId);
+        if (!active) return;
+        if (full) {
+          try {
+            setRouteTrail(GetRoutePreviewPointsUseCase(full));
+            return;
+          } catch {
+            // Fall through to cache or snapshot waypoints.
+          }
+        }
+      } catch {
+        // Offline or network failure: try local route detail cache.
       }
+      try {
+        const cached = await routeDetailCache.get(routeId);
+        if (!active) return;
+        if (cached) {
+          try {
+            setRouteTrail(GetRoutePreviewPointsUseCase(cached));
+            return;
+          } catch {
+            // Fall through to snapshot waypoints.
+          }
+        }
+      } catch {
+        // Ignore cache read error.
+      }
+      if (!active) return;
       const fallback = live?.route?.waypoints ?? [];
       setRouteTrail(fallback.length >= 2 ? fallback : []);
-    });
+    })();
     return () => {
       active = false;
     };
   }, [live?.route?.routeId, live?.route?.waypoints, mode]);
 
+  const officialTrail = useMemo(() => {
+    if (!live) return [];
+    return mode === "guide" && routeTrail.length >= 2
+      ? routeTrail
+      : live.route.waypoints;
+  }, [live, mode, routeTrail]);
+
   const routePolyline = useMemo(() => {
     if (!live) return [];
-    const trail =
-      mode === "guide" && routeTrail.length >= 2
-        ? routeTrail
-        : live.route.waypoints;
     return [
-      ...trail,
+      ...officialTrail,
       { lat: live.route.endPoint.lat, lng: live.route.endPoint.lng },
     ];
-  }, [live, mode, routeTrail]);
+  }, [live, officialTrail]);
 
   const lastPoint = live?.recordedPoints[live.recordedPoints.length - 1];
 
   const deviation = useMemo(() => {
-    const isGuided =
-      mode === "guide" && (live?.route.waypoints.length ?? 0) >= 2;
+    const isGuided = mode === "guide" && officialTrail.length >= 2;
     if (!isGuided || !lastPoint || routePolyline.length < 2) {
       return { isOffRoute: false, meters: 0 };
     }
     const proj = projectOnPolyline(lastPoint, routePolyline);
     const meters = Math.round(haversineKm(lastPoint, proj.projection) * 1000);
     return { isOffRoute: meters > 50, meters };
-  }, [lastPoint, live?.route.waypoints.length, mode, routePolyline]);
+  }, [lastPoint, mode, officialTrail.length, routePolyline]);
 
   if (!live) return null;
 
@@ -240,10 +281,6 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     ? remainingDistanceToEndKm(lastPoint, routePolyline)
     : live.route.distanceKm;
   const elapsedSeconds = Math.round(activeElapsedMs(live) / 1000);
-  const officialTrail =
-    mode === "guide" && routeTrail.length >= 2
-      ? routeTrail
-      : live.route.waypoints;
   const mapFitTo =
     mode === "free"
       ? mapTrack.length > 0

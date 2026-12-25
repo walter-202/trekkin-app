@@ -346,9 +346,10 @@ async function runTests() {
       userName: "Ramos Cruz",
     });
     const started = await BeginTrackingUseCase(prepared);
+    // Simula un fix real > 1 km lejos del punto planificado para comprobar que no se descarta como "jump".
     const withPoint = await RecordPointUseCase(started, {
-      lat: -16.561,
-      lng: -68.089,
+      lat: -16.58,
+      lng: -68.07,
       timestamp: Date.now(),
       accuracy: 6,
     });
@@ -358,17 +359,20 @@ async function runTests() {
     });
     const gpx = ExportTrackFileUseCase(finished.saved);
     recordTest(
-      "StartRecordingFromPlan + Finish + Export GPX queda incompleta lejos del final",
+      "StartRecordingFromPlan inicia sin punto semilla y acepta el primer fix real",
       prepared.phase === "ready" &&
+        prepared.recordedPoints.length === 0 &&
         started.phase === "in_progress" &&
+        withPoint.recordedPoints.length === 1 &&
         finished.saved.status === "incomplete" &&
+        finished.saved.isSynced === false &&
         gpx.fileName.endsWith(".gpx") &&
         gpx.content.includes("<trkpt"),
-      `status=${finished.saved.status} file=${gpx.fileName}`,
+      `seed=${prepared.recordedPoints.length} status=${finished.saved.status} isSynced=${finished.saved.isSynced}`,
     );
   } catch (e: any) {
     recordTest(
-      "StartRecordingFromPlan + Finish + Export GPX queda incompleta lejos del final",
+      "StartRecordingFromPlan inicia sin punto semilla y acepta el primer fix real",
       false,
       e.message,
     );
@@ -478,6 +482,25 @@ async function runTests() {
         isFreeRecording(routeLive) === false &&
         isFreeRecording(null) === false,
       "Detectado correctamente",
+    );
+    const legacyFreeFinished = await FinishActivityUseCase(
+      {
+        ...legacyFree,
+        phase: "in_progress",
+        startedAt: Date.now() - 10_000,
+        lastResumedAt: Date.now() - 10_000,
+        recordedPoints: [
+          { lat: -16.5, lng: -68.12, timestamp: Date.now() - 10_000 },
+          { lat: -16.501, lng: -68.121, timestamp: Date.now() },
+        ],
+      },
+      { saveActivity: async () => {}, saveLocalActivity: async () => {} },
+    );
+    recordTest(
+      "FinishActivityUseCase completa grabaciones legacy free-* y deja isSynced=false",
+      legacyFreeFinished.saved.status === "completed" &&
+        legacyFreeFinished.saved.isSynced === false,
+      `status=${legacyFreeFinished.saved.status} isSynced=${legacyFreeFinished.saved.isSynced}`,
     );
   } catch (e: any) {
     recordTest(

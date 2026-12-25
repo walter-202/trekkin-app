@@ -171,6 +171,66 @@ function roundKm(value: number): number {
   return Math.round(value * f) / f;
 }
 
+export const SYNC_BACKOFF_SCHEDULE_MS = [
+  30_000,
+  60_000,
+  120_000,
+  240_000,
+  600_000,
+] as const;
+
+export interface ActivitySyncRetryMeta {
+  attempts: number;
+  nextRetryAt: number;
+  lastError?: string;
+  permanent?: boolean;
+}
+
+/** Exponential backoff capped at 10 min: 30s -> 60s -> 120s -> 240s -> 600s. */
+export function computeSyncBackoffMs(attempts: number): number {
+  if (!Number.isFinite(attempts) || attempts <= 0) {
+    return SYNC_BACKOFF_SCHEDULE_MS[0];
+  }
+  const idx = Math.min(
+    Math.floor(attempts) - 1,
+    SYNC_BACKOFF_SCHEDULE_MS.length - 1,
+  );
+  return SYNC_BACKOFF_SCHEDULE_MS[idx];
+}
+
+export function isRetryDue(
+  entry: { nextRetryAt?: number; permanent?: boolean } | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!entry) return true;
+  if (entry.permanent) return false;
+  if (entry.nextRetryAt == null || !Number.isFinite(entry.nextRetryAt)) {
+    return true;
+  }
+  return nowMs >= entry.nextRetryAt;
+}
+
+export function shouldSkipPermanentSyncError(err: unknown): boolean {
+  const msg = (
+    err instanceof Error ? err.message : String(err ?? "")
+  ).toLowerCase();
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code ?? "").toLowerCase()
+      : "";
+  const combined = `${code} ${msg}`;
+  return (
+    combined.includes("permission-denied") ||
+    combined.includes("missing or insufficient permissions") ||
+    combined.includes("unauthenticated") ||
+    combined.includes("storage/unauthorized") ||
+    combined.includes("invalid-argument") ||
+    combined.includes("storage/invalid-argument") ||
+    combined.includes("storage/bucket-not-found") ||
+    combined.includes("not-found")
+  );
+}
+
 /**
  * Convierte una actividad finalizada en el modelo persistible `TrekkinActivity`
  * (colección `activities`). Reutilizado por el use case de finalización y por el

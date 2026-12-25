@@ -127,18 +127,20 @@ export function openTrackDbConnection(): TrackDbConnection {
   // (Expo Go / dev build), nunca bajo `tsx`/node en las suites de tests.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const SQLite = require("expo-sqlite") as typeof import("expo-sqlite");
-  return SQLite.openDatabaseSync(TRACK_DB_NAME);
+  const db = SQLite.openDatabaseSync(TRACK_DB_NAME);
+  db.execSync("PRAGMA foreign_keys = ON;");
+  return db;
 }
 
 /** Crea el esquema si no existe y aplica migraciones idempotentes. */
 export function migrateTrackDb(db: TrackDbConnection): void {
+  db.execSync("PRAGMA foreign_keys = ON;");
   const current = db.getFirstSync<{ user_version: number }>(
     "PRAGMA user_version",
     [],
   );
   const version = current?.user_version ?? 0;
   if (version < 1) {
-    db.execSync("PRAGMA foreign_keys = ON;");
     db.execSync(SCHEMA_SQL);
     db.execSync(`PRAGMA user_version = ${TRACK_DB_SCHEMA_VERSION};`);
   }

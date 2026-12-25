@@ -141,7 +141,7 @@ export async function runUserManagementAcceptanceTests(): Promise<
 
   const demoRole = UserFiltersSchema.safeParse({ role: "moderator" });
   recordTest(
-    "T9: Rol 'moderator' no existe en los filtros (HU-09 eliminada)",
+    "T9: Rol 'moderator' no existe en los filtros (solo user|admin; HU-09 = compartir ruta)",
     demoRole.success === false,
     demoRole.success
       ? "No debería existir rol moderador"
@@ -526,6 +526,109 @@ export async function runUserManagementAcceptanceTests(): Promise<
     sameRoleRejected
       ? "Rol idéntico rechazado"
       : "Debería avisar que ya tiene ese rol",
+  );
+
+  let nonAdminBlockRejected = false;
+  try {
+    await BlockUserUseCase({ targetUid: "u-2", actor: USERS[0] }, blockPorts);
+  } catch {
+    nonAdminBlockRejected = true;
+  }
+  let nonAdminUnblockRejected = false;
+  try {
+    await UnblockUserUseCase(
+      { targetUid: "u-2", actor: USERS[0] },
+      { ...blockStore, createAccountLog: async () => {} },
+    );
+  } catch {
+    nonAdminUnblockRejected = true;
+  }
+  let nonAdminRoleRejected = false;
+  try {
+    await AssignRoleUseCase(
+      { targetUid: "u-2", role: "admin", actor: USERS[0] },
+      rolePorts,
+    );
+  } catch {
+    nonAdminRoleRejected = true;
+  }
+  recordTest(
+    "T13: BlockUser/UnblockUser/AssignRole rechazan actores que no son admin",
+    nonAdminBlockRejected && nonAdminUnblockRejected && nonAdminRoleRejected,
+    `block=${nonAdminBlockRejected} unblock=${nonAdminUnblockRejected} role=${nonAdminRoleRejected}`,
+  );
+
+  // Atomic applyWithLog port: single batched mutation instead of separate calls.
+  const atomicStore = memoryUserStore(USERS);
+  const atomicCalls: Array<{ uid: string; action: string }> = [];
+  let legacyUpdateCalls = 0;
+  let legacyLogCalls = 0;
+  const atomicPorts = {
+    getUserProfile: atomicStore.getUserProfile,
+    updateUserProfile: async () => { legacyUpdateCalls += 1; },
+    createAccountLog: async () => { legacyLogCalls += 1; },
+    applyWithLog: async (
+      uid: string,
+      updates: Partial<UserProfile>,
+      entry: { action: string },
+    ) => {
+      await atomicStore.updateUserProfile(uid, updates);
+      atomicCalls.push({ uid, action: entry.action });
+    },
+  };
+  await BlockUserUseCase({ targetUid: "u-1", actor: ADMIN }, atomicPorts);
+  await UnblockUserUseCase({ targetUid: "u-1", actor: ADMIN }, atomicPorts);
+  await AssignRoleUseCase(
+    { targetUid: "u-1", role: "admin", actor: ADMIN },
+    atomicPorts,
+  );
+  recordTest(
+    "HU-10: BlockUser/UnblockUser/AssignRole usan applyWithLog atómico cuando se inyecta",
+    atomicCalls.length === 3 &&
+      atomicCalls.map((c) => c.action).join(",") === "block,unblock,role_change" &&
+      legacyUpdateCalls === 0 &&
+      legacyLogCalls === 0 &&
+      atomicStore.store.get("u-1")?.role === "admin",
+    `atomic=${atomicCalls.map((c) => c.action).join(",")} legacyUpdate=${legacyUpdateCalls} legacyLog=${legacyLogCalls}`,
+  );
+
+  // accountLogService mapping: validates AccountLogSchema and sorts newest-first.
+  require.cache[require.resolve("../infrastructure/firebase/config")] = {
+    exports: { db: {} },
+  } as NodeJS.Module;
+  const { mapAccountLogEntries } =
+    require("../infrastructure/database/accountLogService") as typeof import("../infrastructure/database/accountLogService");
+  const mappedLogs = mapAccountLogEntries([
+    {
+      id: "log-old",
+      userId: "u-1",
+      action: "block",
+      actorId: "admin-1",
+      createdAt: 100,
+    },
+    {
+      id: "log-bad",
+      userId: "u-1",
+      action: "invalid_action",
+      actorId: "admin-1",
+      createdAt: 999,
+    },
+    {
+      id: "log-new",
+      userId: "u-1",
+      action: "role_change",
+      actorId: "admin-1",
+      previousRole: "user",
+      newRole: "admin",
+      createdAt: 500,
+    },
+  ]);
+  recordTest(
+    "HU-10: mapAccountLogEntries filtra entradas inválidas y ordena desc por createdAt",
+    mappedLogs.length === 2 &&
+      mappedLogs[0].id === "log-new" &&
+      mappedLogs[1].id === "log-old",
+    `logs=${mappedLogs.map((l) => l.id).join(",")}`,
   );
 
   return results;

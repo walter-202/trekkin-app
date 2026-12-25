@@ -24,6 +24,7 @@ import {
 import type { RoutePlan, PlannedPoint } from '../core/domain/plan';
 import type { RouteModel } from '../core/domain/types';
 import { SaveDraftUseCase, makeDraftId } from '../core/application/plan/SaveDraft.usecase';
+import { GetDraftUseCase } from '../core/application/plan/GetDraft.usecase';
 import { SetPlanPointsUseCase } from '../core/application/plan/SetPlanPoints.usecase';
 import { ConfirmStartPointUseCase } from '../core/application/plan/ConfirmStartPoint.usecase';
 import { MarkReadyForGpsUseCase } from '../core/application/plan/MarkReadyForGps.usecase';
@@ -159,15 +160,42 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
   );
 
   // =========================================================================
-  // T4: SaveDraftUseCase — status, privacy, id
+  // T4: SaveDraftUseCase — status, privacy, id, local-first ordering
   // =========================================================================
   const capture: { route: RouteModel | null } = { route: null };
+  const saveOrder: string[] = [];
   const capturePorts = {
-    saveDraft: async (route: RouteModel) => { capture.route = route; },
-    saveLocalPlan: noopSaveLocal,
+    saveDraft: async (route: RouteModel) => {
+      saveOrder.push('remote');
+      capture.route = route;
+    },
+    saveLocalPlan: async (_plan: RoutePlan) => {
+      saveOrder.push('local');
+    },
   };
   const planForSave = makePlan({ id: '' });
   const resultPlan = await SaveDraftUseCase({ plan: planForSave }, capturePorts);
+  recordTest(
+    'T4: SaveDraftUseCase persiste en local antes que Firestore',
+    saveOrder.join(',') === 'local,remote',
+    `orden: ${saveOrder.join(' -> ')}`,
+  );
+
+  let savedOfflineLocal: RoutePlan | null = null;
+  let remoteWarned = false;
+  await SaveDraftUseCase(
+    { plan: makePlan({ id: 'draft-offline-1' }) },
+    {
+      saveLocalPlan: async (p) => { savedOfflineLocal = p; },
+      saveDraft: async () => { throw new Error('Offline'); },
+      onRemoteError: () => { remoteWarned = true; },
+    },
+  );
+  recordTest(
+    'T4: SaveDraftUseCase conserva el borrador local y avisa si Firestore falla',
+    savedOfflineLocal !== null && remoteWarned,
+    `localSaved=${savedOfflineLocal !== null} warned=${remoteWarned}`,
+  );
 
   const idOk = resultPlan.id.startsWith('draft-');
   recordTest(
@@ -234,6 +262,45 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
   );
 
   // =========================================================================
+  // T6b: GetDraftUseCase compares updatedAt between local and remote
+  const baseLocal = makePlan({ id: 'draft-sync-1', title: 'Local', updatedAt: 100, startPointConfirmed: true });
+  const newerRemote: RouteModel = {
+    id: 'draft-sync-1',
+    title: 'Remoto más reciente',
+    description: '',
+    region: '',
+    startPoint: { name: 'A', lat: -16.5, lng: -68.1 },
+    endPoint: { name: 'B', lat: -16.4, lng: -67.9 },
+    distanceKm: 0,
+    durationMinutes: 0,
+    difficulty: 'moderado',
+    modality: 'solo',
+    status: 'draft',
+    isPrivate: true,
+    creatorId: 'uid-tester',
+    creatorName: 'Tester',
+    waypoints: [],
+    checkpoints: [],
+    photos: [],
+    createdAt: 1,
+    updatedAt: 500,
+  };
+  const fetchedRemote = await GetDraftUseCase(
+    { uid: 'uid-tester', id: 'draft-sync-1' },
+    { getDraft: async () => newerRemote, loadLocalPlan: async () => baseLocal },
+  );
+  const fetchedLocal = await GetDraftUseCase(
+    { uid: 'uid-tester', id: 'draft-sync-1' },
+    { getDraft: async () => ({ ...newerRemote, updatedAt: 50 }), loadLocalPlan: async () => baseLocal },
+  );
+  recordTest(
+    'T6: GetDraftUseCase prefiere la versión más reciente según updatedAt',
+    fetchedRemote.title === 'Remoto más reciente' &&
+      fetchedRemote.startPointConfirmed === true &&
+      fetchedLocal.title === 'Local',
+    `remote=${fetchedRemote.title} local=${fetchedLocal.title}`,
+  );
+
   // T7: MarkReadyForGpsUseCase — ready_for_gps transition
   // =========================================================================
   const readyPlan = makePlan({ startPointConfirmed: true });
@@ -259,6 +326,50 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
     const msg = err instanceof Error ? err.message : String(err);
     recordTest('T7: Rechaza MarkReady sin punto de inicio confirmado', true, msg);
   }
+
+  // BK-041: undoLastWaypoint / clearWaypoints / moveWaypoint in usePlanStore
+  const planDisk = new Map<string, string>();
+  const mockStorage = {
+    getItem: async (k: string) => planDisk.get(k) ?? null,
+    setItem: async (k: string, v: string) => { planDisk.set(k, v); },
+    removeItem: async (k: string) => { planDisk.delete(k); },
+  };
+  require.cache[require.resolve('../infrastructure/persistence/storage')] = {
+    exports: { appStorage: mockStorage },
+  } as NodeJS.Module;
+  require.cache[require.resolve('../infrastructure/database/routeService')] = {
+    exports: { routeService: {} },
+  } as NodeJS.Module;
+  const { usePlanStore } =
+    require('../infrastructure/persistence/usePlanStore') as typeof import('../infrastructure/persistence/usePlanStore');
+  usePlanStore.setState({
+    plan: makePlan({
+      waypoints: [
+        { lat: -16.51, lng: -68.11 },
+        { lat: -16.52, lng: -68.12 },
+        { lat: -16.53, lng: -68.13 },
+      ],
+    }),
+  });
+  usePlanStore.getState().moveWaypoint(1, { lat: -16.525, lng: -68.125 });
+  const moved = usePlanStore.getState().plan?.waypoints[1];
+  usePlanStore.getState().moveWaypoint(1, { lat: 999, lng: -68.125 }); // invalid ignored
+  const afterInvalidMove = usePlanStore.getState().plan?.waypoints[1];
+  usePlanStore.getState().undoLastWaypoint();
+  const afterUndo = usePlanStore.getState().plan?.waypoints.length ?? -1;
+  usePlanStore.getState().clearWaypoints();
+  const afterClear = usePlanStore.getState().plan?.waypoints.length ?? -1;
+  const persistedClear = JSON.parse(planDisk.get('trekking_plan_autosave')!) as RoutePlan;
+  recordTest(
+    'BK-041: usePlanStore soporta undoLastWaypoint, clearWaypoints y moveWaypoint con autosave',
+    moved?.lat === -16.525 &&
+      moved?.lng === -68.125 &&
+      afterInvalidMove?.lat === -16.525 &&
+      afterUndo === 2 &&
+      afterClear === 0 &&
+      persistedClear.waypoints.length === 0,
+    `moved=(${moved?.lat},${moved?.lng}) afterUndo=${afterUndo} afterClear=${afterClear}`,
+  );
 
   return results;
 }

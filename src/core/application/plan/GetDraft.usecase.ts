@@ -16,13 +16,28 @@ export async function GetDraftUseCase(
   ports: GetDraftPorts
 ): Promise<RoutePlan> {
   const local = await ports.loadLocalPlan();
-  if (local?.id === args.id && local.creatorId === args.uid) return local;
-  const route = await ports.getDraft(args.id);
+  const ownedLocal =
+    local && local.id === args.id && local.creatorId === args.uid
+      ? local
+      : null;
+
+  let route: RouteModel | null = null;
+  try {
+    route = await ports.getDraft(args.id);
+  } catch (error) {
+    if (ownedLocal) return ownedLocal;
+    throw error;
+  }
+
   if (!route) {
+    if (ownedLocal) return ownedLocal;
     throw new Error('El borrador no existe o ya fue eliminado.');
   }
   if (route.creatorId !== args.uid) {
     throw new Error('No tienes permiso para abrir este borrador.');
+  }
+  if (ownedLocal && ownedLocal.updatedAt >= route.updatedAt) {
+    return ownedLocal;
   }
 
   return {
@@ -36,7 +51,7 @@ export async function GetDraftUseCase(
     waypoints: route.waypoints,
     difficulty: route.difficulty,
     // El flag de confirmación es local: se conserva si coincide el mismo borrador.
-    startPointConfirmed: local && local.id === route.id ? local.startPointConfirmed : false,
+    startPointConfirmed: ownedLocal ? ownedLocal.startPointConfirmed : false,
     createdAt: route.createdAt,
     updatedAt: route.updatedAt,
   };

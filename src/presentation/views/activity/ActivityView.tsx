@@ -10,6 +10,8 @@ import {
 import { ChevronLeft, Route as RouteIcon, Mountain } from "lucide-react-native";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
+import { RECORDING_WATCH_OPTIONS } from "../../../infrastructure/location/locationService";
+import { isFreeRecording } from "../../../core/domain/activity";
 import type { TrekkinActivity, RouteModel } from "../../../core/domain/types";
 import type { FinishActivityResult } from "../../../core/application/activity/FinishActivity.usecase";
 import { RouteCard } from "../explore/RouteCard";
@@ -199,7 +201,15 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
         />
       )}
 
-      {step === "tracking" && <TrackingView onFinish={handleFinished} />}
+      {step === "tracking" && (
+        <TrackingView
+          onFinish={handleFinished}
+          mode={isFreeRecording(live) ? "free" : "guide"}
+          watchOptions={
+            isFreeRecording(live) ? RECORDING_WATCH_OPTIONS : undefined
+          }
+        />
+      )}
 
       {step === "result" && lastSaved && (
         <ResultView

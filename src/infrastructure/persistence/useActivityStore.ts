@@ -1,5 +1,8 @@
 import { create } from "zustand";
-import type { LiveActivity } from "../../core/domain/activity";
+import type {
+  ActivitySyncRetryMeta,
+  LiveActivity,
+} from "../../core/domain/activity";
 import type {
   ActivityGpxMetadata,
   Coordinates,
@@ -52,8 +55,13 @@ import {
   accumulatedDistanceKm,
   haversineKm,
 } from "../../core/domain/calculations";
-import { ACTIVITY_CONFIG } from "../../core/domain/activity";
+import {
+  ACTIVITY_CONFIG,
+  computeSyncBackoffMs,
+  shouldSkipPermanentSyncError,
+} from "../../core/domain/activity";
 import { ExportTrackFileUseCase } from "../../core/application/activity/ExportTrackFile.usecase";
+import { RetrySyncQueueUseCase } from "../../core/application/activity/RetrySyncQueue.usecase";
 import {
   activityGpxStoragePath,
   SyncActivityGpxUseCase,
@@ -86,6 +94,7 @@ import type {
  */
 const AUTOSAVE_KEY = "trekking_activity_autosave";
 const UNSYNCED_KEY = "trekking_activity_unsynced";
+const SYNC_RETRY_KEY = "trekking_activity_sync_retry";
 const enqueue = createSerialQueue();
 let watchGeneration = 0;
 
@@ -261,7 +270,6 @@ export async function restoreLiveSession(): Promise<RestoredLiveSession | null> 
     return {
       live: {
         ...restored,
-        recordedPoints: sliceWindow(restored.recordedPoints),
         totalDistanceKm,
       },
       mapTrack: copyMapTrack(restored.recordedPoints),
@@ -306,6 +314,29 @@ function loadUnsynced(): Promise<TrekkinActivity[] | null> {
       throw new Error("No se pudo leer el historial local. No se ha borrado.");
     }
   });
+}
+
+function saveSyncRetryState(
+  state: Record<string, ActivitySyncRetryMeta>,
+): Promise<void> {
+  return AsyncStorage.setItem(SYNC_RETRY_KEY, JSON.stringify(state));
+}
+
+function loadSyncRetryState(): Promise<Record<string, ActivitySyncRetryMeta>> {
+  return AsyncStorage.getItem(SYNC_RETRY_KEY)
+    .then((raw) => {
+      if (!raw) return {};
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return {};
+        }
+        return parsed as Record<string, ActivitySyncRetryMeta>;
+      } catch {
+        return {};
+      }
+    })
+    .catch(() => ({}));
 }
 
 function pendingGpxMetadata(activity: TrekkinActivity): ActivityGpxMetadata {
@@ -354,10 +385,13 @@ function pushDiagEvent(prev: GpsEvent[], type: string): GpsEvent[] {
 
 async function syncFinishedActivity(
   activity: TrekkinActivity,
-): Promise<TrekkinActivity> {
-  if (!activity.recordedPoints || activity.recordedPoints.length === 0)
-    return activity;
-  if (gpxSyncInFlight.has(activity.id)) return activity;
+): Promise<{ activity: TrekkinActivity; error?: unknown; skipped?: boolean }> {
+  if (!activity.recordedPoints || activity.recordedPoints.length === 0) {
+    return { activity, skipped: true };
+  }
+  if (gpxSyncInFlight.has(activity.id)) {
+    return { activity, skipped: true };
+  }
   gpxSyncInFlight.add(activity.id);
   const pending = activity.gpx ?? pendingGpxMetadata(activity);
   try {
@@ -388,14 +422,18 @@ async function syncFinishedActivity(
         },
       },
     );
-    if (synced.error)
-      return { ...activity, isSynced: false, gpx: synced.metadata };
+    if (synced.error) {
+      return {
+        activity: { ...activity, isSynced: false, gpx: synced.metadata },
+        error: synced.error,
+      };
+    }
     const completed = { ...activity, isSynced: true, gpx: synced.metadata };
     await activityService.updateActivity(activity.id, {
       isSynced: true,
       gpx: synced.metadata,
     });
-    return completed;
+    return { activity: completed };
   } catch (error: unknown) {
     const failed: ActivityGpxMetadata = {
       ...pending,
@@ -403,7 +441,10 @@ async function syncFinishedActivity(
       updatedAt: Date.now(),
       error: error instanceof Error ? error.message : String(error),
     };
-    return { ...activity, isSynced: false, gpx: failed };
+    return {
+      activity: { ...activity, isSynced: false, gpx: failed },
+      error,
+    };
   } finally {
     gpxSyncInFlight.delete(activity.id);
   }
@@ -414,6 +455,7 @@ interface ActivityState {
   mapTrack: Coordinates[];
   activities: TrekkinActivity[];
   unsynced: TrekkinActivity[];
+  syncRetryState: Record<string, ActivitySyncRetryMeta>;
   lastResult: TrekkinActivity | null;
   catalogRoutes: RouteModel[];
   isLoading: boolean;
@@ -450,6 +492,10 @@ interface ActivityState {
   startWatch: (options?: LocationAccuracyOptions) => Promise<boolean>;
   stopWatch: () => void;
   listActivities: (uid: string) => Promise<void>;
+  processSyncQueue: (options?: {
+    force?: boolean;
+    uid?: string;
+  }) => Promise<void>;
   loadActivity: (id: string, uid: string) => Promise<TrekkinActivity | null>;
   restoreLiveSession: () => Promise<boolean>;
   clearLive: () => Promise<void>;
@@ -461,6 +507,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
   mapTrack: [],
   activities: [],
   unsynced: [],
+  syncRetryState: {},
   lastResult: null,
   catalogRoutes: [],
   isLoading: false,
@@ -693,13 +740,19 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
               : distance,
           };
           if (trackPersistenceUnavailable) {
-            await saveLive(updated);
+            const fullTracked: LiveActivity = {
+              ...updated,
+              totalDistanceKm: previous
+                ? distance + haversineKm(previous, point)
+                : distance,
+            };
+            await saveLive(fullTracked);
             set({
-              live: tracked,
+              live: fullTracked,
               mapTrack:
                 get().mapTrack.length > 0
                   ? [...get().mapTrack, mapPoint]
-                  : updated.recordedPoints,
+                  : fullTracked.recordedPoints,
             });
             return;
           }
@@ -815,34 +868,47 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       const live = get().live;
       if (!live || live.phase === "finished") return null;
       set({ finishing: true, error: null });
-      get().stopWatch();
       try {
         // The in-memory value is a bounded recovery window. Rehydrate the full
         // SQLite track before GPX generation and local-first completion.
         const fullLive = loadFullTrack(live);
         let localHistory = (await loadUnsynced()) ?? [];
+        let savedWithGpx: TrekkinActivity | null = null;
         const finished = await FinishActivityUseCase(fullLive, {
-          // The durable local archive is the completion boundary, not the network.
+          // Persist the durable archive (UNSYNCED_KEY) BEFORE writing
+          // phase="finished" to AUTOSAVE_KEY so a disk error never locks retry.
+          saveLocalActivity: async () => {
+            // Wait until FinishActivityUseCase invokes saveActivity with the computed
+            // TrekkinActivity metrics; persist UNSYNCED_KEY there before AUTOSAVE_KEY.
+          },
           saveActivity: async (saved) => {
+            savedWithGpx = {
+              ...saved,
+              isSynced: false,
+              gpx: pendingGpxMetadata(saved),
+            };
             localHistory = [
-              ...localHistory.filter((a) => a.id !== saved.id),
-              { ...saved, isSynced: false },
+              ...localHistory.filter((a) => a.id !== savedWithGpx!.id),
+              savedWithGpx,
             ];
             await saveUnsynced(localHistory);
           },
-          saveLocalActivity: saveLive,
         });
-        const savedWithGpx = {
+        const finalSaved = savedWithGpx ?? {
           ...finished.saved,
           isSynced: false,
           gpx: pendingGpxMetadata(finished.saved),
         };
-        localHistory = [
-          ...localHistory.filter((a) => a.id !== savedWithGpx.id),
-          savedWithGpx,
-        ];
-        await saveUnsynced(localHistory);
-        const result = { ...finished, saved: savedWithGpx };
+        // Stop GPS only after the durable archive write has succeeded so a
+        // save failure never leaves recording silently dead.
+        get().stopWatch();
+        try {
+          // Keep AUTOSAVE_KEY slim when SQLite already holds the full track.
+          await saveLiveForPersistence(finished.activity);
+        } catch {
+          // UNSYNCED_KEY already holds the durable finished activity.
+        }
+        const result = { ...finished, saved: finalSaved };
         set({
           live: result.activity,
           lastResult: result.saved,
@@ -861,14 +927,39 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
         } catch {
           // SQLite is an optimization for recovery; the local archive is already durable.
         }
-        void syncFinishedActivity(result.saved).then((synced) =>
+        void syncFinishedActivity(result.saved).then((outcome) =>
           enqueue(async () => {
+            const synced = outcome.activity;
             const history = ((await loadUnsynced()) ?? []).map((a) =>
               a.id === synced.id ? synced : a,
             );
             await saveUnsynced(history);
+            const retryState = await loadSyncRetryState();
+            const nextRetryState = { ...retryState };
+            if (synced.isSynced) {
+              delete nextRetryState[synced.id];
+            } else if (outcome.error || synced.gpx?.error) {
+              const errVal = outcome.error ?? synced.gpx?.error;
+              const prev = nextRetryState[synced.id];
+              const attempts = (prev?.attempts ?? 0) + 1;
+              const permanent = shouldSkipPermanentSyncError(errVal);
+              const nowMs = Date.now();
+              nextRetryState[synced.id] = {
+                attempts,
+                nextRetryAt: permanent
+                  ? nowMs
+                  : nowMs + computeSyncBackoffMs(attempts),
+                lastError:
+                  errVal instanceof Error
+                    ? errVal.message
+                    : String(errVal ?? "Error de sincronización"),
+                permanent,
+              };
+            }
+            await saveSyncRetryState(nextRetryState).catch(() => {});
             set({
               unsynced: history.filter((a) => !a.isSynced),
+              syncRetryState: nextRetryState,
               activities: get().activities.map((a) =>
                 a.id === synced.id ? synced : a,
               ),
@@ -970,33 +1061,64 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
     });
   },
 
+  processSyncQueue: async (options) => {
+    const all = ((await loadUnsynced().catch(() => null)) ?? []).slice();
+    const candidates = options?.uid
+      ? all.filter((a) => a.userId === options.uid)
+      : all;
+    const retryState = await loadSyncRetryState();
+    const result = await RetrySyncQueueUseCase(
+      candidates,
+      retryState,
+      {
+        syncActivity: (activity) => syncFinishedActivity(activity),
+      },
+      { force: options?.force },
+    );
+    await enqueue(async () => {
+      const latestAll = (await loadUnsynced().catch(() => null)) ?? all;
+      const mergedAll = latestAll.map(
+        (a) => result.updatedActivities.get(a.id) ?? a,
+      );
+      await saveUnsynced(mergedAll).catch(() => {});
+      await saveSyncRetryState(result.nextRetryState).catch(() => {});
+      const current = get().activities;
+      set({
+        syncRetryState: result.nextRetryState,
+        activities: current.map(
+          (a) => result.updatedActivities.get(a.id) ?? a,
+        ),
+        unsynced: (options?.uid
+          ? mergedAll.filter((a) => a.userId === options.uid)
+          : mergedAll
+        ).filter((a) => !a.isSynced),
+      });
+      if (trackDb) {
+        for (const id of result.succeededIds) {
+          try {
+            updateActivityHeader(trackDb, id, {
+              synced: 1,
+              updatedAt: Date.now(),
+            });
+          } catch {
+            // Non-blocking SQLite header update.
+          }
+        }
+      }
+    });
+  },
+
   listActivities: async (uid) => {
     set({ activities: [], isLoading: true, error: null });
     try {
-      let joined = ((await loadUnsynced()) ?? []).filter(
+      const joined = ((await loadUnsynced()) ?? []).filter(
         (a) => a.userId === uid,
       );
-      // Retry pending/failed GPX syncs when history is opened. The archive is
-      // updated only after an idempotent owner-scoped Storage/Firestore write.
-      const retryable = joined.filter(
-        (a) => !a.isSynced && a.recordedPoints.length > 0,
-      );
-      if (retryable.length > 0) {
-        void Promise.all(retryable.map(syncFinishedActivity))
-          .then((retried) =>
-            enqueue(async () => {
-              const byId = new Map(retried.map((a) => [a.id, a]));
-              const all = (await loadUnsynced()) ?? [];
-              await saveUnsynced(all.map((a) => byId.get(a.id) ?? a));
-              const current = get().activities;
-              set({
-                activities: current.map((a) => byId.get(a.id) ?? a),
-                unsynced: ((await loadUnsynced()) ?? []).filter(
-                  (a) => !a.isSynced,
-                ),
-              });
-            }),
-          )
+      const retryState = await loadSyncRetryState();
+      // Retry due pending/failed GPX syncs honoring exponential backoff.
+      if (joined.some((a) => !a.isSynced && a.recordedPoints.length > 0)) {
+        void get()
+          .processSyncQueue({ uid })
           .catch(() => {
             /* local history remains available for a later retry */
           });
@@ -1004,6 +1126,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       set({
         activities: joined,
         unsynced: joined.filter((a) => !a.isSynced),
+        syncRetryState: retryState,
         isLoading: false,
       });
       const remote = await ListActivitiesUseCase(uid, {
@@ -1050,14 +1173,30 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
   clearLive: () =>
     enqueue(async () => {
       get().stopWatch();
-      const activityId = get().live?.id;
+      const live = get().live;
+      const activityId = live?.id;
+      let canDeleteTrackDb = true;
+      if (activityId && live?.phase === "finished") {
+        const lastResult = get().lastResult;
+        const archived =
+          (lastResult?.id === activityId && lastResult.isSynced) ||
+          ((await loadUnsynced().catch(() => null)) ?? []).some(
+            (a) => a.id === activityId,
+          );
+        canDeleteTrackDb = archived;
+      }
       await AsyncStorage.removeItem(AUTOSAVE_KEY);
-      if (activityId && trackDb) {
+      if (activityId && canDeleteTrackDb && !trackPersistenceUnavailable) {
         try {
-          deleteTrackDbActivity(trackDb, activityId);
+          const db = getTrackDb();
+          deleteTrackDbActivity(db, activityId);
+        } catch {
+          // SQLite may be unavailable on web/tests; keep state cleanup intact.
         } finally {
           if (trackCursor?.activityId === activityId) trackCursor = null;
         }
+      } else if (activityId && trackCursor?.activityId === activityId) {
+        trackCursor = null;
       }
       set({
         live: null,

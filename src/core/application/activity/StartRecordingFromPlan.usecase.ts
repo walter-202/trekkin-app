@@ -68,7 +68,8 @@ export function StartRecordingFromPlanUseCase(
     startedAt: null,
     lastResumedAt: null,
     accumulatedActiveMs: 0,
-    recordedPoints: [{ lat: start.lat, lng: start.lng, timestamp: now }],
+    /** Igual que StartFreeRecordingUseCase: no sembrar el punto planificado evita descartar fixes reales >400m como "jump". */
+    recordedPoints: [],
     completedCheckpoints: [],
     newCheckpoints: [],
     createdAt: now,
