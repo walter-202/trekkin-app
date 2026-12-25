@@ -5,7 +5,7 @@ import { AndeanTheme } from "../../presentation/theme";
  * Sin API keys. OpenFreeMap sirve vector tiles OSM con estilo JSON MapLibre.
  * No mezclar con UrlTile/PNG: OpenFreeMap no es un template {z}/{x}/{y}.
  */
-export const MAPLIBRE_GL_VERSION = "5.6.1";
+export const MAPLIBRE_GL_VERSION = "6.23.1";
 
 export const MAPLIBRE_GL_JS_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_GL_VERSION}/dist/maplibre-gl.js`;
 export const MAPLIBRE_GL_CSS_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_GL_VERSION}/dist/maplibre-gl.css`;
