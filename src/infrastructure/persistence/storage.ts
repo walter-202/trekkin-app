@@ -34,8 +34,8 @@ export const appStorage = {
 
   /** Strict variant for atomic repositories that must observe persistence failures. */
   async setItemStrict(key: string, value: string): Promise<void> {
-    memoryCache[key] = value;
     await AsyncStorage.setItem(key, value);
+    memoryCache[key] = value;
   },
 
   async removeItem(key: string): Promise<void> {
@@ -48,8 +48,8 @@ export const appStorage = {
   },
 
   async removeItemStrict(key: string): Promise<void> {
-    delete memoryCache[key];
     await AsyncStorage.removeItem(key);
+    delete memoryCache[key];
   },
 
   async initialize(): Promise<void> {

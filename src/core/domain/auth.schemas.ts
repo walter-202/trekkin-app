@@ -40,7 +40,15 @@ export const RegisterSchema = z
       .boolean()
       .refine((v) => v === true, 'Debes aceptar los términos y las normas de seguridad en montaña'),
   })
-  .refine((v) => v.password === v.confirmPassword, 'Las contraseñas no coinciden');
+  .superRefine((v, ctx) => {
+    if (v.password !== v.confirmPassword) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Las contraseñas no coinciden',
+        path: ['confirmPassword'],
+      });
+    }
+  });
 
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 
@@ -60,7 +68,7 @@ export function normalizeUsername(raw: string, fallbackEmail: string): string {
 
 /**
  * HU-02 C11 — Validación para modificación de datos de perfil.
- * Excluye email (inmutable) y teléfono (no recolectado/persistido).
+ * Alcance canónico: solo displayName y username (email inmutable, sin campos extra).
  */
 export const UpdateProfileSchema = z.object({
   displayName: z
@@ -82,11 +90,40 @@ export const UpdateProfileSchema = z.object({
           'El usuario solo puede contener letras, números, punto y guion bajo'
         )
     ),
-  bio: z.string().trim().max(120, 'La descripción es demasiado larga').optional(),
-  bloodType: z.string().trim().max(30, 'El grupo sanguíneo es demasiado largo').optional(),
-  emergencyContact: z.string().trim().max(120, 'El contacto es demasiado largo').optional(),
-  themePreference: z.enum(['dark', 'light', 'high_contrast']).optional(),
 });
 
 export type UpdateProfileInput = z.infer<typeof UpdateProfileSchema>;
+
+/**
+ * HU-02 (BK-042) — Cambio de contraseña con reautenticación previa.
+ * Usa `.superRefine` para que el mismatch y la igualdad con la actual
+ * se reporten incluso cuando otros campos tienen errores en Zod v4.
+ */
+export const ChangePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Introduce tu contraseña actual'),
+    newPassword: z
+      .string()
+      .min(8, 'La nueva contraseña debe tener al menos 8 caracteres')
+      .max(128, 'La nueva contraseña es demasiado larga'),
+    confirmPassword: z.string(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.newPassword !== v.confirmPassword) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Las contraseñas no coinciden',
+        path: ['confirmPassword'],
+      });
+    }
+    if (v.currentPassword && v.newPassword && v.newPassword === v.currentPassword) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'La nueva contraseña debe ser diferente a la actual',
+        path: ['newPassword'],
+      });
+    }
+  });
+
+export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 

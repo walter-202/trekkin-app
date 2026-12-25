@@ -23,7 +23,7 @@ interface AuthViewProps {
 
 /** Compositor auth (HU-01/02): header oscuro + sheet blanca + form + switcher + invitado. */
 export const AuthView: React.FC<AuthViewProps> = ({
-  initialMode = "register",
+  initialMode = "login",
   onBack,
   onSuccess,
 }) => {
@@ -39,6 +39,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setNoticeError(null);
   };
 
+  const handleGuestExplore = () => {
+    continueAsGuest();
+    onBack?.();
+  };
+
   const isRegister = mode === "register";
 
   return (
@@ -48,46 +53,48 @@ export const AuthView: React.FC<AuthViewProps> = ({
     >
       {/* Zona oscura: top bar + título */}
       <View style={styles.darkZone}>
-        <View style={styles.topBar}>
-          {isRegister && onBack ? (
-            <Pressable
-              onPress={onBack}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Volver"
-            >
-              <ChevronLeft size={20} color={AndeanTheme.colors.primary} />
-            </Pressable>
-          ) : (
-            <View style={styles.iconBtn} accessibilityLabel="Trekkin Bolivia">
-              <Mountain size={20} color={AndeanTheme.colors.primary} />
+        <View style={styles.darkZoneInner}>
+          <View style={styles.topBar}>
+            {onBack ? (
+              <Pressable
+                onPress={onBack}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Volver"
+              >
+                <ChevronLeft size={20} color={AndeanTheme.colors.primary} />
+              </Pressable>
+            ) : (
+              <View style={styles.iconBtn} accessibilityLabel="Trekkin Bolivia">
+                <Mountain size={20} color={AndeanTheme.colors.primary} />
+              </View>
+            )}
+
+            <View style={styles.pill}>
+              <Text style={styles.pillText}>TREK-BOLIVIA PRO v1.0</Text>
             </View>
-          )}
 
-          <View style={styles.pill}>
-            <Text style={styles.pillText}>TREK-BOLIVIA PRO v1.0</Text>
+            <View style={styles.iconBtn} accessibilityLabel="Brújula">
+              <Compass size={20} color={AndeanTheme.colors.primary} />
+            </View>
           </View>
 
-          <View style={styles.iconBtn} accessibilityLabel="Brújula">
-            <Compass size={20} color={AndeanTheme.colors.primary} />
+          <View style={styles.titleBlock}>
+            <Text style={styles.eyebrow}>
+              {isRegister ? "◆ NUEVA EXPEDICIÓN" : "● ACCESO SEGURO"}
+            </Text>
+            <Text style={styles.title}>
+              {isRegister ? "Crear Cuenta" : "Iniciar Sesión"}
+            </Text>
+            <Text style={styles.subtitle}>
+              {isRegister
+                ? "Únete a la comunidad de excursionistas y montañeros de Bolivia."
+                : "Bienvenido de vuelta, senderista."}
+            </Text>
           </View>
-        </View>
-
-        <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>
-            {isRegister ? "◆ NUEVA EXPEDICIÓN" : "● ACCESO SEGURO"}
-          </Text>
-          <Text style={styles.title}>
-            {isRegister ? "Crear Cuenta" : "Iniciar Sesión"}
-          </Text>
-          <Text style={styles.subtitle}>
-            {isRegister
-              ? "Únete a la comunidad de excursionistas y montañeros de Bolivia."
-              : "Bienvenido de vuelta, senderista."}
-          </Text>
         </View>
       </View>
 
@@ -153,7 +160,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <Text style={styles.guestText}>
             ¿Solo quieres mirar?{" "}
             <Text
-              onPress={continueAsGuest}
+              onPress={handleGuestExplore}
               style={styles.switchLink}
               accessibilityRole="link"
               accessibilityLabel="Explorar como invitado sin crear cuenta"
@@ -176,6 +183,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 24,
     paddingBottom: 32,
+  },
+  darkZoneInner: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
     gap: 32,
   },
   topBar: {
@@ -240,6 +252,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 36,
   },
   sheetContent: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
     paddingHorizontal: 24,
     paddingTop: 32,
     paddingBottom: 48,

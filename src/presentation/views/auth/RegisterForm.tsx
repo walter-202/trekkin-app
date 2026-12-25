@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import {
   User,
@@ -40,6 +40,15 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess }) => {
   >({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -57,6 +66,9 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess }) => {
       for (const issue of validation.error.issues) {
         const key = issue.path[0] as FieldKey;
         if (key && !mapped[key]) mapped[key] = issue.message;
+      }
+      if (password !== confirmPassword && !mapped.confirmPassword) {
+        mapped.confirmPassword = "Las contraseñas no coinciden";
       }
       setFieldErrors(mapped);
       return;
@@ -77,7 +89,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess }) => {
       setSuccessMessage(
         "¡Cuenta creada exitosamente! Bienvenido a Trekkin App.",
       );
-      setTimeout(onSuccess, 1000);
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(onSuccess, 1000);
     } catch (err: any) {
       setErrorMessage(
         err?.message || "Error al crear la cuenta. Intenta nuevamente.",

@@ -1,9 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
-import { ChevronLeft, LogOut, Edit2, Mail, Award } from "lucide-react-native";
+import {
+  ChevronLeft,
+  LogOut,
+  Edit2,
+  Mail,
+  Award,
+  Lock,
+} from "lucide-react-native";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
-import { Button } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 
 interface ProfileViewProps {
   onBack?: () => void;
@@ -17,6 +25,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenEdit,
 }) => {
   const { currentUser, logout, isAdmin } = useAuth();
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   if (!currentUser) return null;
 
@@ -87,6 +97,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.sheetContent}
         >
+          {feedbackMsg ? <Banner tone="success" message={feedbackMsg} /> : null}
+
           <Text style={styles.sectionTitle}>Información de cuenta</Text>
           <View style={styles.infoCard}>
             <View style={styles.infoRow}>
@@ -125,6 +137,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               accessibilityLabel="Editar perfil"
             />
             <Button
+              title="Cambiar contraseña"
+              variant="outline-muted"
+              onPress={() => {
+                setFeedbackMsg(null);
+                setPasswordModalOpen(true);
+              }}
+              icon={<Lock size={16} color={AndeanTheme.colors.inkSecondary} />}
+              accessibilityLabel="Cambiar contraseña"
+            />
+            <Button
               title="Cerrar Sesión"
               variant="outline-danger"
               onPress={logout}
@@ -136,6 +158,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <Text style={styles.version}>Trekkin Bolivia · v1.0</Text>
         </ScrollView>
       </View>
+
+      <ChangePasswordModal
+        visible={passwordModalOpen}
+        onClose={() => setPasswordModalOpen(false)}
+        onSuccess={(msg) => {
+          setPasswordModalOpen(false);
+          setFeedbackMsg(msg);
+        }}
+      />
     </View>
   );
 };

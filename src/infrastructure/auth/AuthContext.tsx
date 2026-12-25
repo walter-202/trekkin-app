@@ -13,6 +13,9 @@ import {
   signOut as firebaseSignOut,
   signInWithPopup,
   GoogleAuthProvider,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword as firebaseUpdatePassword,
 } from "firebase/auth";
 import { auth } from "../firebase/config";
 import { userProfileService } from "../database/userProfileService";
@@ -22,7 +25,11 @@ import { RegisterUserUseCase } from "../../core/application/auth/RegisterUser.us
 import { LoginUserUseCase } from "../../core/application/auth/LoginUser.usecase";
 import { LogoutUserUseCase } from "../../core/application/auth/LogoutUser.usecase";
 import { UpdateUserProfileUseCase } from "../../core/application/auth/UpdateUserProfile.usecase";
-import type { UpdateProfileInput } from "../../core/domain/auth.schemas";
+import { ChangePasswordUseCase } from "../../core/application/auth/ChangePassword.usecase";
+import type {
+  ChangePasswordInput,
+  UpdateProfileInput,
+} from "../../core/domain/auth.schemas";
 import { appStorage } from "../persistence/storage";
 
 interface AuthContextType {
@@ -35,6 +42,7 @@ interface AuthContextType {
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (data: UpdateProfileInput) => Promise<void>;
+  changePassword: (data: ChangePasswordInput) => Promise<void>;
   hasRole: (allowedRoles: UserRole[]) => boolean;
   isAdmin: boolean;
   /**
@@ -69,18 +77,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const profileUnsubRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    let firebaseAuthStateKnown = false;
+    let firebaseSignedOut = false;
+
     // Initialize storage from AsyncStorage
     appStorage.initialize().then(() => {
-      const saved = appStorage.getItemSync(AUTH_STORAGE_KEY);
-      if (saved) {
-        try {
-          setCurrentUser(JSON.parse(saved));
-        } catch {}
+      if (cancelled) return;
+      if (firebaseSignedOut) {
+        appStorage.removeItem(AUTH_STORAGE_KEY);
+        return;
+      }
+      if (!firebaseAuthStateKnown) {
+        const saved = appStorage.getItemSync(AUTH_STORAGE_KEY);
+        if (saved) {
+          try {
+            setCurrentUser(JSON.parse(saved));
+          } catch {}
+        }
       }
     });
 
     // Listen to Firebase Auth state
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      firebaseAuthStateKnown = true;
       setFirebaseUser(user);
 
       // Clean up previous profile subscription if user changes
@@ -90,12 +110,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (user) {
+        firebaseSignedOut = false;
+        setIsGuest(false);
         // Real-time synchronization with the user document in Firestore
         const unsubProfile = userProfileService.subscribeToUserProfile(
           user.uid,
           (profileDoc) => {
             if (profileDoc) {
-              // HU-02: cuenta bloqueada → sin sesión, nunca entra a HomeView.
+              // HU-02: cuenta bloqueada → sin sesión, nunca entra a la app.
               if (profileDoc.isBlocked) {
                 setError(
                   "Tu cuenta está bloqueada. Contacta al administrador.",
@@ -154,11 +176,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         profileUnsubRef.current = unsubProfile;
       } else {
+        firebaseSignedOut = true;
+        setCurrentUser(null);
+        appStorage.removeItem(AUTH_STORAGE_KEY);
         setLoading(false);
       }
     });
 
     return () => {
+      cancelled = true;
       unsubscribeAuth();
       if (profileUnsubRef.current) {
         profileUnsubRef.current();
@@ -273,6 +299,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const loginWithGoogle = async () => {
     setError(null);
     try {
+      // Lazy import keeps Node/tsx unit tests free of react-native Flow syntax.
+      const { Platform } = await import("react-native");
+      if (Platform.OS !== "web") {
+        const message =
+          "El inicio de sesión con Google solo está disponible en web.";
+        setError(message);
+        throw new Error(message);
+      }
+
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
@@ -280,22 +315,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // Synchronize role and profile directly from Firestore document
       const existingDoc = await userProfileService.getUserProfile(user.uid);
       if (existingDoc) {
+        if (existingDoc.isBlocked) {
+          await firebaseSignOut(auth).catch(() => {});
+          setCurrentUser(null);
+          await appStorage.removeItem(AUTH_STORAGE_KEY);
+          const message =
+            "Tu cuenta está bloqueada. Contacta al administrador.";
+          setError(message);
+          throw new Error(message);
+        }
         const role = extractRoleFromDoc(existingDoc.role);
+        const resolvedAvatarUrl = user.photoURL || existingDoc.avatarUrl;
         const syncedProfile: UserProfile = {
           ...existingDoc,
           displayName: user.displayName || existingDoc.displayName,
-          avatarUrl: user.photoURL || existingDoc.avatarUrl,
+          ...(resolvedAvatarUrl ? { avatarUrl: resolvedAvatarUrl } : {}),
           role,
         };
         try {
           await userProfileService.updateUserProfile(user.uid, {
             displayName: syncedProfile.displayName,
-            avatarUrl: syncedProfile.avatarUrl,
+            ...(resolvedAvatarUrl ? { avatarUrl: resolvedAvatarUrl } : {}),
           });
         } catch {
           // offline
         }
         setCurrentUser(syncedProfile);
+        setIsGuest(false);
         appStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(syncedProfile));
       } else {
         const initialRole = extractRoleFromDoc(undefined);
@@ -304,7 +350,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           email: user.email || "",
           displayName: user.displayName || "Senderista",
           username: user.email ? user.email.split("@")[0] : "senderista",
-          avatarUrl: user.photoURL || undefined,
+          ...(user.photoURL ? { avatarUrl: user.photoURL } : {}),
           summitsCount: 0,
           gpsAccuracy: "±2.4m Preciso",
           role: initialRole,
@@ -317,6 +363,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           // offline
         }
         setCurrentUser(newProfile);
+        setIsGuest(false);
         appStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(newProfile));
       }
     } catch (err: any) {
@@ -375,11 +422,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         currentUser,
         {
           updateProfileInDb: async (uid, updates) => {
-            try {
-              await userProfileService.updateUserProfile(uid, updates);
-            } catch (err) {
-              console.warn("Update profile offline/firestore fallback:", err);
-            }
+            await userProfileService.updateUserProfile(uid, updates);
           },
           saveSession: async (synced) => {
             await appStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(synced));
@@ -391,6 +434,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const msg = err?.issues?.[0]?.message || err?.message || "Error al actualizar perfil";
       setError(msg);
       throw err;
+    }
+  };
+
+  const changePassword = async (data: ChangePasswordInput) => {
+    const activeUser = auth.currentUser;
+    if (!activeUser || !activeUser.email) {
+      const message = "No hay una sesión activa con correo y contraseña.";
+      setError(message);
+      throw new Error(message);
+    }
+    const hasProviderList = activeUser.providerData.length > 0;
+    const usesPasswordProvider = activeUser.providerData.some(
+      (p) => p.providerId === "password",
+    );
+    if (hasProviderList && !usesPasswordProvider) {
+      const message =
+        "Tu cuenta usa un proveedor externo y no tiene contraseña local.";
+      setError(message);
+      throw new Error(message);
+    }
+    setError(null);
+    try {
+      await ChangePasswordUseCase(data, {
+        reauthenticate: async (currentPassword) => {
+          const credential = EmailAuthProvider.credential(
+            activeUser.email!,
+            currentPassword,
+          );
+          await reauthenticateWithCredential(activeUser, credential);
+        },
+        updatePassword: async (newPassword) => {
+          await firebaseUpdatePassword(activeUser, newPassword);
+        },
+        isNetworkError,
+      });
+    } catch (err: any) {
+      const zodMsg = err?.issues?.[0]?.message as string | undefined;
+      const msg =
+        zodMsg ?? err?.message ?? "No se pudo actualizar la contraseña.";
+      setError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -410,6 +494,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         loginWithGoogle,
         logout,
         updateProfile,
+        changePassword,
         hasRole,
         isAdmin,
         isGuest,

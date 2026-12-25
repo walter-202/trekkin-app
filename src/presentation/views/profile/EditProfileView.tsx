@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -45,6 +45,15 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
   }>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!currentUser) return null;
 
@@ -83,7 +92,8 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
     try {
       await updateProfile(validation.data);
       setSuccessMsg("Perfil actualizado correctamente.");
-      setTimeout(() => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
         if (onSuccess) onSuccess();
         else onBack();
       }, 900);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 // Registers the Expo TaskManager callback at bundle load for headless launches.
 import "./infrastructure/location/backgroundLocationTask";
 import { StyleSheet, View, Text, Pressable } from "react-native";
@@ -8,7 +8,6 @@ import * as Linking from "expo-linking";
 import { Mountain, Menu, LogIn, User as UserIcon } from "lucide-react-native";
 import { AuthProvider, useAuth } from "./infrastructure/auth/AuthContext";
 import { AuthView } from "./presentation/views/auth/AuthView";
-import { HomeView } from "./presentation/views/home/HomeView";
 import { ProfileView, EditProfileView } from "./presentation/views/profile";
 import { ExploreView } from "./presentation/views/explore/ExploreView";
 import { RouteDetailView } from "./presentation/views/explore/RouteDetailView";
@@ -36,9 +35,12 @@ type Screen =
   | "history";
 
 function Gate() {
-  const { currentUser, loading, isAdmin } = useAuth();
+  const { currentUser, loading, isAdmin, isGuest, continueAsGuest } = useAuth();
   const [screen, setScreen] = useState<Screen>("explore");
   const [pendingRouteId, setPendingRouteId] = useState<string | null>(null);
+  const [pendingStartRouteId, setPendingStartRouteId] = useState<string | null>(
+    null,
+  );
   // HU-05 — Compartir exige sesión: conserva la ruta Y la intención de
   // compartir; al volver de Login el detalle reabre el ShareModal solo.
   const [pendingShareRouteId, setPendingShareRouteId] = useState<string | null>(
@@ -49,6 +51,49 @@ function Gate() {
     useState<Screen | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [catalogKey, setCatalogKey] = useState(0);
+  const initializedGuestRef = useRef(false);
+  const prevIsGuestRef = useRef(isGuest);
+  const prevUserRef = useRef(currentUser);
+
+  // HU-03 — Sin sesión al arrancar o tras cerrar sesión, mantener modo invitado
+  // activo para que los CTA de ExploreView/RouteDetailView (`exitGuest`) abran AuthView.
+  useEffect(() => {
+    if (loading) return;
+    if (!initializedGuestRef.current) {
+      initializedGuestRef.current = true;
+      if (!currentUser && !isGuest) {
+        continueAsGuest();
+      }
+    } else if (prevUserRef.current && !currentUser && !isGuest) {
+      continueAsGuest();
+    }
+    prevUserRef.current = currentUser;
+  }, [loading, currentUser, isGuest, continueAsGuest]);
+
+  // Si el invitado pulsa "Iniciar sesión / Crear cuenta" (`exitGuest()`), abrir AuthView.
+  useEffect(() => {
+    if (prevIsGuestRef.current && !isGuest && !currentUser) {
+      setAuthRedirectScreen(null);
+      setAuthOpen(true);
+    }
+    prevIsGuestRef.current = isGuest;
+  }, [isGuest, currentUser]);
+
+  // Retomar intención de iniciar actividad tras iniciar sesión como invitado.
+  useEffect(() => {
+    if (authOpen || !currentUser || !pendingStartRouteId) return;
+    const routeId = pendingStartRouteId;
+    setPendingStartRouteId(null);
+    useActivityStore
+      .getState()
+      .startRoute(currentUser.uid, currentUser.displayName, routeId)
+      .then((started) => {
+        if (started) {
+          setPendingRouteId(null);
+          setScreen("activity");
+        }
+      });
+  }, [authOpen, currentUser, pendingStartRouteId]);
 
   // HU-05 C7 — Resolver enlaces compartidos r/{routeId}
   useEffect(() => {
@@ -58,15 +103,18 @@ function Gate() {
       setPendingRouteId(parsed.routeId);
       setScreen("explore");
     };
-    Linking.getInitialURL().then((url) => {
-      if (url) handleUrl(url);
-    });
+    Linking.getInitialURL()
+      .then((url) => {
+        if (url) handleUrl(url);
+      })
+      .catch(() => {});
     const sub = Linking.addEventListener("url", (e) => handleUrl(e.url));
     return () => sub.remove();
   }, []);
 
   const handleNavigate = (route: DrawerRoute) => {
     setPendingRouteId(null);
+    setPendingStartRouteId(null);
     setPendingShareRouteId(null);
     if (route === "inicio") {
       setScreen("explore");
@@ -111,6 +159,10 @@ function Gate() {
     } else if (route === "usuarios") {
       if (isAdmin) {
         setScreen("users");
+      } else if (currentUser) {
+        setScreen("profile");
+      } else {
+        setScreen("explore");
       }
     } else if (route === "login") {
       setAuthRedirectScreen(null);
@@ -123,37 +175,45 @@ function Gate() {
     setAuthRedirectScreen(null);
     // Sin sesión no hay flujo que retomar: se descarta la intención.
     setPendingShareRouteId(null);
+    setPendingStartRouteId(null);
+    if (!currentUser && !isGuest) {
+      continueAsGuest();
+    }
   };
 
   const handleAuthSuccess = () => {
     setAuthOpen(false);
     if (authRedirectScreen) {
+      setPendingRouteId(null);
       setScreen(authRedirectScreen);
       setAuthRedirectScreen(null);
     }
-    // pendingShareRouteId se conserva: el detalle lo consume vía
-    // autoOpenShare y lo limpia con onShareAutoOpened.
+    // pendingShareRouteId y pendingStartRouteId se consumen tras cerrar AuthView.
   };
 
   /** HU-05 — Invitado toca Compartir: a Login conservando ruta + intención. */
   const handleShareRequireAuth = (routeId: string) => {
     setPendingRouteId(routeId);
     setPendingShareRouteId(routeId);
+    setPendingStartRouteId(null);
     setAuthRedirectScreen(null);
     setAuthOpen(true);
   };
 
   const handleStartActivity = async (route: RouteModel) => {
     if (!currentUser) {
-      setAuthRedirectScreen("activity");
+      setPendingStartRouteId(route.id);
+      setAuthRedirectScreen(null);
       setAuthOpen(true);
       return;
     }
-    await useActivityStore
+    const started = await useActivityStore
       .getState()
       .startRoute(currentUser.uid, currentUser.displayName, route.id);
-    setPendingRouteId(null);
-    setScreen("activity");
+    if (started) {
+      setPendingRouteId(null);
+      setScreen("activity");
+    }
   };
 
   const activeDrawerRoute: DrawerRoute =

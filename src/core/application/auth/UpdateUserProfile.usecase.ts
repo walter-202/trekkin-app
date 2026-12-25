@@ -1,4 +1,4 @@
-import { UpdateProfileSchema, normalizeUsername, type UpdateProfileInput } from '../../domain/auth.schemas';
+import { UpdateProfileSchema, normalizeUsername } from '../../domain/auth.schemas';
 import type { UserProfile } from '../../domain/types';
 
 /**
@@ -33,10 +33,6 @@ export async function UpdateUserProfileUseCase(
     ...currentProfile,
     displayName: parsed.displayName,
     username: cleanUsername,
-    bio: parsed.bio !== undefined ? parsed.bio : currentProfile.bio,
-    bloodType: parsed.bloodType !== undefined ? parsed.bloodType : currentProfile.bloodType,
-    emergencyContact: parsed.emergencyContact !== undefined ? parsed.emergencyContact : currentProfile.emergencyContact,
-    themePreference: parsed.themePreference !== undefined ? parsed.themePreference : currentProfile.themePreference,
     // Invariantes estrictos garantizados por el dominio (inmutables en este flujo):
     uid: currentProfile.uid,
     email: currentProfile.email,
@@ -48,10 +44,6 @@ export async function UpdateUserProfileUseCase(
   await ports.updateProfileInDb(uid, {
     displayName: updatedProfile.displayName,
     username: updatedProfile.username,
-    bio: updatedProfile.bio,
-    bloodType: updatedProfile.bloodType,
-    emergencyContact: updatedProfile.emergencyContact,
-    themePreference: updatedProfile.themePreference,
   });
 
   if (ports.saveSession) {
