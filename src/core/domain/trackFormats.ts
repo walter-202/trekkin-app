@@ -1,6 +1,16 @@
 import type { Coordinates } from "./types";
 import { haversineKm, distanceM } from "./calculations";
 
+/** The first segment is implicit, including in legacy tracks without markers. */
+export function splitTrackSegments(points: readonly Coordinates[]): Coordinates[][] {
+  const segments: Coordinates[][] = [];
+  for (const point of points) {
+    if (!segments.length || point.segmentStart) segments.push([]);
+    segments[segments.length - 1].push(point);
+  }
+  return segments;
+}
+
 export interface WaypointItem {
   lat: number;
   lng: number;
@@ -50,6 +60,7 @@ export function computeElevationStats(points: Coordinates[]): {
   for (let i = 1; i < points.length; i++) {
     const prev = points[i - 1];
     const curr = points[i];
+    if (curr.segmentStart) continue;
 
     totalDistanceKm += haversineKm(prev, curr);
 
@@ -115,13 +126,19 @@ export function parseGPX(xml: string): ParsedTrack {
     }
   }
 
-  // 2. Extraer Puntos de Track (<trkpt lat="..." lon="..."> o con lon antes de lat)
-  const trkptRegex = /<trkpt\s+([^>]+)>([\s\S]*?)<\/trkpt>/gi;
+  // Mantén los límites de tramos, incluidas las muestras autocerradas y
+  // documentos anteriores con puntos sueltos sin etiqueta trkseg.
+  const trkptRegex = /<trkseg\b[^>]*>|<trkpt\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/trkpt\s*>)/gi;
+  let nextSegment = false;
   let trkMatch: RegExpExecArray | null;
 
   while ((trkMatch = trkptRegex.exec(xml)) !== null) {
+    if (trkMatch[1] == null) {
+      nextSegment = points.length > 0;
+      continue;
+    }
     const attrs = trkMatch[1];
-    const body = trkMatch[2];
+    const body = trkMatch[2] ?? "";
 
     const latMatch = attrs.match(/lat=["']([^"']+)["']/i);
     const lonMatch = attrs.match(/lon=["']([^"']+)["']/i);
@@ -140,7 +157,9 @@ export function parseGPX(xml: string): ParsedTrack {
           altitude: eleMatch ? parseFloat(eleMatch[1]) : undefined,
           timestamp: timeMatch ? new Date(timeMatch[1]).getTime() : undefined,
         };
+        if (nextSegment) point.segmentStart = true;
         points.push(point);
+        nextSegment = false;
       }
     }
   }
@@ -192,6 +211,8 @@ export function parseGPX(xml: string): ParsedTrack {
  * Builds standard GPX 1.1 XML string compatible with Garmin, Wikiloc, Strava, and Google Earth.
  */
 export function buildGPX(track: {
+  /** Keep the GPX stable when an archived activity is retried or re-exported. */
+  createdAt?: number;
   name: string;
   description?: string;
   points: Coordinates[];
@@ -199,7 +220,7 @@ export function buildGPX(track: {
 }): string {
   const safeName = escapeXml(track.name || "Ruta Trekkin");
   const safeDesc = track.description ? `<desc>${escapeXml(track.description)}</desc>` : "";
-  const nowIso = new Date().toISOString();
+  const createdIso = new Date(track.createdAt ?? Date.now()).toISOString();
 
   let waypointsXml = "";
   if (track.waypoints && track.waypoints.length > 0) {
@@ -215,13 +236,13 @@ export function buildGPX(track: {
 
   let trkptsXml = "";
   if (track.points && track.points.length > 0) {
-    trkptsXml = track.points
-      .map((p) => {
+    trkptsXml = splitTrackSegments(track.points)
+      .map((segment) => segment.map((p) => {
         const eleTag = p.altitude !== undefined ? `<ele>${p.altitude}</ele>` : "";
         const timeTag = p.timestamp !== undefined ? `<time>${new Date(p.timestamp).toISOString()}</time>` : "";
         return `      <trkpt lat="${p.lat}" lon="${p.lng}">\n        ${eleTag}\n        ${timeTag}\n      </trkpt>`;
-      })
-      .join("\n");
+      }).join("\n"))
+      .join("\n    </trkseg>\n    <trkseg>\n");
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -229,7 +250,7 @@ export function buildGPX(track: {
   <metadata>
     <name>${safeName}</name>
     ${safeDesc}
-    <time>${nowIso}</time>
+    <time>${createdIso}</time>
   </metadata>
 ${waypointsXml}  <trk>
     <name>${safeName}</name>

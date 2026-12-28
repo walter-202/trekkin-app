@@ -83,11 +83,10 @@ export function ValidateRoutePublicationUseCase(
     }
     if (
       kind === "pmtiles" &&
-      artifact.byteSize < MIN_OFFLINE_PMTILES_BYTES &&
-      !artifact.downloadUrl
+      artifact.byteSize < MIN_OFFLINE_PMTILES_BYTES
     ) {
       throw new Error(
-        "El PMTiles publicado debe tener un tamaño real (≥ 4 KB) o una downloadUrl HTTPS (Protomaps/CDN).",
+        "El mapa PMTiles debe tener al menos 4 KB, incluso si se descarga desde una URL externa.",
       );
     }
     if (

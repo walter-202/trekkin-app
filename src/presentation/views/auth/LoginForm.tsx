@@ -1,112 +1,56 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { View } from "react-native";
 import { Mail, Lock } from "lucide-react-native";
-import { isNetworkError, useAuth } from "../../../infrastructure/auth/AuthContext";
+import {
+  isNetworkError,
+  useAuth,
+} from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
 import { LoginSchema } from "../../../core/domain/auth.schemas";
 import { Field, Button, Banner } from "../../components/ui";
+import { type AuthFormProps, useAuthForm } from "./useAuthForm";
 
-interface LoginFormProps {
-  onSuccess: () => void;
+function describeLoginError(error: unknown) {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (isNetworkError(error) || message.includes("sin conexión"))
+    return "Sin conexión. Vuelve a intentarlo cuando tengas señal.";
+  if (message.includes("bloqueada") || message.includes("suspendida"))
+    return "Tu cuenta está suspendida. Contacta al administrador.";
+  return "Credenciales inválidas. Verifica tu correo y contraseña.";
 }
 
-/** HU-02 — Dueño de su estado + validación Zod + submit. No sabe de navegación. */
-export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
+export const LoginForm: React.FC<AuthFormProps & { initialEmail: string }> = (props) => {
   const { login } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<{
-    email?: string;
-    password?: string;
-  }>({});
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleSubmit = async () => {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    const validation = LoginSchema.safeParse({ email: email.trim(), password });
-    if (!validation.success) {
-      const mapped: typeof fieldErrors = {};
-      for (const issue of validation.error.issues) {
-        const key = issue.path[0] as keyof typeof fieldErrors;
-        if ((key === "email" || key === "password") && !mapped[key]) {
-          mapped[key] = issue.message;
-        }
-      }
-      setFieldErrors(mapped);
-      return;
-    }
-    setFieldErrors({});
-    setIsLoading(true);
-    try {
-      await login(email.trim(), password);
-      setSuccessMessage("Sesión iniciada correctamente.");
-      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
-      redirectTimerRef.current = setTimeout(onSuccess, 800);
-    } catch (err: any) {
-      // HU-02 C4/C6: preservar error de red o cuenta bloqueada; resto → credenciales inválidas.
-      const msg = String(err?.message || "");
-      const lower = msg.toLowerCase();
-      if (isNetworkError(err) || lower.includes("sin conexión")) {
-        setErrorMessage(
-          lower.includes("sin conexión")
-            ? msg
-            : "Sin conexión. No se pudo verificar tu sesión. Reintenta con red.",
-        );
-      } else if (lower.includes("bloqueada")) {
-        setErrorMessage(msg);
-      } else {
-        setErrorMessage(
-          "Credenciales inválidas. Verifica tu correo y contraseña.",
-        );
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const { field, busy, handleSubmit, message } = useAuthForm(
+    LoginSchema,
+    { email: props.initialEmail, password: "" },
+    props,
+    ({ email, password }) => login(email, password),
+    describeLoginError,
+  );
 
   return (
     <View>
-      {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
-      {successMessage ? (
-        <Banner tone="success" message={successMessage} />
-      ) : null}
+      {message ? <Banner tone="error" message={message} /> : null}
       <Field
+        {...field("email", "password")}
         label="Correo Electrónico"
-        value={email}
-        onChangeText={setEmail}
         placeholder="andino@trekbolivia.bo"
-        error={fieldErrors.email}
         icon={<Mail size={17} color={AndeanTheme.colors.fieldIcon} />}
         keyboardType="email-address"
+        autoComplete="email"
         autoCapitalize="none"
       />
       <Field
+        {...field("password")}
         label="Contraseña"
-        value={password}
-        onChangeText={setPassword}
         placeholder="Tu contraseña"
-        error={fieldErrors.password}
         icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
         secureTextEntry
+        autoComplete="current-password"
         autoCapitalize="none"
       />
-      <Button
-        title="INICIAR SESIÓN"
-        onPress={handleSubmit}
-        loading={isLoading}
-      />
+      <Button title="INICIAR SESIÓN" onPress={handleSubmit} loading={busy} />
     </View>
   );
 };

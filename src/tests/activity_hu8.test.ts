@@ -1,3 +1,4 @@
+import { activityDocument } from "../infrastructure/database/activityDocument";
 /**
  * Automated Acceptance Test Suite: HU-08 (Seguimiento GPS y Grabación de Actividad)
  * Clean Architecture — Casos de uso y esquemas de dominio para grabación GPS e hitos/checkpoints.
@@ -682,6 +683,17 @@ async function runTests() {
     };
     const saved = toTrekkinActivity(withManual, { isSynced: false });
     const withPhoto = saved.checkpoints.find((c) => c.id === "cp-foto-1");
+    const cloud = activityDocument(saved);
+    const patch = activityDocument({ checkpoints: saved.checkpoints });
+    recordTest(
+      "Firestore conserva la parada sin trazado, URI local ni borrado implícito al actualizar",
+      !("recordedPoints" in cloud) &&
+        !("checkpoints" in activityDocument({ isSynced: true })) &&
+        [cloud, patch].every((doc) =>
+          JSON.stringify(doc).includes("cp-foto-1") && !JSON.stringify(doc).includes("photoUrl")
+        ),
+      "La foto se conserva solo en el historial del dispositivo",
+    );
     recordTest(
       "toTrekkinActivity conserva checkpoints manuales con foto tras finalizar",
       saved.checkpoints.length === 1 &&

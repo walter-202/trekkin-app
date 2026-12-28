@@ -1,4 +1,6 @@
-import { create } from "zustand";
+import { consumeSystemGps } from "../location/systemGps";
+import { visitCheckpoint } from "../../core/application/activity/VisitCheckpoint.usecase";
+import { create, type StoreApi } from "zustand";
 import type {
   ActivitySyncRetryMeta,
   LiveActivity,
@@ -14,13 +16,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createSerialQueue } from "./serialQueue";
 import { routeService } from "../database/routeService";
 import { activityService } from "../database/activityService";
-import {
-  locationService,
-  type GpsPosition,
-  type LocationWatch,
-  type LocationAccuracyOptions,
-} from "../location/locationService";
-import { StartActivityUseCase } from "../../core/application/activity/StartActivity.usecase";
+import type { GpsPosition } from "../location/locationService";
+import { createRecordingWatch, type RecordingWatchState } from "../location/recordingWatch";
+import type { OfflineRoute } from "../../core/domain/offline";
+import { StartActivityUseCase, startDownloadedActivity } from "../../core/application/activity/StartActivity.usecase";
 import { StartRecordingFromPlanUseCase } from "../../core/application/activity/StartRecordingFromPlan.usecase";
 import {
   StartFreeRecordingUseCase,
@@ -57,6 +56,7 @@ import {
 } from "../../core/domain/calculations";
 import {
   ACTIVITY_CONFIG,
+  isResumableLive,
   computeSyncBackoffMs,
   shouldSkipPermanentSyncError,
 } from "../../core/domain/activity";
@@ -81,6 +81,7 @@ import {
 import type {
   ActivityHeader,
   NewTrackPoint,
+  TrackPointRow,
   TrackDbConnection,
 } from "../database/activityTrackDb";
 
@@ -96,7 +97,6 @@ const AUTOSAVE_KEY = "trekking_activity_autosave";
 const UNSYNCED_KEY = "trekking_activity_unsynced";
 const SYNC_RETRY_KEY = "trekking_activity_sync_retry";
 const enqueue = createSerialQueue();
-let watchGeneration = 0;
 
 function saveLive(live: LiveActivity): Promise<void> {
   return AsyncStorage.setItem(AUTOSAVE_KEY, JSON.stringify(live));
@@ -105,15 +105,31 @@ function saveLive(live: LiveActivity): Promise<void> {
 function saveLiveHeader(live: LiveActivity): Promise<void> {
   return AsyncStorage.setItem(
     AUTOSAVE_KEY,
-    JSON.stringify(slimLiveForAutosave(live)),
+    JSON.stringify({ ...slimLiveForAutosave(live), trackStorage: "sqlite" }),
   );
 }
 
-function loadLive(): Promise<LiveActivity | null> {
+// Only local autosave needs the latest segment boundary. Keep the finished
+// activity and Firestore schema unchanged.
+type RecordedSession = LiveActivity & {
+  trackStorage?: "sqlite";
+  segment?: { startIndex: number; priorDistanceKm: number };
+};
+
+function restoredDistance(live: RecordedSession, points: Coordinates[]): number {
+  const segment = live.segment;
+  const currentPoints = segment ? points.slice(segment.startIndex) : points;
+  return (segment?.priorDistanceKm ?? 0) + accumulatedDistanceKm(currentPoints, {
+    minDeltaM: ACTIVITY_CONFIG.MIN_GPS_DELTA_M,
+    maxJumpM: ACTIVITY_CONFIG.MAX_GPS_JUMP_M,
+  });
+}
+
+function loadLive(): Promise<RecordedSession | null> {
   return AsyncStorage.getItem(AUTOSAVE_KEY).then((raw) => {
     if (!raw) return null;
     try {
-      return JSON.parse(raw) as LiveActivity;
+      return JSON.parse(raw) as RecordedSession;
     } catch {
       throw new Error("No se pudo leer la grabación local. No se ha borrado.");
     }
@@ -121,14 +137,16 @@ function loadLive(): Promise<LiveActivity | null> {
 }
 
 let trackDb: TrackDbConnection | null = null;
+let trackSchemaReady = false;
 let trackCursor: { activityId: string; nextSeq: number } | null = null;
 let trackPersistenceUnavailable = false;
 const gpxSyncInFlight = new Set<string>();
 
 function getTrackDb(): TrackDbConnection {
-  if (!trackDb) {
-    trackDb = openTrackDbConnection();
+  if (!trackDb) trackDb = openTrackDbConnection();
+  if (!trackSchemaReady) {
     migrateTrackDb(trackDb);
+    trackSchemaReady = true;
   }
   return trackDb;
 }
@@ -140,6 +158,7 @@ function toNewTrackPoint(point: {
   accuracy?: number | null;
   speed?: number | null;
   timestamp?: number;
+  segmentStart?: boolean;
 }): NewTrackPoint {
   return {
     lat: point.lat,
@@ -148,6 +167,19 @@ function toNewTrackPoint(point: {
     accuracy: point.accuracy ?? null,
     speed: point.speed ?? null,
     timestamp: point.timestamp ?? Date.now(),
+    segmentStart: point.segmentStart,
+  };
+}
+
+function toRecordedPoint(row: TrackPointRow) {
+  return {
+    lat: row.lat,
+    lng: row.lng,
+    altitude: row.altitude ?? undefined,
+    accuracy: row.accuracy ?? undefined,
+    speed: row.speed ?? undefined,
+    timestamp: row.timestamp,
+    ...(row.segmentStart ? { segmentStart: true } : {}),
   };
 }
 
@@ -204,24 +236,19 @@ function saveLiveForPersistence(live: LiveActivity): Promise<void> {
   return trackPersistenceUnavailable ? saveLive(live) : saveLiveHeader(live);
 }
 
-function loadFullTrack(live: LiveActivity): LiveActivity {
+function loadFullTrack(live: LiveActivity, expected = live.recordedPoints.length): LiveActivity {
+  if (trackPersistenceUnavailable) return live;
   try {
     const db = getTrackDb();
     const rows = loadTrackPoints(db, live.id);
+    if (rows.length < expected) throw new Error("Track incompleto");
     if (rows.length === 0) return live;
     return {
       ...live,
-      recordedPoints: rows.map((row) => ({
-        lat: row.lat,
-        lng: row.lng,
-        altitude: row.altitude ?? undefined,
-        accuracy: row.accuracy ?? undefined,
-        speed: row.speed ?? undefined,
-        timestamp: row.timestamp,
-      })),
+      recordedPoints: rows.map(toRecordedPoint),
     };
   } catch {
-    return live;
+    throw new Error("No se pudo leer el recorrido completo. Reintenta antes de finalizar.");
   }
 }
 
@@ -242,11 +269,7 @@ export async function restoreLiveSession(): Promise<RestoredLiveSession | null> 
   const restored = await loadLive();
   if (!restored) return null;
   const totalDistanceKm =
-    restored.totalDistanceKm ??
-    accumulatedDistanceKm(restored.recordedPoints, {
-      minDeltaM: ACTIVITY_CONFIG.MIN_GPS_DELTA_M,
-      maxJumpM: ACTIVITY_CONFIG.MAX_GPS_JUMP_M,
-    });
+    restored.totalDistanceKm ?? restoredDistance(restored, restored.recordedPoints);
   if (restored.recordedPoints.length > 0) {
     try {
       ensureTrackReady(restored);
@@ -277,22 +300,19 @@ export async function restoreLiveSession(): Promise<RestoredLiveSession | null> 
   }
   try {
     const db = getTrackDb();
+    trackCursor = null;
     const rows = getLastTrackPoints(db, restored.id, TRACK_WINDOW_SIZE);
-    const live = restoreLiveFromHeader(restored, () =>
-      rows.map((row) => ({
-        lat: row.lat,
-        lng: row.lng,
-        altitude: row.altitude ?? undefined,
-        accuracy: row.accuracy ?? undefined,
-        speed: row.speed ?? undefined,
-        timestamp: row.timestamp,
-      })),
-    );
-    return {
-      live,
-      mapTrack: copyMapTrack(loadMapTrack(restored)),
-    };
+    const live = restoreLiveFromHeader(restored, () => rows.map(toRecordedPoint));
+    const mapTrack = copyMapTrack(loadMapTrack(restored));
+    if (mapTrack.length < rows.length || (mapTrack.length === 0 && totalDistanceKm > 0)) {
+      throw new Error("Track incompleto");
+    }
+    live.totalDistanceKm = restoredDistance(restored, mapTrack);
+    return { live, mapTrack };
   } catch {
+    if (restored.trackStorage === "sqlite" || trackDb || totalDistanceKm > 0) {
+      throw new Error("No se pudo abrir el recorrido local. Tus datos se conservan para reintentar.");
+    }
     trackPersistenceUnavailable = true;
     return {
       live: restored,
@@ -357,6 +377,7 @@ export interface GpsStats {
   discardedTooClose: number;
   discardedTooFar: number;
   discardedInvalid: number;
+  discardedStale: number;
   lastReason: string | null;
 }
 
@@ -372,6 +393,7 @@ export const EMPTY_GPS_STATS: GpsStats = {
   discardedTooClose: 0,
   discardedTooFar: 0,
   discardedInvalid: 0,
+  discardedStale: 0,
   lastReason: null,
 };
 
@@ -439,7 +461,7 @@ async function syncFinishedActivity(
       ...pending,
       status: "failed",
       updatedAt: Date.now(),
-      error: error instanceof Error ? error.message : String(error),
+      error: "No se pudo sincronizar el recorrido.",
     };
     return {
       activity: { ...activity, isSynced: false, gpx: failed },
@@ -450,8 +472,8 @@ async function syncFinishedActivity(
   }
 }
 
-interface ActivityState {
-  live: LiveActivity | null;
+interface ActivityState extends RecordingWatchState {
+  live: RecordedSession | null;
   mapTrack: Coordinates[];
   activities: TrekkinActivity[];
   unsynced: TrekkinActivity[];
@@ -461,9 +483,6 @@ interface ActivityState {
   isLoading: boolean;
   finishing: boolean;
   error: string | null;
-  watch: LocationWatch | null;
-  backgroundWatchActive: boolean;
-  backgroundWatchError: string | null;
   gpsStats: GpsStats;
   gpsEvents: GpsEvent[];
 
@@ -471,7 +490,7 @@ interface ActivityState {
   startRoute: (
     uid: string,
     userName: string,
-    routeId: string,
+    source: string | OfflineRoute,
   ) => Promise<boolean>;
   startFromPlan: (
     plan: RoutePlan,
@@ -485,21 +504,177 @@ interface ActivityState {
   ) => Promise<boolean>;
   beginTracking: () => Promise<boolean>;
   recordPoint: (p: GpsPosition) => Promise<void>;
+  recordBackgroundBatch: (points: readonly GpsPosition[]) => Promise<number>;
   pauseActivity: () => Promise<boolean>;
   resumeActivity: () => Promise<boolean>;
   finishActivity: () => Promise<FinishActivityResult | null>;
-  addCheckpoint: (input: AddCheckpointInput) => Promise<boolean>;
-  startWatch: (options?: LocationAccuracyOptions) => Promise<boolean>;
-  stopWatch: () => void;
+  visitStop: (activityId: string, checkpointId: string) => Promise<boolean>;
+  addCheckpoint: (input: AddCheckpointInput, activityId?: string) => Promise<boolean>;
   listActivities: (uid: string) => Promise<void>;
-  processSyncQueue: (options?: {
+  processSyncQueue: (options: {
+    activityId?: string;
     force?: boolean;
-    uid?: string;
+    uid: string;
   }) => Promise<void>;
   loadActivity: (id: string, uid: string) => Promise<TrekkinActivity | null>;
-  restoreLiveSession: () => Promise<boolean>;
+  restoreLiveSession: (refreshTrack?: boolean) => Promise<boolean>;
   clearLive: () => Promise<void>;
   clearError: () => void;
+}
+
+// Check inside the serial queue as two screens can request a start together.
+function assertNoOngoingRecording(live: LiveActivity | null): void {
+  if (isResumableLive(live)) {
+    throw new Error("Ya hay un recorrido en curso. Abre Actividad GPS y finalízalo antes de iniciar otro.");
+  }
+}
+
+type ActivitySetter = StoreApi<ActivityState>["setState"];
+
+async function restoreIfNeeded(
+  get: () => ActivityState,
+  set: ActivitySetter,
+  refreshTrack = false,
+): Promise<boolean> {
+  const current = get().live;
+  if (current) {
+    // A headless runtime may have committed more rows while the UI slept.
+    // Refresh once per native batch / foreground transition, never per fix.
+    if (refreshTrack && current.phase === "in_progress" && trackDb &&
+        getMaxSeq(trackDb, current.id) > get().mapTrack.length) {
+      const mapTrack = loadMapTrack(current);
+      const totalDistanceKm = restoredDistance(current, mapTrack);
+      trackCursor = null;
+      set({ live: { ...current, recordedPoints: sliceWindow(mapTrack), totalDistanceKm }, mapTrack });
+    }
+    return isResumableLive(current);
+  }
+  const restored = await restoreLiveSession();
+  if (!restored || !isResumableLive(restored.live)) return false;
+  // The archive is written before the final autosave. A crash between those
+  // writes must not resurrect a finished recording.
+  if ((await loadUnsynced())?.some((item) => item.id === restored.live.id)) return false;
+  set({
+    live: restored.live,
+    mapTrack: restored.mapTrack,
+    gpsStats: { ...EMPTY_GPS_STATS },
+    gpsEvents: [],
+  });
+  return true;
+}
+
+async function appendReading(
+  get: () => ActivityState,
+  set: ActivitySetter,
+  p: GpsPosition,
+  requireCommit = false,
+): Promise<void> {
+  const live = get().live;
+  const count = get().mapTrack.length;
+  const startsSegment = count > 0 && live?.segment?.startIndex === count;
+  const point = {
+    ...(startsSegment ? { segmentStart: true } : {}),
+    lat: p.latitude,
+    lng: p.longitude,
+    timestamp: p.timestamp,
+    accuracy: p.accuracy,
+    altitude: p.altitude,
+    speed: p.speed,
+  };
+  // Diagnóstico P0-3: se cuenta SIEMPRE el fix recibido, aunque la fase
+  // o el filtro lo descarten — el panel muestra por qué no avanza el GPS.
+  // A native batch can replay foreground positions or arrive after a resume.
+  // Persisted timestamps survive a cold TaskManager launch and screen changes.
+  const last = live?.recordedPoints[live.recordedPoints.length - 1];
+  const stale = live && (p.timestamp < (live.lastResumedAt ?? live.startedAt ?? 0) ||
+    (last?.timestamp != null && p.timestamp <= last.timestamp));
+  // The first valid position after a pause starts a new segment. Applying
+  // the jump filter to the prior segment could reject every subsequent fix.
+  const segment = live && startsSegment ? { ...live, recordedPoints: [] } : live;
+  const verdict = !segment || segment.phase !== "in_progress"
+    ? "invalid_phase"
+    : stale ? "stale" : classifyPointDiscard(segment, point);
+  const state = get();
+  const stats: GpsStats = {
+    ...state.gpsStats,
+    received: state.gpsStats.received + 1,
+    lastReason: verdict.toUpperCase(),
+  };
+  if (verdict === "accepted") stats.accepted += 1;
+  else if (verdict === "low_accuracy") stats.discardedAccuracy += 1;
+  else if (verdict === "jitter") stats.discardedTooClose += 1;
+  else if (verdict === "jump") stats.discardedTooFar += 1;
+  else if (verdict === "stale") stats.discardedStale += 1;
+  else stats.discardedInvalid += 1;
+  set({ gpsStats: stats });
+  if (!live || !segment || live.phase !== "in_progress" || stale || verdict === "invalid_schema") return;
+  try {
+    const persistence = resolvePointPersistence(segment, point);
+    const sampled = await RecordPointUseCase(segment, point);
+    const updated = startsSegment
+      ? { ...sampled, recordedPoints: [...live.recordedPoints, ...sampled.recordedPoints] }
+      : sampled;
+    if (persistence.action === "insert") {
+      const mapPoint: Coordinates = {
+        ...(startsSegment ? { segmentStart: true } : {}),
+        lat: point.lat,
+        lng: point.lng,
+        altitude: point.altitude ?? undefined,
+        accuracy: point.accuracy ?? undefined,
+        timestamp: point.timestamp,
+      };
+      const distance = live.totalDistanceKm ?? restoredDistance(live, get().mapTrack);
+      const totalDistanceKm = last && !startsSegment ? distance + haversineKm(last, point) : distance;
+      const tracked: LiveActivity = {
+        ...updated,
+        recordedPoints: sliceWindow(updated.recordedPoints),
+        totalDistanceKm,
+      };
+      if (trackPersistenceUnavailable) {
+        const fullTracked: LiveActivity = { ...updated, totalDistanceKm };
+        await saveLive(fullTracked);
+        set({
+          live: fullTracked,
+          mapTrack:
+            get().mapTrack.length > 0
+              ? [...get().mapTrack, mapPoint]
+              : fullTracked.recordedPoints,
+        });
+        return;
+      }
+      const db = getTrackDb();
+      const seq = ensureTrackReady(live);
+      insertTrackPoint(db, live.id, seq, toNewTrackPoint(point));
+      if (trackCursor) trackCursor.nextSeq = seq + 1;
+      set({
+        live: tracked,
+        mapTrack:
+          get().mapTrack.length > 0
+            ? [...get().mapTrack, mapPoint]
+            : updated.recordedPoints,
+      });
+      await saveLiveHeader(tracked);
+    } else {
+      // Rejected fixes can still update checkpoint/updatedAt state, but do not
+      // create a SQLite row or inflate the in-memory window.
+      await saveLiveForPersistence(updated);
+      set({ live: updated });
+    }
+  } catch (err: unknown) {
+    set({
+      error:
+        err instanceof Error
+          ? err.message
+          : "No se pudo guardar el punto GPS.",
+    });
+    if (requireCommit) throw err;
+  }
+}
+
+// Android without Google Play Services keeps a private, crash-safe inbox.
+// Drain before taking a snapshot for pause or finish and on foreground entry.
+function drainGps(get: () => ActivityState, set: ActivitySetter) {
+  return consumeSystemGps(get().live, (point) => appendReading(get, set, point, true));
 }
 
 export const useActivityStore = create<ActivityState>((set, get) => ({
@@ -513,35 +688,15 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
   isLoading: false,
   finishing: false,
   error: null,
-  watch: null,
-  backgroundWatchActive: false,
-  backgroundWatchError: null,
+  ...createRecordingWatch(get, set),
   gpsStats: { ...EMPTY_GPS_STATS },
   gpsEvents: [],
 
-  restoreLiveSession: () =>
-    enqueue(async () => {
-      if (get().live)
-        return (
-          get().live!.phase === "in_progress" || get().live!.phase === "paused"
-        );
-      const restored = await restoreLiveSession();
-      if (restored) {
-        const resumable =
-          restored.live.phase === "in_progress" ||
-          restored.live.phase === "paused";
-        if (resumable) {
-          set({
-            live: restored.live,
-            mapTrack: restored.mapTrack,
-            gpsStats: { ...EMPTY_GPS_STATS },
-            gpsEvents: [],
-          });
-          return true;
-        }
-      }
-      return false;
-    }),
+  restoreLiveSession: (refreshTrack) => enqueue(async () => {
+    const restored = await restoreIfNeeded(get, set, refreshTrack);
+    if (restored) await drainGps(get, set);
+    return restored;
+  }),
 
   loadCatalog: async () => {
     set({ isLoading: true, error: null });
@@ -564,16 +719,16 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
     }
   },
 
-  startRoute: (uid, userName, routeId) =>
+  startRoute: (uid, userName, source) =>
     enqueue(async () => {
       set({ isLoading: true, error: null });
       try {
-        const live = await StartActivityUseCase(
-          { routeId, userId: uid, userName },
-          {
-            getRoute: (id) => routeService.getRoute(id),
-          },
-        );
+        assertNoOngoingRecording(get().live);
+        const routeId = typeof source === "string" ? source : source.routeId;
+        const args = { routeId, userId: uid, userName };
+        const live = typeof source === "string"
+          ? await StartActivityUseCase(args, { getRoute: (id) => routeService.getRoute(id) })
+          : startDownloadedActivity(args, source);
         if (initializeTrackPersistence(live)) await saveLiveHeader(live);
         else await saveLive(live);
         set({
@@ -600,6 +755,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
     enqueue(async () => {
       set({ isLoading: true, error: null });
       try {
+        assertNoOngoingRecording(get().live);
         const prepared = StartRecordingFromPlanUseCase({
           plan,
           userId: uid,
@@ -632,6 +788,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
     enqueue(async () => {
       set({ isLoading: true, error: null });
       try {
+        assertNoOngoingRecording(get().live);
         const prepared = StartFreeRecordingUseCase({
           position,
           userId: uid,
@@ -685,119 +842,58 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       }
     }),
 
-  recordPoint: (p) =>
-    enqueue(async () => {
-      const live = get().live;
-      const point = {
-        lat: p.latitude,
-        lng: p.longitude,
-        timestamp: p.timestamp,
-        accuracy: p.accuracy,
-        altitude: p.altitude,
-        speed: p.speed,
-      };
-      // Diagnóstico P0-3: se cuenta SIEMPRE el fix recibido, aunque la fase
-      // o el filtro lo descarten — el panel muestra por qué no avanza el GPS.
-      const verdict = live
-        ? classifyPointDiscard(live, point)
-        : "invalid_phase";
-      const state = get();
-      const stats: GpsStats = {
-        ...state.gpsStats,
-        received: state.gpsStats.received + 1,
-        lastReason: verdict.toUpperCase(),
-      };
-      if (verdict === "accepted") stats.accepted += 1;
-      else if (verdict === "low_accuracy") stats.discardedAccuracy += 1;
-      else if (verdict === "jitter") stats.discardedTooClose += 1;
-      else if (verdict === "jump") stats.discardedTooFar += 1;
-      else stats.discardedInvalid += 1;
-      set({ gpsStats: stats });
-      if (!live || live.phase !== "in_progress") return;
-      try {
-        const persistence = resolvePointPersistence(live, point);
-        const updated = await RecordPointUseCase(live, point);
-        if (persistence.action === "insert") {
-          const mapPoint: Coordinates = {
-            lat: point.lat,
-            lng: point.lng,
-            altitude: point.altitude ?? undefined,
-            accuracy: point.accuracy ?? undefined,
-            timestamp: point.timestamp,
-          };
-          const previous = live.recordedPoints[live.recordedPoints.length - 1];
-          const distance =
-            live.totalDistanceKm ??
-            accumulatedDistanceKm(live.recordedPoints, {
-              minDeltaM: ACTIVITY_CONFIG.MIN_GPS_DELTA_M,
-              maxJumpM: ACTIVITY_CONFIG.MAX_GPS_JUMP_M,
-            });
-          const tracked: LiveActivity = {
-            ...updated,
-            recordedPoints: sliceWindow(updated.recordedPoints),
-            totalDistanceKm: previous
-              ? distance + haversineKm(previous, point)
-              : distance,
-          };
-          if (trackPersistenceUnavailable) {
-            const fullTracked: LiveActivity = {
-              ...updated,
-              totalDistanceKm: previous
-                ? distance + haversineKm(previous, point)
-                : distance,
-            };
-            await saveLive(fullTracked);
-            set({
-              live: fullTracked,
-              mapTrack:
-                get().mapTrack.length > 0
-                  ? [...get().mapTrack, mapPoint]
-                  : fullTracked.recordedPoints,
-            });
-            return;
-          }
-          const db = getTrackDb();
-          const seq = ensureTrackReady(live);
-          insertTrackPoint(db, live.id, seq, toNewTrackPoint(point));
-          if (trackCursor) trackCursor.nextSeq = seq + 1;
-          set({
-            live: tracked,
-            mapTrack:
-              get().mapTrack.length > 0
-                ? [...get().mapTrack, mapPoint]
-                : updated.recordedPoints,
-          });
-          await saveLiveHeader(tracked);
-        } else {
-          // Rejected fixes can still update checkpoint/updatedAt state, but do not
-          // create a SQLite row or inflate the in-memory window.
-          await saveLiveForPersistence(updated);
-          set({ live: updated });
-        }
-      } catch (err: unknown) {
-        set({
-          error:
-            err instanceof Error
-              ? err.message
-              : "No se pudo guardar el punto GPS.",
-        });
+  recordPoint: (p) => enqueue(() => appendReading(get, set, p)),
+
+  // Enqueue the whole ordered batch, including cold restore, before any later
+  // foreground callback, pause or finish can interleave with its points.
+  recordBackgroundBatch: (points) => enqueue(async () => {
+    if (!points.length) return 0;
+    const { live, watch, watchStarting } = get();
+    if (live && !watch && !watchStarting && isResumableLive(live)) {
+      // Expo may reuse a headless runtime after the UI changed the activity.
+      // Check the slim control header once per batch before appending any fix.
+      const saved = await loadLive();
+      const replaced = !saved || saved.id !== live.id || saved.userId !== live.userId;
+      if (
+        replaced ||
+        saved.phase !== live.phase ||
+        saved.lastResumedAt !== live.lastResumedAt ||
+        saved.updatedAt > live.updatedAt
+      ) {
+        trackCursor = null;
+        set({ live: null, mapTrack: [] });
+        // A stale batch cannot belong to the replacement activity. Do not
+        // unregister its shared native task from this stale session either.
+        if (saved && replaced) return 0;
       }
-    }),
+    }
+    if (!(await restoreIfNeeded(get, set, true)) || get().live?.phase !== "in_progress") {
+      get().stopWatch();
+      return 0;
+    }
+    const before = get().mapTrack.length;
+    for (const point of [...points].sort((a, b) => a.timestamp - b.timestamp)) {
+      await appendReading(get, set, point);
+    }
+    return get().mapTrack.length - before;
+  }),
 
   pauseActivity: () =>
     enqueue(async () => {
-      const live = get().live;
-      if (!live) return false;
       set({ error: null });
       try {
+        await drainGps(get, set);
+        const live = get().live;
+        if (!live) return false;
         const updated = await PauseActivityUseCase(live);
-        get().stopWatch();
         await saveLiveForPersistence(updated);
         if (trackDb)
           updateActivityHeader(trackDb, updated.id, {
             status: updated.phase,
             updatedAt: updated.updatedAt,
           });
+        // Si falla la escritura, la sesión sigue activa y debe continuar recibiendo lecturas.
+        get().stopWatch();
         set({
           live: updated,
           gpsEvents: pushDiagEvent(get().gpsEvents, "paused"),
@@ -820,7 +916,13 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       if (!live) return false;
       set({ error: null });
       try {
-        const updated = await ResumeActivityUseCase(live);
+        const updated: RecordedSession = {
+          ...(await ResumeActivityUseCase(live)),
+          segment: {
+            startIndex: get().mapTrack.length,
+            priorDistanceKm: live.totalDistanceKm ?? restoredDistance(live, get().mapTrack),
+          },
+        };
         await saveLiveForPersistence(updated);
         if (trackDb)
           updateActivityHeader(trackDb, updated.id, {
@@ -843,10 +945,25 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       }
     }),
 
-  addCheckpoint: (input: AddCheckpointInput) =>
+  visitStop: (activityId, checkpointId) =>
+    enqueue(async () => {
+      const { live } = get();
+      if (!live || live.id !== activityId) return false;
+      try {
+        const updated = visitCheckpoint(live, checkpointId);
+        if (updated !== live) await saveLiveForPersistence(updated);
+        set({ live: updated, error: null });
+        return true;
+      } catch {
+        set({ error: "No se pudo marcar la parada. Comprueba que sigues grabando e inténtalo otra vez." });
+        return false;
+      }
+    }),
+
+  addCheckpoint: (input: AddCheckpointInput, activityId?: string) =>
     enqueue(async () => {
       const live = get().live;
-      if (!live) return false;
+      if (!live || (activityId !== undefined && live.id !== activityId)) return false;
       try {
         const { activity } = AddCheckpointUseCase(live, input);
         await saveLiveForPersistence(activity);
@@ -865,13 +982,14 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
 
   finishActivity: () =>
     enqueue(async () => {
-      const live = get().live;
-      if (!live || live.phase === "finished") return null;
+      if (!get().live || get().live?.phase === "finished") return null;
       set({ finishing: true, error: null });
       try {
+        await drainGps(get, set);
+        const live = get().live!;
         // The in-memory value is a bounded recovery window. Rehydrate the full
         // SQLite track before GPX generation and local-first completion.
-        const fullLive = loadFullTrack(live);
+        const fullLive = loadFullTrack(live, get().mapTrack.length);
         let localHistory = (await loadUnsynced()) ?? [];
         let savedWithGpx: TrekkinActivity | null = null;
         const finished = await FinishActivityUseCase(fullLive, {
@@ -901,7 +1019,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
         };
         // Stop GPS only after the durable archive write has succeeded so a
         // save failure never leaves recording silently dead.
-        get().stopWatch();
+        get().stopWatch(live);
         try {
           // Keep AUTOSAVE_KEY slim when SQLite already holds the full track.
           await saveLiveForPersistence(finished.activity);
@@ -973,7 +1091,10 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
               });
             }
           }),
-        );
+        ).catch(() => {
+          // The initial local archive is durable. Leave the GPX pending.
+          set({error: "No se pudo actualizar el estado de sincronización local."});
+        });
         return result;
       } catch (err: unknown) {
         set({
@@ -987,85 +1108,14 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       }
     }),
 
-  startWatch: async (options) => {
-    get().stopWatch();
-    // Await the previous native task teardown before registering a new one;
-    // otherwise an in-flight stop could tear down the just-resumed session.
-    if (typeof locationService.stopBackgroundWatching === "function") {
-      await locationService.stopBackgroundWatching();
-    }
-    const generation = watchGeneration;
-    const sub = await locationService.startWatching((p) => {
-      get().recordPoint(p);
-    }, options);
-    if (generation !== watchGeneration || get().live?.phase !== "in_progress") {
-      if (sub) locationService.stopWatching(sub);
-      set({
-        watch: null,
-        backgroundWatchActive: false,
-        backgroundWatchError: null,
-      });
-      return false;
-    }
-    set({ watch: sub });
-    if (typeof locationService.startBackgroundWatching === "function") {
-      let backgroundStarted = false;
-      try {
-        backgroundStarted =
-          await locationService.startBackgroundWatching(options);
-      } catch {
-        backgroundStarted = false;
-      }
-      if (
-        generation !== watchGeneration ||
-        get().live?.phase !== "in_progress"
-      ) {
-        if (backgroundStarted) {
-          void locationService.stopBackgroundWatching();
-        }
-        if (sub) locationService.stopWatching(sub);
-        set({
-          watch: null,
-          backgroundWatchActive: false,
-          backgroundWatchError: null,
-        });
-        return false;
-      }
-      set({
-        backgroundWatchActive: backgroundStarted,
-        backgroundWatchError: backgroundStarted
-          ? null
-          : "GPS foreground activo; GPS background no se pudo iniciar.",
-      });
-    } else {
-      set({
-        backgroundWatchActive: false,
-        backgroundWatchError:
-          "GPS background no disponible en esta plataforma.",
-      });
-    }
-    return sub != null;
-  },
-
-  stopWatch: () => {
-    watchGeneration += 1;
-    const { watch } = get();
-    if (watch) locationService.stopWatching(watch);
-    if (typeof locationService.stopBackgroundWatching === "function") {
-      void locationService.stopBackgroundWatching();
-    }
-    set({
-      watch: null,
-      backgroundWatchActive: false,
-      backgroundWatchError: null,
-    });
-  },
-
   processSyncQueue: async (options) => {
-    const all = ((await loadUnsynced().catch(() => null)) ?? []).slice();
-    const candidates = options?.uid
-      ? all.filter((a) => a.userId === options.uid)
-      : all;
+    if (!options.uid) return;
+    const all = (await loadUnsynced()) ?? [];
+    const candidates = all.filter(
+      (a) => a.userId === options.uid && !a.isSynced && a.recordedPoints.length > 0 &&
+        (!options.activityId || options.activityId === a.id),
+    );
+    if (!candidates.length) return;
     const retryState = await loadSyncRetryState();
     const result = await RetrySyncQueueUseCase(
       candidates,
@@ -1076,22 +1126,29 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       { force: options?.force },
     );
     await enqueue(async () => {
-      const latestAll = (await loadUnsynced().catch(() => null)) ?? all;
-      const mergedAll = latestAll.map(
-        (a) => result.updatedActivities.get(a.id) ?? a,
-      );
-      await saveUnsynced(mergedAll).catch(() => {});
-      await saveSyncRetryState(result.nextRetryState).catch(() => {});
-      const current = get().activities;
+      // A GPS finish or another upload may have updated the archive while
+      // Storage was busy. Never replace it with a pre-request snapshot.
+      const latestAll = (await loadUnsynced()) ?? [];
+      const latestRetry = await loadSyncRetryState();
+      const apply = (a: TrekkinActivity) => a.userId === options.uid && !a.isSynced
+        ? result.updatedActivities.get(a.id) ?? a
+        : a;
+      const mergedAll = latestAll.map(apply);
+      if (result.updatedActivities.size) {
+        for (const id of result.updatedActivities.keys()) {
+          const entry = result.nextRetryState[id];
+          if (entry) latestRetry[id] = entry;
+          else delete latestRetry[id];
+        }
+        await saveUnsynced(mergedAll);
+        await saveSyncRetryState(latestRetry);
+      }
+      const {activities, lastResult} = get();
       set({
-        syncRetryState: result.nextRetryState,
-        activities: current.map(
-          (a) => result.updatedActivities.get(a.id) ?? a,
-        ),
-        unsynced: (options?.uid
-          ? mergedAll.filter((a) => a.userId === options.uid)
-          : mergedAll
-        ).filter((a) => !a.isSynced),
+        syncRetryState: latestRetry,
+        activities: activities.map(apply),
+        lastResult: lastResult ? apply(lastResult) : null,
+        unsynced: mergedAll.filter((a) => a.userId === options.uid && !a.isSynced),
       });
       if (trackDb) {
         for (const id of result.succeededIds) {
@@ -1132,9 +1189,13 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       const remote = await ListActivitiesUseCase(uid, {
         listByUser: activityService.listUserActivities,
       });
+      // Sync can finish before Firestore answers. Preserve the latest local
+      // track, photo references and sync state when merging the remote list.
+      const local = ((await loadUnsynced()) ?? []).filter((a) => a.userId === uid);
+      const localIds = new Set(local.map((a) => a.id));
       const merged = [
-        ...joined,
-        ...remote.filter((r) => !joined.some((j) => j.id === r.id)),
+        ...local,
+        ...remote.filter((r) => !localIds.has(r.id)),
       ].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
       set({ activities: merged, isLoading: false });
     } catch (err: unknown) {
@@ -1172,8 +1233,8 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
 
   clearLive: () =>
     enqueue(async () => {
-      get().stopWatch();
       const live = get().live;
+      get().stopWatch(live ?? undefined);
       const activityId = live?.id;
       let canDeleteTrackDb = true;
       if (activityId && live?.phase === "finished") {

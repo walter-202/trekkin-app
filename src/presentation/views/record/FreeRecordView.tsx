@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  ScrollView,
+  Platform,
 } from "react-native";
-import { ArrowLeft, Crosshair, AlertTriangle, X } from "lucide-react-native";
+import { ArrowLeft, Crosshair, AlertTriangle } from "lucide-react-native";
 import * as Location from "expo-location";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
@@ -21,6 +23,7 @@ import {
 import type { FinishActivityResult } from "../../../core/application/activity/FinishActivity.usecase";
 import type { TrekkinActivity } from "../../../core/domain/types";
 import { TrackingView } from "../activity/TrackingView";
+import { ForegroundLocationSettings } from "../activity/ForegroundLocationSettings";
 import { ResultView } from "../activity/ResultView";
 import { HistoryView } from "../activity/HistoryView";
 import { ActivityDetailView } from "../activity/ActivityDetailView";
@@ -35,6 +38,14 @@ import { AndeanTheme } from "../../theme";
  */
 type FreeStep = "locating" | "tracking" | "result" | "history" | "detail";
 
+const TITLES: Record<FreeStep, string> = {
+  locating: "Grabación libre",
+  tracking: "Grabación libre",
+  result: "Resumen de ruta",
+  history: "Historial",
+  detail: "Detalle del recorrido",
+};
+
 interface FreeRecordViewProps {
   onClose?: () => void;
 }
@@ -47,19 +58,27 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
   const [detailFromHistory, setDetailFromHistory] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
 
+  const activeUid = useRef<string | undefined>(undefined);
   const requestFixAndStart = async () => {
     if (!currentUser || locating) return;
     setLocating(true);
     setLocError(null);
+    setPermissionDenied(false);
     try {
       // P0-2: distinguir permiso denegado de fix no disponible (iOS/Expo Go).
       const hasPermission = await locationService.hasForegroundPermission();
+      if (activeUid.current !== currentUser.uid) return;
       if (!hasPermission) {
         const granted = await locationService.requestForegroundPermission();
+        if (activeUid.current !== currentUser.uid) return;
         if (!granted) {
+          setPermissionDenied(true);
           setLocError(
-            "Permiso de ubicación denegado. Actívalo en Ajustes → Privacidad → Ubicación y vuelve a intentar.",
+            Platform.OS === "web"
+              ? "Permiso de ubicación denegado. Habilita la ubicación en los permisos de este sitio y vuelve a intentarlo."
+              : "Permiso de ubicación denegado. Activa la ubicación de Trekkin en Ajustes y vuelve a intentarlo.",
           );
           return;
         }
@@ -71,6 +90,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
         const pos = await locationService.getCurrentPosition({
           accuracy: Location.Accuracy.High,
         });
+        if (activeUid.current !== currentUser.uid) return;
         if (!pos) continue;
         candidate = {
           lat: pos.latitude,
@@ -89,19 +109,14 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
       }
       const ok = await useActivityStore
         .getState()
-        .startFreeRecording(
-          candidate,
-          currentUser.uid,
-          currentUser.displayName,
-        );
+        .startFreeRecording(candidate, currentUser.uid, currentUser.displayName);
       if (ok) {
         setStep("tracking");
       } else {
-        setLocError(
-          useActivityStore.getState().error ??
-            "No se pudo iniciar la grabación GPS.",
-        );
+        setLocError(useActivityStore.getState().error ?? "No se pudo iniciar la grabación GPS.");
       }
+    } catch {
+      setLocError("No se pudo iniciar el GPS. Revisa los permisos y vuelve a intentarlo.");
     } finally {
       setLocating(false);
     }
@@ -109,18 +124,17 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
 
   useEffect(() => {
     let active = true;
+    activeUid.current = currentUser?.uid;
     const boot = async () => {
       const current = useActivityStore.getState().live;
       const currentAction = freeRecordingBootAction(current);
-      if (currentAction === "resume") {
+      if (currentAction === "resume" && current?.userId === currentUser?.uid) {
         if (active) setStep("tracking");
         return;
       }
-      if (currentAction === "blocked") {
+      if (currentAction === "blocked" || currentAction === "resume") {
         if (active) {
-          setLocError(
-            "Ya existe una grabación en curso. Reanúdala antes de iniciar otra.",
-          );
+          setLocError("Ya existe una grabación en curso. Reanúdala antes de iniciar otra.");
         }
         return;
       }
@@ -129,9 +143,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
       } catch (error: unknown) {
         if (active) {
           setLocError(
-            error instanceof Error
-              ? error.message
-              : "No se pudo recuperar la grabación local.",
+            error instanceof Error ? error.message : "No se pudo recuperar la grabación local.",
           );
         }
         return;
@@ -139,14 +151,12 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
       if (!active) return;
       const restored = useActivityStore.getState().live;
       const restoredAction = freeRecordingBootAction(restored);
-      if (restoredAction === "resume") {
+      if (restoredAction === "resume" && restored?.userId === currentUser?.uid) {
         setStep("tracking");
         return;
       }
-      if (restoredAction === "blocked") {
-        setLocError(
-          "Ya existe una grabación en curso. Reanúdala antes de iniciar otra.",
-        );
+      if (restoredAction === "blocked" || restoredAction === "resume") {
+        setLocError("Ya existe una grabación en curso. Reanúdala antes de iniciar otra.");
         return;
       }
       void requestFixAndStart();
@@ -154,6 +164,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
     void boot();
     return () => {
       active = false;
+      activeUid.current = undefined;
     };
   }, [currentUser?.uid]);
 
@@ -171,7 +182,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
     if (onClose) onClose();
   };
 
-  const goBack = () => {
+  const goBack = async () => {
     if (step === "detail") {
       setDetailId(null);
       setStep(detailFromHistory ? "history" : "result");
@@ -183,7 +194,8 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
     }
     if (step === "tracking") {
       // Pausa la grabación al salir para detener el GPS y no perder el track guardado.
-      void useActivityStore.getState().pauseActivity();
+      const { live, finishing, pauseActivity } = useActivityStore.getState();
+      if (finishing || (live?.phase === "in_progress" && !(await pauseActivity()))) return;
     }
     if (onClose) onClose();
   };
@@ -192,41 +204,28 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
     <View style={styles.container}>
       <View style={styles.header}>
         <Pressable
+          accessibilityRole="button"
           onPress={goBack}
-          style={styles.headerBtn}
+          style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
           accessibilityLabel="Volver"
         >
           <ArrowLeft size={18} color={AndeanTheme.colors.text} />
         </Pressable>
-        <Text style={styles.headerTitle}>GRABAR RUTA</Text>
-        {onClose ? (
-          <Pressable
-            onPress={goBack}
-            style={styles.headerBtn}
-            accessibilityLabel="Cerrar"
-          >
-            <X size={18} color={AndeanTheme.colors.textSecondary} />
-          </Pressable>
-        ) : (
-          <View style={styles.headerBtn} />
-        )}
+        <Text accessibilityRole="header" style={styles.headerTitle}>
+          {TITLES[step]}
+        </Text>
       </View>
 
       {/* Hoja blanca: locating/tracking/result/detail sobre hoja clara. */}
       <View style={styles.sheet}>
         {step === "locating" && (
-          <View style={styles.center}>
+          <ScrollView contentContainerStyle={styles.center}>
             {locating ? (
               <>
-                <ActivityIndicator
-                  color={AndeanTheme.colors.primaryDark}
-                  size="large"
-                />
-                <Text style={styles.centerTitle}>
-                  Obteniendo tu ubicación GPS…
-                </Text>
+                <ActivityIndicator color={AndeanTheme.colors.primaryDark} size="large" />
+                <Text style={styles.centerTitle}>Obteniendo tu ubicación GPS…</Text>
                 <Text style={styles.centerText}>
-                  Quédate al aire libre unos segundos para un fix preciso.
+                  Quédate al aire libre unos segundos para mejorar la precisión.
                 </Text>
               </>
             ) : (
@@ -234,34 +233,29 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
                 <Crosshair size={32} color={AndeanTheme.colors.fieldIcon} />
                 <Text style={styles.centerTitle}>Graba desde donde estás</Text>
                 <Text style={styles.centerText}>
-                  Usaremos tu ubicación GPS actual como punto inicial. No
-                  necesitas planificar ni elegir destino.
+                  Usaremos tu ubicación GPS actual como punto inicial. No necesitas planificar ni
+                  elegir destino.
                 </Text>
                 {locError && (
-                  <View style={styles.errorBanner}>
-                    <AlertTriangle
-                      size={14}
-                      color={AndeanTheme.colors.errorText}
-                    />
+                  <View accessibilityRole="alert" style={styles.errorBanner}>
+                    <AlertTriangle size={14} color={AndeanTheme.colors.errorText} />
                     <Text style={styles.errorText}>{locError}</Text>
                   </View>
                 )}
+                {permissionDenied && <ForegroundLocationSettings onGranted={requestFixAndStart} />}
                 <Pressable
                   onPress={requestFixAndStart}
-                  style={({ pressed }) => [
-                    styles.startBtn,
-                    pressed && styles.pressed,
-                  ]}
+                  style={({ pressed }) => [styles.startBtn, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel="Obtener ubicación e iniciar grabación"
                 >
                   <Text style={styles.startBtnText}>
-                    OBTENER UBICACIÓN E INICIAR
+                    {locError ? "Reintentar" : "Obtener ubicación e iniciar"}
                   </Text>
                 </Pressable>
               </>
             )}
-          </View>
+          </ScrollView>
         )}
 
         {step === "tracking" && (
@@ -306,10 +300,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
               }}
             />
           ) : lastSaved ? (
-            <ActivityDetailView
-              activity={lastSaved}
-              onBack={() => setStep("result")}
-            />
+            <ActivityDetailView activity={lastSaved} onBack={() => setStep("result")} />
           ) : null)}
       </View>
     </View>
@@ -322,14 +313,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingVertical: 8,
     gap: 12,
   },
   headerBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
+    borderRadius: AndeanTheme.borderRadius.md,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: AndeanTheme.colors.card,
@@ -339,8 +329,8 @@ const styles = StyleSheet.create({
   headerTitle: {
     flex: 1,
     color: AndeanTheme.colors.text,
-    fontSize: 15,
-    fontWeight: "900",
+    fontSize: 18,
+    fontWeight: "800",
   },
   sheet: {
     flex: 1,
@@ -349,7 +339,10 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 36,
   },
   center: {
-    flex: 1,
+    flexGrow: 1,
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 540,
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
@@ -363,9 +356,9 @@ const styles = StyleSheet.create({
   },
   centerText: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 12,
+    fontSize: 14,
     textAlign: "center",
-    lineHeight: 17,
+    lineHeight: 20,
   },
   errorBanner: {
     flexDirection: "row",
@@ -377,8 +370,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 10,
   },
-  errorText: { color: AndeanTheme.colors.errorText, fontSize: 11, flex: 1 },
+  errorText: { color: AndeanTheme.colors.errorText, fontSize: 13, flex: 1 },
   startBtn: {
+    minHeight: AndeanTheme.touchTarget,
     backgroundColor: AndeanTheme.colors.cta,
     borderRadius: 14,
     paddingVertical: 14,
@@ -387,7 +381,7 @@ const styles = StyleSheet.create({
   },
   startBtnText: {
     color: AndeanTheme.colors.white,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: "900",
     letterSpacing: 0.6,
   },

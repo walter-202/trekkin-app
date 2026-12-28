@@ -45,7 +45,7 @@ const STEP_TITLES: Record<Step, string> = {
 
 export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
   const { currentUser } = useAuth();
-  const live = useActivityStore((s) => s.live);
+  const live = useActivityStore((s) => s.live?.userId === currentUser?.uid ? s.live : null);
   const isLoading = useActivityStore((s) => s.isLoading);
   const error = useActivityStore((s) => s.error);
   const catalogRoutes = useActivityStore((s) => s.catalogRoutes);
@@ -56,9 +56,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
 
   useEffect(() => {
     const uid = currentUser?.uid;
-    if (!uid) return;
-    useActivityStore.getState().loadCatalog();
-  }, [currentUser]);
+    if (!uid || (live && live.phase !== "finished") || step !== "boot") return;
+    void useActivityStore.getState().loadCatalog();
+  }, [currentUser?.uid, live, step]);
 
   useEffect(() => {
     if (step !== "boot" || !live) return;
@@ -155,9 +155,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
                 <Text style={styles.listTitle}>
                   Elige una ruta para realizar
                 </Text>
-                <Text style={styles.muted}>
-                  Del catálogo de rutas publicadas (HU-03). Aparecen también las
-                  rutas nuevas que se publiquen.
+                <Text style={styles.lead}>
+                  Revisa el punto de partida, la distancia y la disponibilidad del mapa antes de salir.
                 </Text>
                 {error ? (
                   <View style={styles.demoBanner}>
@@ -176,12 +175,13 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
         ) : (
           <View style={styles.center}>
             <Mountain size={28} color={AndeanTheme.colors.accentWarning} />
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>{error ?? "No hay rutas publicadas disponibles."}</Text>
             <Text style={styles.muted}>
               Verifica la conexión e intenta nuevamente.
             </Text>
             <Pressable
               onPress={() => useActivityStore.getState().loadCatalog()}
+              accessibilityRole="button"
               style={styles.retryBtn}
             >
               <Text style={styles.retryText}>REINTENTAR</Text>
@@ -244,32 +244,27 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
   header: {
+    width: "100%", maxWidth: 780, alignSelf: "center",
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingTop: 5,
+    paddingBottom: 8,
     gap: 8,
   },
-  navBtn: { width: 32, alignItems: "center", justifyContent: "center" },
+  navBtn: { width: AndeanTheme.touchTarget, height: AndeanTheme.touchTarget, alignItems: "center", justifyContent: "center" },
   headerTitleBox: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: AndeanTheme.colors.cardElevated,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.borderLight,
-    borderRadius: 20,
-    paddingVertical: 6,
-    paddingHorizontal: 14,
   },
   headerTitle: {
     color: AndeanTheme.colors.text,
-    fontSize: 12,
+    fontSize: 17,
     fontWeight: "800",
-    letterSpacing: 0.5,
+    flexShrink: 1,
   },
   sheet: {
     flex: 1,
@@ -284,9 +279,9 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 24,
   },
-  listContent: { padding: 16, paddingBottom: 32, gap: 10 },
+  listContent: { alignSelf: "center", width: "100%", maxWidth: 780, padding: 16, paddingBottom: 32, gap: 16 },
   listHeader: { gap: 8, marginBottom: 4 },
-  listTitle: { color: AndeanTheme.colors.ink, fontSize: 16, fontWeight: "900" },
+  listTitle: { color: AndeanTheme.colors.ink, fontSize: 21, fontWeight: "900" },
   demoBanner: {
     backgroundColor: "rgba(250,204,21,0.12)",
     borderWidth: 1,
@@ -295,6 +290,7 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   demoText: { color: AndeanTheme.colors.amber, fontSize: 11, lineHeight: 15 },
+  lead: { fontSize: 14, lineHeight: 20, color: AndeanTheme.colors.inkSecondary },
   muted: {
     color: AndeanTheme.colors.fieldHint,
     fontSize: 12,

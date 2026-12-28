@@ -1,0 +1,200 @@
+import React, { useRef, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
+import { Save, ChevronRight, Check } from 'lucide-react-native';
+import { SaveDraftSchema, ROUTE_DIFFICULTY_VALUES } from '../../../core/domain/plan.schemas';
+import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
+import { PlanPointPicker } from '../../components/plan/PlanPointPicker';
+import { WaypointEditor } from '../../components/plan/WaypointEditor';
+import { Banner, Button, Field } from '../../components/ui';
+import { sheetStyles } from '../../components/layout';
+import { AndeanTheme as T } from '../../theme';
+import { difficultyLabels } from '../../components/plan/planSummary';
+import { PlanImport } from '../../components/plan/PlanImport';
+
+interface PlanFormProps {
+  mode: 'create' | 'edit';
+  onNext: () => void;
+}
+
+/** Creación y edición usan el mismo borrador local y la misma validación. */
+export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
+  const { plan, setPlanMeta, saveDraft, updatePlan, saving, error } = usePlanStore();
+  const creating = mode === 'create';
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 380;
+  const [editingPoint, setEditingPoint] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
+  const [imported, setImported] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  if (!plan) return null;
+
+  const save = async (advance: boolean) => {
+    if (saving || editingPoint) return;
+    setAdvancing(advance);
+    const parsed = SaveDraftSchema.safeParse({
+      title: plan.title,
+      difficulty: plan.difficulty,
+      start: plan.startPoint,
+      end: plan.endPoint,
+    });
+    if (!parsed.success) {
+      setMessage(parsed.error.issues[0]?.message ?? 'Revisa el nombre y los puntos de la ruta.');
+      scroll.current?.scrollTo({ y: 0 });
+      return;
+    }
+    setMessage(null);
+    if (parsed.data.title !== plan.title) setPlanMeta({ title: parsed.data.title });
+    if (!(await (creating ? saveDraft() : updatePlan()))) return;
+    if (advance) onNext();
+    else setSavedAt(usePlanStore.getState().plan?.updatedAt ?? null);
+  };
+
+  return (
+    <ScrollView
+      ref={scroll}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View pointerEvents={saving ? 'none' : 'auto'}>
+        <Field
+          label="Nombre provisional de la ruta"
+          editable={!saving}
+          value={plan.title}
+          onChangeText={(title) => {
+            setMessage(null);
+            setPlanMeta({ title });
+          }}
+          placeholder="Ej. Mirador del Valle de la Luna"
+          returnKeyType="done"
+          error={message}
+        />
+        {!creating && (
+          <View style={styles.options}>
+            <Text style={sheetStyles.fieldLabel}>Dificultad estimada</Text>
+            <View style={styles.chips}>
+              {ROUTE_DIFFICULTY_VALUES.map((value) => {
+                const active = plan.difficulty === value;
+                return (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setPlanMeta({ difficulty: value })}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      compact && styles.compactChip,
+                      active && styles.active,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {active && <Check size={14} color={T.colors.cta} />}
+                    <Text style={[styles.chipText, active && styles.selected]}>
+                      {difficultyLabels[value]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+        <PlanPointPicker
+          key={imported ? 'imported' : 'manual'}
+          start={plan.startPoint}
+          end={plan.endPoint}
+          waypoints={plan.waypoints}
+          onStartChange={(startPoint) => setPlanMeta({ startPoint })}
+          onEndChange={(endPoint) => setPlanMeta({ endPoint })}
+          onAddWaypoint={(point) =>
+            plan.waypoints.length < 5000 && setPlanMeta({ waypoints: [...plan.waypoints, point] })
+          }
+        />
+        {plan.waypoints.length >= 5000 && (
+          <Banner
+            tone="error"
+            message="Límite de 5000 puntos intermedios alcanzado. Deshaz el último punto para añadir otro."
+          />
+        )}
+        {plan.waypoints.length > 0 && <WaypointEditor onEditingChange={setEditingPoint} />}
+      </View>
+      {creating && !plan.startPoint && !plan.endPoint && !plan.waypoints.length && (
+        <PlanImport
+          onImported={() => {
+            setImported(true);
+            setMessage(null);
+            scroll.current?.scrollTo({ y: 0 });
+          }}
+        />
+      )}
+      {error && <Banner tone="error" message={error} />}
+      {!error && savedAt === plan.updatedAt && (
+        <Banner tone="success" message="Cambios guardados." />
+      )}
+      {!creating && (
+        <Button
+          title="Guardar y confirmar inicio"
+          accessibilityLabel="CONTINUAR: CONFIRMAR PUNTO DE INICIO"
+          onPress={() => save(true)}
+          loading={saving && advancing}
+          disabled={saving || editingPoint || !plan.startPoint || !plan.endPoint}
+          icon={<ChevronRight size={17} color={T.colors.white} />}
+        />
+      )}
+      <Button
+        variant={creating ? 'primary' : 'outline-muted'}
+        title={creating ? 'Guardar borrador' : 'Guardar cambios'}
+        accessibilityLabel={creating ? 'GUARDAR BORRADOR' : 'GUARDAR CAMBIOS'}
+        onPress={() => save(creating)}
+        loading={saving && (creating || !advancing)}
+        disabled={saving || editingPoint || !plan.startPoint || !plan.endPoint}
+        icon={<Save size={16} color={creating ? T.colors.white : T.colors.inkSecondary} />}
+      />
+      {!error && (
+        <Text accessibilityLiveRegion="polite" style={styles.status}>
+          {editingPoint
+            ? 'Aplica las coordenadas o cancela la edición para guardar.'
+            : saving
+              ? 'Guardando…'
+              : plan.hasEdits
+                ? 'Cambios locales · Guarda para sincronizar'
+                : creating
+                  ? 'Marca el inicio y el destino para guardar.'
+                  : 'Borrador sincronizado'}
+        </Text>
+      )}
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  content: {
+    padding: T.spacing.lg,
+    paddingBottom: T.spacing.xxl,
+    gap: T.spacing.md,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  status: { textAlign: 'center', fontSize: 13, color: T.colors.fieldHint },
+  options: { gap: T.spacing.sm, marginBottom: T.spacing.lg },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: T.spacing.xs },
+  chip: {
+    minHeight: T.touchTarget,
+    flexGrow: 1,
+    flexBasis: 78,
+    borderRadius: T.borderRadius.md,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: T.spacing.xs,
+    paddingHorizontal: T.spacing.xs,
+    borderWidth: 1,
+    borderColor: T.colors.fieldBorder,
+  },
+  compactChip: { flexBasis: '46%' },
+  chipText: { fontSize: T.typography.sizes.sm, color: T.colors.inkSecondary, fontWeight: '600' },
+  active: { backgroundColor: T.colors.successBg, borderColor: T.colors.successText },
+  selected: { color: T.colors.cta, fontWeight: '800' },
+  pressed: { backgroundColor: T.colors.successBorder },
+});

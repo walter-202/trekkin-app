@@ -1,178 +1,172 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
-import { Navigation, CheckCircle2 } from 'lucide-react-native';
+import React, { useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, useWindowDimensions, Pressable } from 'react-native';
+import { Navigation, CheckCircle2, MapPin, Undo2 } from 'lucide-react-native';
 import { TrekMap } from '../../components/map/TrekMap';
 import { MapThemeSelector } from '../../components/map/MapThemeSelector';
-import type { OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
+import { DEFAULT_MAP_THEME, type OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
 import { locationService } from '../../../infrastructure/location/locationService';
-import { Button } from '../../components/ui';
+import { Banner, Button } from '../../components/ui';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import type { PlannedPoint } from '../../../core/domain/plan';
-import { AndeanTheme } from '../../theme';
+import { coordinateText } from '../../components/plan/planSummary';
+import { AndeanTheme as T } from '../../theme';
 
-/**
- * HU-07 T8/T9 — Confirmar o modificar el punto inicial real al llegar al lugar.
- * Usa locationService para prellenar la ubicación actual y permite corregirla
- * con un tap en el mapa antes de confirmar.
- */
 interface StartPointConfirmViewProps {
   onConfirmed: () => void;
 }
 
 export const StartPointConfirmView: React.FC<StartPointConfirmViewProps> = ({ onConfirmed }) => {
-  const plan = usePlanStore((s) => s.plan);
-  const { saving, confirmStart } = usePlanStore();
-
-  const [current, setCurrent] = useState<PlannedPoint | null>(null);
-  const [pending, setPending] = useState<PlannedPoint | null>(plan?.startPoint ?? null);
-  const [locating, setLocating] = useState(true);
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>('dark');
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      setLocating(true);
-      setLocationError(null);
-      try {
-        const pos = await locationService.getCurrentPosition();
-        if (!active) return;
-        if (!pos) {
-          setLocationError('Permiso de ubicación denegado o GPS no disponible. Puedes fijar el punto con un tap en el mapa.');
-          setLocating(false);
-          return;
-        }
-        const loc: PlannedPoint = { lat: pos.latitude, lng: pos.longitude, name: 'Ubicación actual' };
-        setCurrent(loc);
-        // Si aún no hay punto fijado, se usa la ubicación actual como propuesta.
-        setPending((prev) => prev ?? loc);
-        setLocating(false);
-      } catch (err: any) {
-        if (active) {
-          setLocationError(err?.message ?? 'No se pudo obtener la ubicación. Usa el mapa.');
-          setLocating(false);
-        }
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const target = pending ?? current ?? plan?.startPoint;
-  const fitTo = useMemo(
-    () => (target ? [target] : []),
-    [target?.lat, target?.lng],
+  const { plan, saving, confirmStart, error } = usePlanStore();
+  const [selection, setSelection] = useState<{ point: PlannedPoint; source: 'map' | 'gps' } | null>(
+    null,
   );
-
-  const handleConfirm = async () => {
-    if (!target) return;
-    const ok = await confirmStart(target);
-    if (ok) onConfirmed();
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
+  const { height } = useWindowDimensions();
+  const request = useRef(0);
+  const target = selection?.point ?? plan?.startPoint;
+  const usingGps = selection?.source === 'gps';
+  const reset = () => {
+    request.current++;
+    setLocating(false);
+    setSelection(null);
+    setLocationError(null);
   };
-
+  // Una corrección manual debe ganar a cualquier lectura de GPS pendiente.
+  const locate = async () => {
+    const id = ++request.current;
+    setLocating(true);
+    setLocationError(null);
+    try {
+      const pos = await locationService.getCurrentPosition();
+      if (id !== request.current) return;
+      if (!pos) throw new Error();
+      setSelection({
+        source: 'gps',
+        point: { lat: pos.latitude, lng: pos.longitude, name: 'Ubicación actual' },
+      });
+    } catch {
+      if (id === request.current)
+        setLocationError(
+          'No se pudo obtener tu ubicación. Revisa los permisos o marca el inicio en el mapa.',
+        );
+    } finally {
+      if (id === request.current) setLocating(false);
+    }
+  };
+  const handleConfirm = async () => {
+    if (!target || saving || locating) return;
+    if (await confirmStart(target)) onConfirmed();
+  };
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.title}>{plan?.title}</Text>
       <Text style={styles.help}>
-        Confirma el <Text style={styles.helpStrong}>punto inicial real</Text> de la ruta. Si ya
-        estás en el lugar, usa la ubicación actual; si no, toca el mapa para corregirlo.
+        Conserva el inicio previsto, toca el mapa para moverlo o usa el GPS si ya estás allí.
       </Text>
-
-      {locationError && <Text style={styles.locationWarning}>{locationError}</Text>}
-
-      {locating ? (
-        <View style={[styles.mapPlaceholder, { height: 260 }]}>
-          <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
-          <Text style={styles.muted}>Obteniendo tu ubicación…</Text>
-        </View>
-      ) : (
-        <View style={styles.mapBlock}>
-          <TrekMap
-            start={target}
-            currentLocation={current}
-            fitTo={fitTo}
-            followUser={false}
-            mapTheme={mapTheme}
-            onPressCoordinate={(c) =>
-              setPending({ lat: c.lat, lng: c.lng, name: 'Inicio confirmado' })
-            }
-            height={260}
-            accessibilityLabel="Mapa para confirmar punto de inicio"
-          >
-            <MapThemeSelector
-              value={mapTheme}
-              onChange={setMapTheme}
-              offlinePackActive={false}
-            />
-          </TrekMap>
-        </View>
-      )}
-
-      <View style={styles.infoCard}>
-        <Navigation size={14} color={AndeanTheme.colors.fieldIcon} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.infoLabel}>PUNTO DE INICIO A CONFIRMAR</Text>
-          {target ? (
-            <Text style={styles.infoValue}>
-              {target.name ?? 'Punto seleccionado'} · {target.lat.toFixed(5)}, {target.lng.toFixed(5)}
-            </Text>
-          ) : (
-            <Text style={styles.infoValue}>Toca el mapa para elegir un punto.</Text>
-          )}
-        </View>
+      <View style={styles.mapBlock}>
+        <TrekMap
+          start={target}
+          fitTo={target ? [target] : []}
+          followUser={selection?.source !== 'map'}
+          mapTheme={mapTheme}
+          onPressCoordinate={(c) => {
+            if (saving) return;
+            reset();
+            setSelection({
+              source: 'map',
+              point: { lat: c.lat, lng: c.lng, name: 'Inicio confirmado' },
+            });
+          }}
+          height={Math.max(210, Math.min(Math.round(height * 0.35), 320))}
+          accessibilityLabel="Mapa para confirmar punto de inicio"
+        >
+          <MapThemeSelector value={mapTheme} onChange={setMapTheme} offlinePackActive={false} />
+        </TrekMap>
       </View>
-
-      {current && (
-        <Button
-          title="USAR MI UBICACIÓN ACTUAL"
-          variant="outline-green"
-          onPress={() => setPending(current)}
-          icon={<Navigation size={14} color={AndeanTheme.colors.primaryDark} />}
-        />
-      )}
-
+      <View style={styles.infoCard}>
+        <MapPin size={20} color={T.colors.successText} />
+        <View style={styles.info} accessibilityLiveRegion="polite">
+          <Text style={styles.infoLabel}>
+            {usingGps
+              ? 'Ubicación actual'
+              : selection
+                ? 'Inicio elegido en el mapa'
+                : 'Inicio previsto'}
+          </Text>
+          <Text style={styles.infoValue}>
+            {target ? coordinateText(target) : 'Elige un punto en el mapa'}
+          </Text>
+        </View>
+        {selection && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Restablecer inicio previsto"
+            disabled={saving}
+            onPress={reset}
+            style={({ pressed }) => [styles.undo, pressed && styles.pressed]}
+          >
+            <Undo2 size={16} color={T.colors.cta} />
+            <Text style={styles.undoText}>Deshacer</Text>
+          </Pressable>
+        )}
+      </View>
+      {locationError && <Banner tone="error" message={locationError} />}
       <Button
-        title="CONFIRMAR PUNTO DE INICIO"
+        title={usingGps ? 'Actualizar ubicación' : 'Usar mi ubicación actual'}
+        accessibilityLabel="USAR MI UBICACIÓN ACTUAL"
+        variant="outline-green"
+        onPress={locate}
+        loading={locating}
+        disabled={saving}
+        icon={<Navigation size={16} color={T.colors.successText} />}
+      />
+      {error && <Banner tone="error" message={error} />}
+      <Button
+        title="Confirmar punto de inicio"
+        accessibilityLabel="CONFIRMAR PUNTO DE INICIO"
         onPress={handleConfirm}
         loading={saving}
-        disabled={!target}
-        icon={<CheckCircle2 size={15} color={AndeanTheme.colors.white} />}
+        disabled={!target || locating}
+        icon={<CheckCircle2 size={17} color={T.colors.white} />}
       />
     </ScrollView>
   );
 };
-
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 12 },
-  mapBlock: {
-    borderRadius: AndeanTheme.borderRadius.lg,
-    overflow: 'hidden',
-  },
-  help: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, lineHeight: 17 },
-  helpStrong: { color: AndeanTheme.colors.ink, fontWeight: '800' },
-  locationWarning: { color: AndeanTheme.colors.errorText, fontSize: 11 },
-  mapPlaceholder: {
+  content: {
+    padding: T.spacing.lg,
+    paddingTop: T.spacing.xl,
+    paddingBottom: T.spacing.xxl,
+    gap: T.spacing.md,
     width: '100%',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    backgroundColor: AndeanTheme.colors.field,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    maxWidth: 720,
+    alignSelf: 'center',
   },
-  muted: { color: AndeanTheme.colors.fieldHint, fontSize: 12 },
+  title: { color: T.colors.ink, fontWeight: '800', fontSize: T.typography.sizes.lg },
+  help: { color: T.colors.inkSecondary, fontSize: 14, lineHeight: 20 },
+  mapBlock: { borderRadius: T.borderRadius.lg, overflow: 'hidden' },
   infoCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    padding: 12,
+    flexWrap: 'wrap',
+    gap: 8,
+    backgroundColor: T.colors.successBg,
+    borderRadius: T.borderRadius.md,
+    padding: 10,
   },
-  infoLabel: { fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: AndeanTheme.colors.fieldHint },
-  infoValue: { color: AndeanTheme.colors.ink, fontSize: 12, marginTop: 2 },
+  info: { flexGrow: 1, gap: 3 },
+  infoLabel: { color: T.colors.cta, fontSize: 14, fontWeight: '700' },
+  infoValue: { color: T.colors.ink, fontSize: 13, fontVariant: ['tabular-nums'] },
+  undo: {
+    minHeight: T.touchTarget,
+    padding: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 8,
+  },
+  pressed: { backgroundColor: T.colors.successBorder },
+  undoText: { fontWeight: '700', color: T.colors.cta, fontSize: 13 },
 });

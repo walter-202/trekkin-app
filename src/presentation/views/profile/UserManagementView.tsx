@@ -7,8 +7,9 @@ import {
   StyleSheet,
   TextInput,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
-import { ShieldCheck, Search, ArrowLeft } from "lucide-react-native";
+import { ShieldCheck, Search, ArrowLeft, X, SearchX } from "lucide-react-native";
 import {
   ListUsersUseCase,
   mergeUniqueUserPages,
@@ -19,7 +20,7 @@ import type { UserProfile } from "../../../core/domain/types";
 import { userProfileService } from "../../../infrastructure/database/userProfileService";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
-import { Banner } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { UserCard } from "./UserCard";
 import { UserDetailView } from "./UserDetailView";
@@ -53,6 +54,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   onBack,
 }) => {
   const { currentUser, isAdmin } = useAuth();
+  const { width } = useWindowDimensions();
+  const [focused, setFocused] = useState(false);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -78,47 +82,51 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     return () => clearTimeout(timer);
   }, [texto]);
 
-  const loadPage = useCallback(async (
-    cursor: UserPageCursor | null,
-    reset: boolean,
-    generation: number,
-  ) => {
-    const requestGuard = requestGuardRef.current;
-    if (!requestGuard.begin(generation)) return;
-    retryRef.current = { cursor, reset };
-    if (reset) setLoading(true);
-    else setLoadingMore(true);
-    setError(null);
-    try {
-      const page = await ListUsersUseCase(
-        { texto: debouncedTexto, state: stateFilter, role: roleFilter },
-        { listUsersPage: (args) => userProfileService.listUsersPage(args) },
-        cursor,
-      );
-      if (!requestGuard.isCurrent(generation)) return;
-      cursorRef.current = page.cursor;
-      setHasMore(page.hasMore);
-      setUsers((current) => {
-        return mergeUniqueUserPages(current, page.users, reset);
-      });
-    } catch (err: unknown) {
-      if (requestGuard.isCurrent(generation)) {
-        const message = err instanceof Error ? err.message : undefined;
-        setError(
-          message ??
-            "No se pudo consultar el listado de usuarios. Reintenta con red.",
+  const loadPage = useCallback(
+    async (
+      cursor: UserPageCursor | null,
+      reset: boolean,
+      generation: number,
+    ) => {
+      const requestGuard = requestGuardRef.current;
+      if (!requestGuard.begin(generation)) return;
+      retryRef.current = { cursor, reset };
+      if (reset) setLoading(true);
+      else setLoadingMore(true);
+      setError(null);
+      try {
+        const page = await ListUsersUseCase(
+          { texto: debouncedTexto, state: stateFilter, role: roleFilter },
+          { listUsersPage: (args) => userProfileService.listUsersPage(args) },
+          cursor,
         );
+        if (!requestGuard.isCurrent(generation)) return;
+        cursorRef.current = page.cursor;
+        setHasMore(page.hasMore);
+        setUsers((current) => {
+          return mergeUniqueUserPages(current, page.users, reset);
+        });
+      } catch (err: unknown) {
+        if (requestGuard.isCurrent(generation)) {
+          const message = err instanceof Error ? err.message : undefined;
+          setError(
+            message ??
+              "No se pudo consultar el listado de usuarios. Reintenta con red.",
+          );
+        }
+      } finally {
+        requestGuard.end(generation);
+        if (requestGuard.isCurrent(generation)) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
-    } finally {
-      requestGuard.end(generation);
-      if (requestGuard.isCurrent(generation)) {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    }
-  }, [debouncedTexto, stateFilter, roleFilter]);
+    },
+    [debouncedTexto, stateFilter, roleFilter],
+  );
 
   useEffect(() => {
+    if (!currentUser || !isAdmin) return;
     const generation = requestGuardRef.current.reset();
     cursorRef.current = null;
     setUsers([]);
@@ -126,7 +134,19 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     setError(null);
     setLoadingMore(false);
     void loadPage(null, true, generation);
-  }, [loadPage, refreshVersion]);
+    return () => {
+      requestGuardRef.current.reset();
+    };
+  }, [loadPage, refreshVersion, currentUser?.uid, isAdmin]);
+
+  const filtering = !!texto || stateFilter !== "all" || roleFilter !== "all";
+  const clearFilters = () => {
+    setTexto("");
+    setDebouncedTexto("");
+    setStateFilter("all");
+    setRoleFilter("all");
+    input.current?.focus();
+  };
 
   const loadNextPage = () => {
     if (!hasMore || loading || loadingMore) return;
@@ -147,7 +167,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
       <View style={styles.guard}>
         <ShieldCheck size={26} color={AndeanTheme.colors.danger} />
         <Text style={styles.guardText}>
-          Sin acceso: este módulo es exclusivo del rol Administrador (T13).
+          La gestión de usuarios requiere permisos de administración.
         </Text>
       </View>
     );
@@ -171,125 +191,96 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
       header={
         <>
           <View style={styles.topBar}>
-            <View style={styles.badge}>
-              <ShieldCheck size={12} color={AndeanTheme.colors.amberLight} />
-              <Text style={styles.badgeText}>GESTIÓN DE USUARIOS</Text>
-            </View>
             {onBack ? (
               <Pressable
                 onPress={onBack}
+                style={({ pressed }) => [styles.back, pressed && styles.pressed]}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Volver al inicio"
               >
-                <ArrowLeft size={18} color={AndeanTheme.colors.textSecondary} />
+                <ArrowLeft size={18} color={AndeanTheme.colors.primaryLight} />
               </Pressable>
             ) : null}
+            <View style={styles.badge}>
+              <ShieldCheck size={12} color={AndeanTheme.colors.amberLight} />
+              <Text style={styles.badgeText}>GESTIÓN DE USUARIOS</Text>
+            </View>
           </View>
           <View style={styles.titleBlock}>
-            <Text style={styles.title}>Usuarios registrados</Text>
-            <Text style={styles.subtitle}>
-              {users.length} usuario{users.length === 1 ? "" : "s"} · la
-              operación se confirma antes de ejecutarse
+            <Text style={styles.title} accessibilityRole="header">Usuarios registrados</Text>
+            <Text style={styles.subtitle} accessibilityLiveRegion="polite">
+              {loading || texto !== debouncedTexto ? "Buscando usuarios…" : error
+                ? "No se pudo completar la consulta."
+                : `${users.length}${hasMore ? "+" : ""} ${users.length === 1 && !hasMore ? "cuenta" : "cuentas"}${filtering ? " con estos filtros" : " en la lista"}`}
             </Text>
           </View>
         </>
       }
-      contentContainerStyle={styles.sheetBody}
     >
-      <View style={styles.controls}>
-        {error ? (
-          <View style={styles.errorRow}>
-            <Banner tone="error" message={error} />
-            <Pressable
-              onPress={retryPage}
-              accessibilityRole="button"
-              accessibilityLabel="Reintentar carga de usuarios"
-            >
-              <Text style={styles.actionText}>Reintentar</Text>
-            </Pressable>
+      <FlatList
+        data={users}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <View style={styles.controls}>
+            {error ? (
+              <View style={styles.errorRow}>
+                <Banner tone="error" message={error} />
+                <Pressable
+                  onPress={retryPage}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reintentar carga de usuarios"
+                >
+                  <Text style={styles.actionText}>Reintentar</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <View style={[styles.search, focused && styles.focus]}>
+              <Search size={18} color={AndeanTheme.colors.fieldIcon} />
+              <TextInput ref={input}
+                style={[sheetStyles.searchInput, styles.input]}
+                value={texto} maxLength={80} autoCorrect={false} autoCapitalize="none"
+                onChangeText={setTexto} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+                placeholder="Nombre, alias o correo"
+                placeholderTextColor={AndeanTheme.colors.fieldHint}
+                returnKeyType="search" accessibilityLabel="Buscar usuarios"
+              />
+              {texto ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Limpiar búsqueda de usuarios"
+                  onPress={() => { setTexto(""); setDebouncedTexto(""); input.current?.focus(); }}
+                  style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
+                  <X size={18} color={AndeanTheme.colors.inkSecondary} />
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={[styles.filters, width >= 720 && styles.sideBySide]}>
+              <UserFilter name="Estado" options={STATE_FILTERS} value={stateFilter} onSelect={setStateFilter} />
+              <UserFilter name="Rol" options={ROLE_FILTERS} value={roleFilter} onSelect={setRoleFilter} />
+            </View>
           </View>
-        ) : null}
-
-        <View style={sheetStyles.searchRow}>
-          <Search size={16} color={AndeanTheme.colors.fieldIcon} />
-          <TextInput
-            style={sheetStyles.searchInput}
-            value={texto}
-            onChangeText={setTexto}
-            placeholder="Buscar por nombre, alias o correo…"
-            placeholderTextColor={AndeanTheme.colors.fieldHint}
-            returnKeyType="search"
-            accessibilityLabel="Buscar usuarios"
-          />
-        </View>
-
-        <View style={sheetStyles.chips}>
-          {STATE_FILTERS.map((f) => (
-            <Pressable
-              key={f.key}
-              onPress={() => setStateFilter(f.key)}
-              style={[
-                sheetStyles.chip,
-                stateFilter === f.key && sheetStyles.chipActive,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Filtrar por estado: ${f.label}`}
-              accessibilityState={{ selected: stateFilter === f.key }}
-            >
-              <Text
-                style={[
-                  sheetStyles.chipText,
-                  stateFilter === f.key && sheetStyles.chipTextActive,
-                ]}
-              >
-                {f.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <View style={sheetStyles.chips}>
-          {ROLE_FILTERS.map((f) => (
-            <Pressable
-              key={f.key}
-              onPress={() => setRoleFilter(f.key)}
-              style={[
-                sheetStyles.chip,
-                roleFilter === f.key && sheetStyles.chipActive,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Filtrar por rol: ${f.label}`}
-              accessibilityState={{ selected: roleFilter === f.key }}
-            >
-              <Text
-                style={[
-                  sheetStyles.chipText,
-                  roleFilter === f.key && sheetStyles.chipTextActive,
-                ]}
-              >
-                {f.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
-          <Text style={sheetStyles.muted}>Cargando usuarios registrados…</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={users}
-          keyExtractor={(item) => item.uid}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
+        }
+        keyExtractor={(item) => item.uid}
+        contentContainerStyle={styles.list}
+        ListEmptyComponent={
+          loading ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={AndeanTheme.colors.cta} />
+              <Text style={sheetStyles.muted}>Cargando usuarios…</Text>
+            </View>
+          ) : error ? undefined : (
             <View style={styles.empty}>
-              <Text style={sheetStyles.muted}>
-                Sin usuarios que coincidan con los criterios.
+              <SearchX size={29} color={AndeanTheme.colors.fieldIcon} />
+              <Text style={styles.emptyTitle} accessibilityLiveRegion="polite">
+                {hasMore ? "Sin coincidencias en esta página" : filtering ? "No encontramos usuarios" : "Aún no hay cuentas"}
               </Text>
+              {filtering && !hasMore ? (
+                <>
+                  <Text style={styles.emptyCopy}>Prueba con otro nombre o amplía los filtros.</Text>
+                  <Button title="Limpiar filtros" accessibilityLabel="Limpiar filtros de usuarios"
+                    onPress={clearFilters} variant="outline-green" />
+                </>
+              ) : null}
               {hasMore ? (
                 loadingMore ? (
                   <View
@@ -315,57 +306,92 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                 )
               ) : null}
             </View>
-          }
-          ListFooterComponent={
-            users.length > 0 ? (
-              <View style={styles.footer}>
-                {hasMore ? (
-                  loadingMore ? (
-                    <View
-                      style={styles.loadingMore}
-                      accessible
-                      accessibilityLabel="Cargando más usuarios"
-                    >
-                      <ActivityIndicator
-                        color={AndeanTheme.colors.primaryDark}
-                      />
-                      <Text style={sheetStyles.muted}>
-                        Cargando más usuarios…
-                      </Text>
-                    </View>
-                  ) : (
-                    <Pressable
-                      onPress={loadNextPage}
-                      accessibilityRole="button"
-                      accessibilityLabel="Cargar más usuarios"
-                    >
-                      <Text style={styles.actionText}>
-                        Cargar más usuarios
-                      </Text>
-                    </Pressable>
-                  )
-                ) : (
-                  <Text
-                    style={sheetStyles.muted}
-                    accessibilityRole="text"
-                    accessibilityLabel="Fin de la lista de usuarios"
+          )
+        }
+        ListFooterComponent={
+          users.length > 0 ? (
+            <View style={styles.footer}>
+              {hasMore ? (
+                loadingMore ? (
+                  <View
+                    style={styles.loadingMore}
+                    accessible
+                    accessibilityLabel="Cargando más usuarios"
                   >
-                    Llegaste al final de la lista.
-                  </Text>
-                )}
-              </View>
-            ) : undefined
-          }
-          renderItem={({ item }) => (
-            <UserCard user={item} onPress={() => setSelectedId(item.uid)} />
-          )}
-        />
-      )}
+                    <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
+                    <Text style={sheetStyles.muted}>
+                      Cargando más usuarios…
+                    </Text>
+                  </View>
+                ) : (
+                  <Pressable
+                    onPress={loadNextPage}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cargar más usuarios"
+                  >
+                    <Text style={styles.actionText}>Cargar más usuarios</Text>
+                  </Pressable>
+                )
+              ) : (
+                <Text
+                  style={sheetStyles.muted}
+                  accessibilityRole="text"
+                  accessibilityLabel="Fin de la lista de usuarios"
+                >
+                  Llegaste al final de la lista.
+                </Text>
+              )}
+            </View>
+          ) : undefined
+        }
+        renderItem={({ item }) => (
+          <UserCard user={item} onPress={() => setSelectedId(item.uid)} />
+        )}
+      />
     </ScreenShell>
   );
 };
 
+function UserFilter<T extends string>({ name, options, value, onSelect }: {
+  name: string;
+  options: Array<{ key: T; label: string }>;
+  value: T;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <View style={styles.group}>
+      <Text style={sheetStyles.fieldLabel}>{name}</Text>
+      <View style={styles.choices}>
+        {options.map(({ key, label }) => (
+          <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: value === key }}
+            accessibilityLabel={`Filtrar por ${name.toLowerCase()}: ${label}`}
+            onPress={() => onSelect(key)}
+            style={({ pressed }) => [styles.option, value === key && styles.chosen, pressed && styles.pressed]}>
+            <Text style={[styles.optionText, value === key && styles.chosenText]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const { colors, spacing, borderRadius, touchTarget, typography: { sizes } } = AndeanTheme;
 const styles = StyleSheet.create({
+  search: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.field, borderRadius: borderRadius.md, borderWidth: 2, borderColor: colors.fieldBorder, paddingLeft: spacing.md, paddingRight: spacing.xs },
+  input: { minHeight: touchTarget, minWidth: 0, outlineWidth: 0 },
+  focus: { borderColor: colors.focus },
+  clear: { minHeight: touchTarget, minWidth: touchTarget, justifyContent: "center", alignItems: "center" },
+  filters: { gap: spacing.md },
+  sideBySide: { flexDirection: "row" },
+  group: { gap: spacing.xs, flexGrow: 1 },
+  choices: { flexDirection: "row", backgroundColor: colors.field, borderRadius: borderRadius.md, borderWidth: 1, borderColor: colors.fieldBorder },
+  option: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: touchTarget, borderRadius: borderRadius.md },
+  optionText: { fontSize: 12, color: colors.inkSecondary, textAlign: "center", fontWeight: "700" },
+  chosen: { backgroundColor: colors.cta },
+  chosenText: { color: colors.white },
+  pressed: { opacity: 0.75 },
+  emptyTitle: { fontWeight: "800", color: colors.ink, fontSize: sizes.lg, textAlign: "center" },
+  emptyCopy: { fontSize: sizes.sm, textAlign: "center", color: colors.inkSecondary, marginBottom: spacing.sm },
   guard: {
     flex: 1,
     backgroundColor: AndeanTheme.colors.background,
@@ -383,16 +409,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 24,
+    marginBottom: spacing.xs,
   },
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
     gap: 6,
-    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.3)",
+    borderColor: colors.borderLight,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: AndeanTheme.borderRadius.full,
@@ -416,12 +441,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
   },
-  sheetBody: {
-    paddingTop: 20,
-    gap: 12,
+
+  back: {
+    width: AndeanTheme.touchTarget,
+    borderRadius: AndeanTheme.borderRadius.md,
+    backgroundColor: AndeanTheme.colors.card,
+    height: AndeanTheme.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
   },
   controls: {
-    gap: 12,
+    gap: AndeanTheme.spacing.sm,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm,
   },
   center: {
     alignItems: "center",
@@ -430,19 +462,24 @@ const styles = StyleSheet.create({
     paddingVertical: 32,
   },
   list: {
+    paddingHorizontal: AndeanTheme.spacing.lg,
+    maxWidth: 740,
+    width: "100%",
+    alignSelf: "center",
     gap: 10,
     paddingBottom: 32,
     flexGrow: 1,
   },
-  empty: { paddingVertical: 32, gap: 8 },
+  empty: { paddingVertical: spacing.lg, gap: spacing.sm, alignItems: "center" },
   footer: { alignItems: "center", paddingVertical: 16 },
   loadingMore: { alignItems: "center", gap: 6 },
   errorRow: { gap: 8 },
   actionText: {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontSize: 13,
     fontWeight: "700",
     textAlign: "center",
-    paddingVertical: 8,
+    minHeight: touchTarget,
+    paddingVertical: spacing.lg,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -20,7 +20,7 @@ import { userProfileService } from "../../../infrastructure/database/userProfile
 import { accountLogService } from "../../../infrastructure/database/accountLogService";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
-import { Banner } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 import { formatDate } from "../../utils/format";
@@ -74,6 +74,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const [success, setSuccess] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PendingAction | null>(null);
   const [acting, setActing] = useState(false);
+  const pending = useRef(false);
   const [logs, setLogs] = useState<AccountLogEntry[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState<string | null>(null);
@@ -119,7 +120,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
   const isSelf = currentUser !== null && currentUser.uid === userId;
 
   const executeAction = useCallback(async () => {
-    if (!confirm || !currentUser || !user) return;
+    if (pending.current || !confirm || !currentUser || !user || currentUser.uid === user.uid) return;
+    pending.current = true;
     setActing(true);
     setError(null);
     setSuccess(null);
@@ -133,7 +135,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
         uid: string,
         updates: Partial<UserProfile>,
         entry: AccountLogEntry,
-      ) => userProfileService.applyAdminUserMutationWithLog(uid, updates, entry),
+      ) =>
+        userProfileService.applyAdminUserMutationWithLog(uid, updates, entry),
     };
     try {
       if (confirm.type === "block") {
@@ -155,9 +158,11 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       setSuccess(successMessageFor(confirm, user.displayName));
       setConfirm(null);
       await load();
-    } catch (err: any) {
-      setError(err?.message ?? "No se pudo completar la operación.");
+    } catch (err: unknown) {
+      setConfirm(null);
+      setError(err instanceof Error ? err.message : "No se pudo completar la operación.");
     } finally {
+      pending.current = false;
       setActing(false);
     }
   }, [confirm, currentUser, user, load]);
@@ -192,6 +197,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
     return (
       <View style={styles.center}>
         <Banner tone="error" message={error ?? "Usuario no encontrado."} />
+        <Button title="Reintentar" onPress={load} />
         <Pressable
           onPress={onBack}
           style={styles.backBtn}
@@ -214,7 +220,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
             <Pressable
               onPress={onBack}
               hitSlop={8}
-              style={styles.link}
+              style={({ pressed }) => [styles.link, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Volver a la lista de usuarios"
             >
@@ -227,8 +233,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
             </View>
           </View>
           <View style={styles.identity}>
-            <Text style={styles.title}>{user.displayName}</Text>
-            <Text style={styles.handle}>@{handle}</Text>
+            <Text style={styles.title} numberOfLines={2} accessibilityRole="header">{user.displayName}</Text>
+            <Text style={styles.handle} numberOfLines={1}>@{handle}</Text>
           </View>
         </>
       }
@@ -239,6 +245,13 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       <Text style={sheetStyles.sectionTitle}>Información de la cuenta</Text>
       <View style={sheetStyles.card}>
         <InfoRow label="Correo electrónico" value={user.email} />
+        <View style={sheetStyles.divider} />
+        <InfoRow label="ID de usuario" value={user.uid} />
+        <View style={sheetStyles.divider} />
+        <InfoRow
+          label="Registro"
+          value={user.createdAt ? formatDate(user.createdAt) : "Sin fecha"}
+        />
         <View style={sheetStyles.divider} />
         <InfoRow
           label="Rol actual"
@@ -254,8 +267,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       {isSelf ? (
         <View style={styles.selfNote}>
           <Text style={styles.selfNoteText}>
-            Estás viendo tu propia cuenta: no puedes bloquearte ni cambiarte el
-            rol.
+            Esta es tu cuenta. Solo otro administrador puede cambiar tu rol o bloquear tu acceso.
           </Text>
         </View>
       ) : (
@@ -269,7 +281,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                   key={opt.role}
                   onPress={() => setConfirm({ type: "role", role: opt.role })}
                   disabled={active}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel={`Asignar rol ${opt.label}`}
                   accessibilityState={{ selected: active, disabled: active }}
@@ -289,8 +301,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
               onPress={() =>
                 setConfirm({ type: user.isBlocked ? "unblock" : "block" })
               }
-              style={[
-                styles.actionBtn,
+              style={({ pressed }) => [
+                styles.actionBtn, pressed && styles.pressed,
                 user.isBlocked ? styles.unblockBtn : styles.blockBtn,
               ]}
               accessibilityRole="button"
@@ -301,9 +313,9 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
               {user.isBlocked ? (
                 <LockOpen size={16} color={AndeanTheme.colors.white} />
               ) : (
-                <Lock size={16} color={AndeanTheme.colors.white} />
+                <Lock size={16} color={AndeanTheme.colors.errorText} />
               )}
-              <Text style={styles.actionBtnText}>
+              <Text style={[styles.actionBtnText, !user.isBlocked && styles.dangerText]}>
                 {user.isBlocked ? "Desbloquear cuenta" : "Bloquear cuenta"}
               </Text>
             </Pressable>
@@ -315,12 +327,16 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       <View style={sheetStyles.card}>
         {logsLoading ? (
           <View style={styles.logsState}>
-            <ActivityIndicator color={AndeanTheme.colors.primaryDark} size="small" />
+            <ActivityIndicator
+              color={AndeanTheme.colors.primaryDark}
+              size="small"
+            />
             <Text style={sheetStyles.muted}>Cargando auditoría…</Text>
           </View>
         ) : logsError ? (
           <View style={styles.logsErrorWrap}>
             <Banner tone="error" message={logsError} />
+            <Button title="Reintentar historial" variant="outline-muted" onPress={loadLogs} />
           </View>
         ) : logs.length === 0 ? (
           <View style={styles.logsState}>
@@ -338,11 +354,11 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                     {ACTION_LABEL[entry.action]}
                   </Text>
                   <Text style={styles.logDate}>
-                    {formatDate(entry.createdAt)}
+                    {formatDate(entry.createdAt)} · {new Date(entry.createdAt).toLocaleTimeString("es-BO", { hour: "2-digit", minute: "2-digit", hour12: false })}
                   </Text>
                 </View>
                 <Text style={styles.logMeta}>
-                  Por: {entry.actorName || entry.actorId}
+                  {entry.actorName || entry.actorId}
                   {entry.action === "role_change" &&
                   entry.previousRole &&
                   entry.newRole
@@ -383,16 +399,18 @@ const InfoRow: React.FC<{ label: string; value: string }> = ({
 }) => (
   <View style={styles.infoRow}>
     <Text style={styles.infoLabel}>{label}</Text>
-    <Text style={styles.infoValue} numberOfLines={1}>
+    <Text style={styles.infoValue} selectable>
       {value}
     </Text>
   </View>
 );
 
 const styles = StyleSheet.create({
+  pressed: { opacity: 0.72 },
+  dangerText: { color: AndeanTheme.colors.errorText },
   center: {
     flex: 1,
-    backgroundColor: AndeanTheme.colors.background,
+    backgroundColor: AndeanTheme.colors.sheet,
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
@@ -402,9 +420,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 24,
+    marginBottom: AndeanTheme.spacing.sm,
   },
-  link: { flexDirection: "row", alignItems: "center", gap: 6 },
+  link: {
+    minHeight: AndeanTheme.touchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   linkText: {
     color: AndeanTheme.colors.primaryLight,
     fontSize: 12,
@@ -414,9 +437,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    backgroundColor: AndeanTheme.colors.card,
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.3)",
+    borderColor: AndeanTheme.colors.borderLight,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: AndeanTheme.borderRadius.full,
@@ -442,8 +465,9 @@ const styles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
-    gap: 12,
+    gap: 5,
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
@@ -453,10 +477,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     flexShrink: 1,
-    textAlign: "right",
+    textAlign: "left",
   },
   chips: { flexDirection: "row", gap: 8 },
   chip: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     flex: 1,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
@@ -474,17 +500,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
   },
-  chipTextActive: { color: AndeanTheme.colors.primaryDark },
+  chipTextActive: { color: AndeanTheme.colors.successText },
   actionBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    height: 48,
+    minHeight: 48,
     borderRadius: AndeanTheme.borderRadius.md,
   },
-  blockBtn: { backgroundColor: AndeanTheme.colors.dangerDark },
-  unblockBtn: { backgroundColor: AndeanTheme.colors.primaryDark },
+  blockBtn: { backgroundColor: AndeanTheme.colors.errorBg, borderWidth: 1, borderColor: AndeanTheme.colors.errorBorder },
+  unblockBtn: { backgroundColor: AndeanTheme.colors.cta },
   actionBtnText: {
     color: AndeanTheme.colors.white,
     fontSize: 13,
@@ -503,6 +529,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   backBtn: {
+    minHeight: AndeanTheme.touchTarget,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     backgroundColor: AndeanTheme.colors.sheet,
@@ -541,6 +568,6 @@ const styles = StyleSheet.create({
   },
   logMeta: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
+    fontSize: 13,
   },
 });

@@ -1,0 +1,87 @@
+# Regresión pública de Trekkin
+
+La prueba usa un perfil de Chromium nuevo y el catálogo público real. Necesita conexión y una primera ruta publicada con dificultad, distancia y duración. Lee los datos de la tarjeta para elegir filtros compatibles e incompatibles. No envía formularios, inicia sesión, descarga mapas ni modifica datos remotos.
+
+Con Python 3.10 o superior, instala Playwright en un entorno separado de la app.
+
+```sh
+python3 -m venv /tmp/trekkin-qa
+. /tmp/trekkin-qa/bin/activate
+python -m pip install playwright
+python -m playwright install chromium
+```
+
+Si ya tienes Chromium, omite la última línea y usa `--chromium /usr/bin/chromium` al ejecutar la prueba.
+
+Desde la raíz del proyecto, inicia Expo Web con `npm run web -- --port 8094` si aún no está activo. En otra terminal ejecuta
+
+```sh
+/tmp/trekkin-qa/bin/python scripts/qa/public_flow.py
+```
+
+Puedes elegir otro servidor y guardar capturas fuera del repositorio.
+
+```sh
+/tmp/trekkin-qa/bin/python scripts/qa/public_flow.py \
+  --url http://localhost:8094/ --screenshots /tmp/trekkin-evidencias
+```
+
+La prueba verifica búsqueda, filtros, detalle, acceso para compartir, registro y retorno como visitante. También cubre la recuperación tras una búsqueda vacía, el menú y la navegación a Descargas. Mide controles de al menos 44 × 44 px a 320, 390 y 1280 px de ancho. Con dos o más rutas comprueba la segunda columna en escritorio. Un fallo devuelve un código distinto de cero.
+
+## Recorrido de campo con los emuladores
+
+`field_flow.py` utiliza Chromium, una cuenta ficticia de prueba y el paquete de Obrajes. Crea una actividad en el entorno local. El navegador restringe las solicitudes a localhost y 127.0.0.1.
+
+1. Prepara una copia de QA que apunte exclusivamente a los emuladores con Auth en 9099, Firestore en 8180 y Storage en 9199. Carga una cuenta `@example.test`, su perfil y la ruta publicada «Conexión UNANDES — UCB Obrajes» con sus archivos y manifiesto válidos.
+2. Desde esa copia, ejecuta `npm run export:web` y sirve la raíz estática con `python -m http.server 8140 --directory dist --bind 127.0.0.1`. El servidor de desarrollo de Metro carece de arranque en frío sin red.
+3. Define `TREKKIN_TEST_EMAIL` y `TREKKIN_TEST_PASSWORD` en el entorno con la cuenta del emulador. En otra terminal ejecuta
+
+```sh
+python scripts/qa/field_flow.py --port 8140 --screenshots /tmp/trekkin-campo --chromium /usr/bin/chromium
+```
+
+El script reinicia el navegador con su perfil temporal, verifica la respuesta del service worker, abre el mapa local, comprueba que zoom y arrastre cambian el lienzo, registra posiciones simuladas y exporta el GPX antes de reconectar. Comprueba una sola subida a Storage y vuelve al catálogo. Guarda las capturas y el archivo en el directorio indicado. La documentación de pruebas de campo detalla los escenarios complementarios.
+
+## Navegación, recuperación y enlaces estáticos
+
+Con la misma exportación local y las variables de cuenta de prueba anteriores, ejecuta cada comando con un usuario de pruebas dedicado. El primer guion graba una actividad en el emulador. El segundo solo necesita la ruta publicada de Obrajes.
+
+```sh
+python scripts/qa/activity_flow.py --port 8140 --chromium /usr/bin/chromium --screenshots /tmp/trekkin-actividad
+python scripts/qa/shared_flow.py --port 8140 --chromium /usr/bin/chromium
+```
+
+El primer guion corta el acceso a los proveedores externos para probar el esquema del trazado y el reintento de mapa. Sale de la grabación y vuelve desde el aviso en curso y en pausa, fuerza el rechazo de la primera subida local y recupera el GPX en un contexto limpio. Verifica los dos segmentos y compara los bytes del archivo original, el recuperado de Storage y el exportado desde el historial.
+
+El segundo guion copia un enlace de una ruta publicada, abre el portapapeles en una sesión limpia y vuelve a compartir tras el acceso. Comprueba que al salir se limpia la dirección y que funcionan la recarga y el botón Atrás. Los dos guiones restringen las peticiones del navegador a localhost y 127.0.0.1.
+
+## Android e iOS
+
+Estos guiones usan Python 3 sin paquetes externos. Ejecuta el primero desde la raíz del proyecto con `ANDROID_HOME` y Java configurados. Comprueba la firma, la alineación de archivos nativos a 16 KiB, el paquete, el manifiesto, las arquitecturas y la ausencia de indicadores del proyecto local de pruebas en el bundle. La alineación del ZIP por sí sola no acredita compatibilidad del código nativo con todos los tamaños de página.
+
+```sh
+python scripts/qa/check_apk.py /ruta/Trekkin-Android.apk
+python scripts/qa/check_prebuild.py . /ruta/al/proyecto-generado/ios
+```
+
+Para la segunda comprobación se necesita el proyecto generado con `npx expo prebuild --platform ios --no-install` en una copia del repositorio con dependencias instaladas. Inspecciona el proyecto, Info.plist y el módulo de cámara de Expo. La compilación y la ejecución iOS requieren Xcode.
+
+En un emulador Android propio con Google Play Services o en AOSP sin ellos, abre Trekkin e inicia una grabación de prueba con ubicación precisa y permiso permanente. Verifica que aparece el indicador de segundo plano. El guion apaga la pantalla, comprueba que el servicio de Expo o de Trekkin siga en primer plano, envía coordenadas de prueba y despierta la pantalla. Conserva las evidencias en una carpeta nueva. Exporta el GPX desde la actividad y contrástalo con el registro de esa misma ejecución.
+
+```sh
+python scripts/qa/background_avd.py --serial emulator-5554 --out /tmp/trekkin-avd
+python scripts/qa/background_avd.py --gpx /ruta/a/recorrido.gpx --out /tmp/trekkin-avd
+```
+
+El segundo comando requiere al menos dos posiciones interiores distintas registradas durante el bloqueo. Verifica la sincronía del reloj del emulador y del host. Para pruebas de autonomía y continuidad en teléfonos consulta [la guía de GPS](../../docs/BACKGROUND_GPS.md).
+
+### Comprobar el mapa vectorial de respaldo
+
+El caso mínimo fabrica una tesela vectorial en memoria y comprueba su proyección, el control de rangos, la ausencia de cobertura y los errores de lectura. Para incluir los paquetes de referencia, indica el directorio con los cinco subdirectorios `route-*`, cada uno con `basemap.pmtiles` y `route.gpx`.
+
+```sh
+npx tsx src/tests/offline_map_fallback.test.ts
+TREKKIN_TEST_PMTILES_DIR=/ruta/a/paquetes npx tsx src/tests/offline_map_fallback.test.ts
+```
+
+En Android, descarga una ruta, fuerza el cierre de la aplicación y activa el modo avión. Desactiva también wifi y quita las redirecciones de ADB usadas por los emuladores de Firebase. Al abrir la descarga en una WebView sin soporte para WebGL, comprueba el encuadre de inicio y fin y la atribución del fondo. Acerca, arrastra, toca una calle para consultar sus coordenadas y vuelve a centrar. Valida que los cambios de encuadre redibujan las calles desde el archivo local. Si no se leen las teselas, el estado cambia a solo trazado.

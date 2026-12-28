@@ -337,10 +337,17 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
   require.cache[require.resolve('../infrastructure/persistence/storage')] = {
     exports: { appStorage: mockStorage },
   } as NodeJS.Module;
+  let failRemote = true;
   require.cache[require.resolve('../infrastructure/database/routeService')] = {
-    exports: { routeService: {} },
+    exports: {
+      routeService: {
+        createDraft: async () => {
+          if (failRemote) throw new Error('offline');
+        },
+      },
+    },
   } as NodeJS.Module;
-  const { usePlanStore } =
+  const { usePlanStore, hasPendingPlanChanges } =
     require('../infrastructure/persistence/usePlanStore') as typeof import('../infrastructure/persistence/usePlanStore');
   usePlanStore.setState({
     plan: makePlan({
@@ -369,6 +376,22 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
       afterClear === 0 &&
       persistedClear.waypoints.length === 0,
     `moved=(${moved?.lat},${moved?.lng}) afterUndo=${afterUndo} afterClear=${afterClear}`,
+  );
+
+  usePlanStore.setState({ plan: makePlan({ id: '', startPointConfirmed: true, status: 'ready_for_gps' }) });
+  usePlanStore.getState().setPlanMeta({ startPoint: { lat: -16.52, lng: -68.12 } });
+  const edited = usePlanStore.getState().plan;
+  const first = await usePlanStore.getState().saveDraft();
+  const pending = usePlanStore.getState().plan;
+  failRemote = false;
+  const retry = await usePlanStore.getState().updatePlan();
+  const synced = usePlanStore.getState().plan;
+  recordTest(
+    'Mover la salida requiere confirmarla otra vez y el reintento conserva el identificador local',
+    !edited?.startPointConfirmed && edited?.status === 'planning' &&
+      !first && !!pending?.pendingCreate && hasPendingPlanChanges(pending) &&
+      retry && synced?.id === pending.id && !hasPendingPlanChanges(synced),
+    `first=${first} retry=${retry}`,
   );
 
   return results;

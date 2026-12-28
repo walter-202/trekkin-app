@@ -1,121 +1,57 @@
 import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
-import { User } from "lucide-react-native";
+import { ChevronRight } from "lucide-react-native";
 import type { UserProfile } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
 
-const roleLabel: Record<UserProfile["role"], string> = {
-  user: "Usuario",
-  admin: "Administrador",
-};
-
-/**
- * HU-10 C2 — Tarjeta resumen de un usuario (nombre, @alias, correo, rol y estado).
- * Colocalizada en `views/profile/` (un solo uso); sin lógica de negocio.
- * Hoja clara: fondo sheet, bordes fieldBorder, pills de estado.
- */
 export const UserCard: React.FC<{
   user: UserProfile;
   onPress: () => void;
 }> = ({ user, onPress }) => {
   const blocked = user.isBlocked;
-  const handle = user.username ?? user.email.split("@")[0];
-
+  const handle = user.username || user.email.split("@")[0];
+  const admin = user.role === "admin";
+  const role = admin ? "Administrador" : "Usuario";
+  const state = blocked ? "Bloqueado" : "Activo";
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
       accessibilityRole="button"
+      accessibilityHint={`${handle}, ${role}, ${state}`}
       accessibilityLabel={`Ver detalle de ${user.displayName}`}
     >
-      <View style={styles.avatar}>
-        <User size={16} color={AndeanTheme.colors.fieldIcon} />
+      <View style={[styles.avatar, admin && styles.adminAvatar]}>
+        <Text style={[styles.initial, admin && styles.admin]}>{user.displayName.charAt(0).toUpperCase()}</Text>
       </View>
       <View style={styles.body}>
-        <Text style={styles.name} numberOfLines={1}>
-          {user.displayName}
-        </Text>
-        <Text style={styles.handle} numberOfLines={1}>
-          @{handle}
-        </Text>
-        <Text style={styles.email} numberOfLines={1}>
-          {user.email}
-        </Text>
-      </View>
-      <View style={styles.tags}>
-        <View style={styles.roleBadge}>
-          <Text style={styles.roleText}>{roleLabel[user.role]}</Text>
-        </View>
-        <View style={[styles.statePill, blocked && styles.statePillBlocked]}>
-          <Text style={[styles.stateText, blocked && styles.stateTextBlocked]}>
-            {blocked ? "Bloqueado" : "Activo"}
-          </Text>
+        <Text style={styles.name} numberOfLines={1}>{user.displayName}</Text>
+        <Text style={styles.alias} numberOfLines={1}>@{handle}</Text>
+        <Text style={styles.email} numberOfLines={1}>{user.email}</Text>
+        <View style={styles.meta}>
+          <Text style={[styles.role, admin && styles.admin]}>{role}</Text>
+          <Text style={[styles.status, blocked && styles.blocked]}>{state}</Text>
         </View>
       </View>
+      <ChevronRight size={18} color={colors.fieldIcon} />
     </Pressable>
   );
 };
-
+const { colors, borderRadius, spacing, typography: { sizes } } = AndeanTheme;
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: AndeanTheme.colors.sheet,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: AndeanTheme.borderRadius.lg,
-    padding: AndeanTheme.spacing.md,
-  },
-  pressed: { opacity: 0.85 },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: AndeanTheme.borderRadius.full,
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  body: { flex: 1 },
-  name: { color: AndeanTheme.colors.ink, fontSize: 14, fontWeight: "800" },
-  handle: { color: AndeanTheme.colors.inkSecondary, fontSize: 11 },
-  email: { color: AndeanTheme.colors.fieldHint, fontSize: 10 },
-  tags: { alignItems: "flex-end", gap: 6 },
-  roleBadge: {
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: AndeanTheme.borderRadius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  roleText: {
-    color: AndeanTheme.colors.amber,
-    fontSize: 10,
-    fontWeight: "800",
-  },
-  statePill: {
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.successBorder,
-    backgroundColor: AndeanTheme.colors.successBg,
-    borderRadius: AndeanTheme.borderRadius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  statePillBlocked: {
-    borderColor: AndeanTheme.colors.errorBorder,
-    backgroundColor: AndeanTheme.colors.errorBg,
-  },
-  stateText: {
-    color: AndeanTheme.colors.successText,
-    fontSize: 10,
-    fontWeight: "800",
-  },
-  stateTextBlocked: {
-    color: AndeanTheme.colors.errorText,
-    fontSize: 10,
-    fontWeight: "800",
-  },
+  card: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.sheet,
+    borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: borderRadius.lg, padding: spacing.md },
+  pressed: { backgroundColor: colors.successBg, borderColor: colors.focus },
+  avatar: { width: 38, height: 38, alignSelf: "flex-start", borderRadius: borderRadius.full, backgroundColor: colors.successBg, alignItems: "center", justifyContent: "center" },
+  initial: { color: colors.successText, fontSize: sizes.md, fontWeight: "800" },
+  adminAvatar: { backgroundColor: colors.warningBg },
+  body: { flex: 1, minWidth: 0, gap: spacing.xs },
+  name: { color: colors.ink, fontSize: sizes.md, fontWeight: "800" },
+  alias: { color: colors.inkSecondary, fontSize: sizes.sm },
+  email: { color: colors.fieldHint, fontSize: sizes.sm },
+  meta: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.sm },
+  role: { color: colors.inkSecondary, fontSize: sizes.sm, fontWeight: "700" },
+  admin: { color: colors.warningText },
+  status: { color: colors.successText, backgroundColor: colors.successBg, fontSize: 12, fontWeight: "700", borderRadius: borderRadius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  blocked: { color: colors.errorText, backgroundColor: colors.errorBg },
 });

@@ -1,3 +1,4 @@
+import { visitCheckpoint } from "../core/application/activity/VisitCheckpoint.usecase";
 /**
  * Automated Acceptance Test Suite: HU-06 (Realizar una ruta existente)
  * Clean Architecture — Dominio puro + Casos de Uso con puertos inyectados.
@@ -360,6 +361,21 @@ async function runActivityAcceptanceTests(): Promise<TestResult[]> {
     "Segundo begin lanzó error",
   );
 
+  const manual = visitCheckpoint(began, routeFixture.checkpoints[0].id);
+  recordTest(
+    "Visita manual sin duplicar paradas ni inventar posiciones",
+    manual.completedCheckpoints.length === 1 && began.completedCheckpoints.length === 0 &&
+      manual.recordedPoints.length === 0 && visitCheckpoint(manual, routeFixture.checkpoints[0].id) === manual,
+    "La visita se confirma una vez",
+  );
+  recordTest(
+    "La visita exige grabación activa y una parada de la ruta",
+    [() => visitCheckpoint(readyActivity, routeFixture.checkpoints[0].id),
+      () => visitCheckpoint(began, "unknown"),
+      () => visitCheckpoint({ ...began, phase: "paused" }, routeFixture.checkpoints[0].id)]
+      .every(run => { try { run(); return false; } catch { return true; } }),
+    "Se rechazan visitas inválidas",
+  );
   // RecordPoint: filtra, marca checkpoints y rechaza puntos en pausa.
   const point1 = pointInput(routeFixture.waypoints[0]);
   const viaCheckpoint = pointInput(routeFixture.checkpoints[0]);

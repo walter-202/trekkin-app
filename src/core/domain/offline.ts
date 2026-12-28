@@ -234,33 +234,28 @@ export interface OfflineArtifactCheck {
  */
 export function verifyOfflineArtifactBytes(check: OfflineArtifactCheck): void {
   const { kind, expectedByteSize, actualByteSize } = check;
-  const isBundledPmtiles =
-    kind === "pmtiles" &&
-    Boolean(check.isBundledCopy) &&
-    !check.isLocalFallback;
+  if (check.isLocalFallback) {
+    throw new Error(
+      kind === "gpx"
+        ? "Se requiere el GPX publicado para descargar el trazado."
+        : "El mapa offline no está publicado en el servidor para esta ruta.",
+    );
+  }
+  const isBundledPmtiles = kind === "pmtiles" && Boolean(check.isBundledCopy);
+  const approximateSize = kind === "pmtiles" && Boolean(check.allowApproximateSize);
   if (!Number.isInteger(actualByteSize) || actualByteSize <= 0) {
     throw new Error(`El archivo ${kind} está vacío o incompleto.`);
   }
   if (
-    !check.isLocalFallback &&
     !isBundledPmtiles &&
-    !check.allowApproximateSize &&
+    !approximateSize &&
     actualByteSize !== expectedByteSize
   ) {
     throw new Error(
       `El tamaño de ${kind} no coincide (esperado ${expectedByteSize}, recibido ${actualByteSize}).`,
     );
   }
-  if (
-    check.allowApproximateSize &&
-    kind === "pmtiles" &&
-    actualByteSize < MIN_OFFLINE_PMTILES_BYTES
-  ) {
-    throw new Error(
-      `El archivo de mapa es demasiado pequeño (${actualByteSize} bytes). La descarga está incompleta.`,
-    );
-  }
-  if (!check.isLocalFallback && !isBundledPmtiles && check.expectedSha256) {
+  if (!isBundledPmtiles && check.expectedSha256) {
     if (!check.actualSha256) {
       throw new Error(`No se pudo verificar el SHA-256 del artefacto ${kind}.`);
     }
@@ -269,11 +264,6 @@ export function verifyOfflineArtifactBytes(check: OfflineArtifactCheck): void {
     }
   }
   if (kind === "pmtiles") {
-    if (check.isLocalFallback) {
-      throw new Error(
-        "El mapa offline no está publicado en el servidor para esta ruta.",
-      );
-    }
     if (actualByteSize < MIN_OFFLINE_PMTILES_BYTES) {
       throw new Error(
         `El archivo de mapa es demasiado pequeño (${actualByteSize} bytes). La descarga está incompleta.`,

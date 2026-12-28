@@ -1,14 +1,29 @@
+import { splitTrackSegments } from "../../../core/domain/trackFormats";
 import type { Coordinates } from "../../../core/domain/types";
 import { computeBoundingBox } from "../../../core/domain/geoBounds";
 import { ResolveOfflinePackUseCase } from "../../../core/application/offline/ResolveOfflinePack.usecase";
-import type { TrekMapScene, SceneMarker } from "../../../infrastructure/map/mapBridge";
-import { resolveOnlineMapStyle } from "../../../infrastructure/map/mapStyle";
+import type { TrekMapScene, SceneMarker, SceneLines } from "../../../infrastructure/map/mapBridge";
+import { DEFAULT_MAP_THEME, resolveOnlineMapStyle } from "../../../infrastructure/map/mapStyle";
 import type { TrekMapProps, MapMarker } from "./TrekMap.types";
 
 const toLngLat = (p: { lat: number; lng: number }): [number, number] => [
   p.lng,
   p.lat,
 ];
+
+/** One-point segments still affect the camera, never the line to the next fix. */
+function sceneLines(points: readonly Coordinates[] = []): SceneLines {
+  return {
+    type: "FeatureCollection",
+    features: splitTrackSegments(points)
+      .filter((segment) => segment.length >= 2)
+      .map((segment) => ({
+        type: "Feature",
+        properties: {},
+        geometry: { type: "LineString", coordinates: segment.map(toLngLat) },
+      })),
+  };
+}
 
 function boundsFromPoints(
   points: Array<{ lat: number; lng: number }>,
@@ -25,8 +40,8 @@ function boundsFromPoints(
  * Normaliza TrekMapProps al escenario que pintan WebView y MapLibre GL JS.
  */
 export function buildTrekMapScene(props: TrekMapProps): TrekMapScene {
-  const trail = (props.trail ?? []).map(toLngLat);
-  const track = (props.track ?? []).map(toLngLat);
+  const trail = sceneLines(props.trail);
+  const track = sceneLines(props.track);
 
   const markers: SceneMarker[] = [];
   if (props.start) {
@@ -73,6 +88,9 @@ export function buildTrekMapScene(props: TrekMapProps): TrekMapScene {
     });
   }
 
+  // Draw navigation pins on top without dropping checkpoints sharing their coordinates.
+  markers.sort((a,b) => Number(b.kind === "checkpoint") - Number(a.kind === "checkpoint"));
+
   const userLocation = props.currentLocation
     ? {
         lat: props.currentLocation.lat,
@@ -113,7 +131,7 @@ export function buildTrekMapScene(props: TrekMapProps): TrekMapScene {
     }
   }
 
-  const mapTheme = props.mapTheme ?? "dark";
+  const mapTheme = props.mapTheme ?? DEFAULT_MAP_THEME;
   const onlineStyle = resolveOnlineMapStyle(mapTheme);
 
   return {
@@ -133,7 +151,7 @@ export function buildTrekMapScene(props: TrekMapProps): TrekMapScene {
 
 export function sceneHasGeometry(scene: TrekMapScene): boolean {
   return (
-    scene.trail.length > 0 || scene.track.length > 0 || scene.markers.length > 0
+    scene.trail.features.length > 0 || scene.track.features.length > 0 || scene.markers.length > 0
   );
 }
 

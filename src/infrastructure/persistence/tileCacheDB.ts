@@ -7,14 +7,12 @@ import * as LegacyFileSystem from "expo-file-system/legacy";
 import { File } from "expo-file-system";
 import { storage } from "../firebase/config";
 import { appStorage } from "./storage";
-import type { Coordinates, RouteArtifactKind, RouteArtifactMetadata, RouteModel } from "../../core/domain/types";
+import type { RouteArtifactKind, RouteArtifactMetadata } from "../../core/domain/types";
 import type { OfflineRoute } from "../../core/domain/offline";
 import { computeDownloadProgressPercent, isResumableDownloadError, verifyOfflineArtifactBytes } from "../../core/domain/offline";
 import type { DownloadArtifactProgressCallback, DownloadedOfflineArtifact } from "../../core/application/offline/DownloadRouteOffline.usecase";
-import { decodePolyline6 } from "../../core/domain/routePreview";
-import { parseGPX, buildGPX11 } from "../../core/domain/trackFormats";
-import { routeDetailCache } from "./routeDetailCache";
-import { routeService } from "../database/routeService";
+import { parseGPX } from "../../core/domain/trackFormats";
+import { resolveOfflinePackPaths } from "./offlinePackPaths";
 import { sha256File } from "./sha256File";
 import { ResolvePmtilesDownloadUrlUseCase } from "../../core/application/offline/ResolvePmtilesDownloadUrl.usecase";
 import { getBundledPmtilesCachedPath } from "../map/bundledPmtiles";
@@ -37,29 +35,15 @@ function allowsApproximatePmtilesSize(
   );
 }
 
-function resolveFallbackGpxPoints(route: RouteModel): Coordinates[] {
-  if (Array.isArray(route.waypoints) && route.waypoints.length >= 2) {
-    return route.waypoints;
-  }
-  if (route.preview?.polyline) {
-    try {
-      const decoded = decodePolyline6(route.preview.polyline);
-      if (decoded.length >= 2) return decoded;
-    } catch {
-      throw new Error(
-        "No se pudo reconstruir el trazado de la ruta porque la vista previa está dañada.",
-      );
-    }
-  }
-  throw new Error(
-    "No se pudo descargar el GPX ni reconstruir el trazado porque la ruta no tiene geometría válida.",
-  );
-}
-
 const OFFLINE_ROUTE_PREFIX = "trekkin_offline_route";
 const INDEX_KEY = "trekkin_offline_routes_index";
 const safeId = (id: string): string => id.replace(/[^a-zA-Z0-9_-]/g, "_");
 const finalKey = (id: string) => `${OFFLINE_ROUTE_PREFIX}_${id}`;
+// Browsers implement this port in tileCacheDB.web.ts. Native requests are best effort.
+export const canCheckOfflineUpdates = () => true;
+export const supportsOfflineFiles = Boolean(
+  LegacyFileSystem.documentDirectory ?? LegacyFileSystem.cacheDirectory,
+);
 const root = (): string => {
   const base = LegacyFileSystem.documentDirectory ?? LegacyFileSystem.cacheDirectory;
   if (!base) {
@@ -325,7 +309,6 @@ async function readIndex(): Promise<string[]> {
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
   } catch { return []; }
 }
-async function writeIndex(ids: string[]): Promise<void> { await appStorage.setItem(INDEX_KEY, JSON.stringify(ids)); }
 function parseJson<T>(raw: string | null): T | null { if (!raw) return null; try { return JSON.parse(raw) as T; } catch { return null; } }
 
 async function ensureDirectory(id: string): Promise<void> {
@@ -555,41 +538,14 @@ export const tileCacheDB = {
         }
       }
 
-      let isLocalFallback = false;
       if (!downloadedFromRemote) {
-        if (kind === "pmtiles" && lastResumableNetworkError) {
-          throw lastResumableNetworkError;
-        }
-        isLocalFallback = true;
-        if (kind === "gpx") {
-          const cached = await routeDetailCache.get(routeId);
-          const route = cached ?? (await routeService.getRouteById(routeId));
-          if (!route) {
-            throw new Error("No se pudo obtener la información de la ruta para generar el archivo GPX.");
-          }
-          const gpxPoints = resolveFallbackGpxPoints(route);
-          const gpxXml = buildGPX11({
-            name: route.title,
-            description: route.description,
-            points: gpxPoints,
-            waypoints: Array.isArray(route.checkpoints) ? route.checkpoints : [],
-          });
-          await LegacyFileSystem.writeAsStringAsync(part, gpxXml, {
-            encoding: LegacyFileSystem.EncodingType.UTF8,
-          });
-          const fallbackInfo = await LegacyFileSystem.getInfoAsync(part);
-          if (fallbackInfo.exists && fallbackInfo.size > 0) {
-            onProgress?.({
-              bytesWritten: fallbackInfo.size,
-              bytesExpected: fallbackInfo.size,
-              progressPercent: 100,
-            });
-          }
-        } else if (kind === "pmtiles") {
-          throw new Error(
-            "No se pudo descargar el mapa offline desde el servidor. Verifica tu conexión o que la ruta tenga un paquete PMTiles publicado.",
-          );
-        }
+        // A simplified preview cannot substitute for the published field track.
+        if (lastResumableNetworkError) throw lastResumableNetworkError;
+        throw new Error(
+          kind === "gpx"
+            ? "No se pudo descargar el GPX publicado. Reintenta la descarga antes de salir."
+            : "No se pudo descargar el mapa offline. Verifica tu conexión o que la ruta tenga un paquete PMTiles publicado.",
+        );
       }
 
       const info = await LegacyFileSystem.getInfoAsync(part);
@@ -601,10 +557,9 @@ export const tileCacheDB = {
         finalPath: finalPath(routeId, kind, generation),
         byteSize: info.size,
         headerBytes: headerBytes(part),
-        isLocalFallback,
         ...(isBundledCopy ? { isBundledCopy: true } : {}),
         ...(allowApproximateSize ? { allowApproximateSize: true } : {}),
-        ...(metadata.sha256 && !isLocalFallback && !isBundledCopy ? { sha256: sha256File(part) } : {}),
+        ...(metadata.sha256 && !isBundledCopy ? { sha256: sha256File(part) } : {}),
         ...(kind === "gpx" ? {
           readTrackPoints: async () => parseGPX(await LegacyFileSystem.readAsStringAsync(part)).points,
         } : {}),
@@ -629,15 +584,7 @@ export const tileCacheDB = {
     if (activeDownloads.has(routeId)) {
       await this.cancelActiveDownload(routeId);
     }
-    const dir = routeDirectory(routeId);
-    const previous = parseJson<OfflineRoute>(await appStorage.getItem(finalKey(routeId)));
-    await LegacyFileSystem.deleteAsync(dir, { idempotent: true });
-    if (previous && previous.manifestVersion === 2) {
-      const extraRemovals: Promise<void>[] = [];
-      if (!previous.gpxPath.startsWith(dir)) extraRemovals.push(removeFile(previous.gpxPath));
-      if (!previous.pmtilesPath.startsWith(dir)) extraRemovals.push(removeFile(previous.pmtilesPath));
-      if (extraRemovals.length > 0) await Promise.allSettled(extraRemovals);
-    }
+    await LegacyFileSystem.deleteAsync(routeDirectory(routeId), { idempotent: true });
     await appStorage.removeItemStrict(finalKey(routeId));
     const index = await readIndex();
     const nextIndex = index.filter((id) => id !== routeId);
@@ -667,7 +614,9 @@ export const tileCacheDB = {
     const moved: string[] = [];
     const previousRaw = await appStorage.getItem(finalKey(routeId));
     const previousIndexRaw = await appStorage.getItem(INDEX_KEY);
-    const previous = parseJson<OfflineRoute>(previousRaw);
+    const previous = resolveOfflinePackPaths(
+      parseJson<OfflineRoute>(previousRaw), routeId, routeDirectory(routeId),
+    );
     try {
       await ensureGenerationDirectory(
         routeId,
@@ -698,22 +647,20 @@ export const tileCacheDB = {
 
   async list(): Promise<OfflineRoute[]> {
     const index = await readIndex();
-    const entries = await Promise.all(index.map(async (id) => ({ id, raw: await appStorage.getItem(finalKey(id)) })));
-    const records: OfflineRoute[] = [];
-    const alive: string[] = [];
-    for (const { id, raw } of entries) {
-      const record = parseJson<OfflineRoute>(raw);
-      if (record?.manifestVersion === 2 && await hasFile(record.gpxPath) && await hasFile(record.pmtilesPath)) {
-        records.push(record); alive.push(id);
-      }
-    }
-    if (alive.length !== index.length) await writeIndex(alive);
-    return records.sort((a, b) => b.downloadedAt - a.downloadedAt);
+    // An inaccessible filesystem at launch must not erase the download index.
+    const entries = await Promise.all(index.map((id) => this.get(id)));
+    return entries
+      .filter((record): record is OfflineRoute => record !== null)
+      .sort((a, b) => b.downloadedAt - a.downloadedAt);
   },
 
   async get(routeId: string): Promise<OfflineRoute | null> {
-    const record = parseJson<OfflineRoute>(await appStorage.getItem(finalKey(routeId)));
-    if (!record || record.manifestVersion !== 2) return null;
+    const raw = await appStorage.getItem(finalKey(routeId));
+    if (!raw || !supportsOfflineFiles) return null;
+    const record = resolveOfflinePackPaths(
+      parseJson<OfflineRoute>(raw), routeId, routeDirectory(routeId),
+    );
+    if (!record) return null;
     if (!(await hasFile(record.gpxPath)) || !(await hasFile(record.pmtilesPath))) return null;
     return record;
   },

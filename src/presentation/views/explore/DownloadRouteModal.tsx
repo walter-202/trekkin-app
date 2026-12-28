@@ -4,6 +4,8 @@ import {
   Text,
   Pressable,
   Modal,
+  ScrollView,
+  Platform,
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
@@ -20,7 +22,10 @@ import {
 } from "lucide-react-native";
 import type { RouteModel } from "../../../core/domain/types";
 import type { OfflineRoute } from "../../../core/domain/offline";
-import { formatBytes, isResumableDownloadError } from "../../../core/domain/offline";
+import {
+  formatBytes,
+  isResumableDownloadError,
+} from "../../../core/domain/offline";
 import { EstimateRouteDownloadSizeUseCase } from "../../../core/application/offline/EstimateRouteDownloadSize.usecase";
 import {
   CheckOfflineSpaceUseCase,
@@ -31,8 +36,23 @@ import {
   DOWNLOAD_STAGE_LABELS,
 } from "../../../core/application/offline/DownloadRouteOffline.usecase";
 import type { OfflineDownloadStage } from "../../../core/domain/offline";
-import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
+import {
+  supportsOfflineFiles,
+  tileCacheDB,
+} from "../../../infrastructure/persistence/tileCacheDB";
 import { AndeanTheme } from "../../theme";
+
+function downloadConfirmation() {
+  if (Platform.OS !== "web")
+    return "Mapa vectorial y recorrido GPX guardados en el dispositivo.";
+  const shell = navigator.serviceWorker?.controller;
+  const offline =
+    shell?.state === "activated" &&
+    new URL(shell.scriptURL).pathname === "/trekkin-shell-sw.js";
+  return offline
+    ? "Trekkin y la ruta están guardados en este navegador. Prueba a abrir Descargas en modo avión antes de salir."
+    : "Guardada en este navegador. Mantén Trekkin abierto para consultar la ruta si pierdes la señal.";
+}
 
 interface DownloadRouteModalProps {
   route: RouteModel;
@@ -71,11 +91,17 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
 
   const estimateResult = useMemo(() => {
     try {
-      return { estimate: EstimateRouteDownloadSizeUseCase(effectiveRoute), error: null };
+      return {
+        estimate: EstimateRouteDownloadSizeUseCase(effectiveRoute),
+        error: null,
+      };
     } catch (error) {
       return {
         estimate: null,
-        error: error instanceof Error ? error.message : "El paquete offline no está publicado.",
+        error:
+          error instanceof Error
+            ? error.message
+            : "El paquete offline no está publicado.",
       };
     }
   }, [effectiveRoute]);
@@ -105,7 +131,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
   // existente porque conserva la generación anterior hasta confirmar) con el
   // disco libre y bloquea Confirmar si no alcanza. `unknown` advierte sin bloquear.
   useEffect(() => {
-    if (!visible || !estimate) return;
+    if (!visible || !estimate || !supportsOfflineFiles) return;
     let alive = true;
     (async () => {
       try {
@@ -162,6 +188,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
   };
 
   const startDownload = async () => {
+    if (!supportsOfflineFiles) return;
     const attemptId = ++attemptIdRef.current;
     setFlow("downloading");
     setErrorMsg(null);
@@ -171,7 +198,13 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
         effectiveRoute,
         {
           downloadArtifact: (id, kind, metadata, generation, onProgress) =>
-            tileCacheDB.downloadArtifact(id, kind, metadata, generation, onProgress),
+            tileCacheDB.downloadArtifact(
+              id,
+              kind,
+              metadata,
+              generation,
+              onProgress,
+            ),
           cleanupArtifact: (path) => tileCacheDB.cleanupArtifact(path),
           finalize: (id, r, files) => tileCacheDB.finalize(id, r, files),
         },
@@ -183,8 +216,10 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
             if (attemptIdRef.current !== attemptId) return;
             setStage(p.stage);
             if (p.bytesWritten !== undefined) setBytesWritten(p.bytesWritten);
-            if (p.bytesExpected !== undefined) setBytesExpected(p.bytesExpected);
-            if (p.progressPercent !== undefined) setProgressPercent(p.progressPercent);
+            if (p.bytesExpected !== undefined)
+              setBytesExpected(p.bytesExpected);
+            if (p.progressPercent !== undefined)
+              setProgressPercent(p.progressPercent);
             if (p.resumed) setResumedHint(true);
           },
         },
@@ -211,7 +246,9 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
 
   const spaceBlocked = space?.verdict === "insufficient";
 
-  const stageLabel = stage ? DOWNLOAD_STAGE_LABELS[stage] : "Preparando descarga…";
+  const stageLabel = stage
+    ? DOWNLOAD_STAGE_LABELS[stage]
+    : "Preparando descarga…";
 
   return (
     <Modal
@@ -222,14 +259,21 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
       accessibilityViewIsModal
     >
       <View style={styles.overlay}>
-        <View style={styles.sheet}>
+        <ScrollView
+          style={styles.sheet}
+          contentContainerStyle={styles.sheetContent}
+          bounces={false}
+        >
           <View style={styles.sheetHeader}>
             <View style={styles.sheetTitleRow}>
               <Download size={16} color={AndeanTheme.colors.primaryDark} />
-              <Text style={styles.sheetTitle}>Descargar ruta</Text>
+              <Text style={styles.sheetTitle}>
+                {supportsOfflineFiles ? "Descargar ruta" : "Mapa sin conexión"}
+              </Text>
             </View>
             <Pressable
               onPress={handleClose}
+              style={styles.close}
               accessibilityLabel="Cerrar"
               accessibilityRole="button"
               hitSlop={8}
@@ -242,73 +286,114 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
 
           {flow === "estimate" ? (
             <>
-              <Text style={styles.section}>TAMAÑO ESTIMADO</Text>
               <View style={styles.sizeBox}>
+                {" "}
+                <Text style={styles.section}>TAMAÑO ESTIMADO</Text>
                 <Text style={styles.sizeTotal}>
-                  {estimate ? formatBytes(estimate.totalBytes) : "No disponible"}
+                  {estimate
+                    ? formatBytes(estimate.totalBytes)
+                    : "No disponible"}
                 </Text>
                 <Text style={styles.sizeHint}>
-                  {estimateResult.error ?? "Espacio exacto según los artefactos publicados."}
+                  {estimateResult.error ??
+                    "Incluye el mapa, el recorrido y la información de la ruta."}
                 </Text>
               </View>
-              {estimate ? <View style={styles.breakdown}>
-                <View style={styles.breakRow}>
-                  <HardDrive size={13} color={AndeanTheme.colors.primaryDark} />
-                  <Text style={styles.breakLabel}>Espacio libre en el dispositivo</Text>
-                  <Text style={styles.breakValue}>
-                    {space ? (space.freeBytes == null ? "No verificado" : formatBytes(space.freeBytes)) : "Verificando…"}
-                  </Text>
+              {estimate ? (
+                <View style={styles.breakdown}>
+                  {supportsOfflineFiles ? (
+                    <View style={styles.breakRow}>
+                      <HardDrive
+                        size={13}
+                        color={AndeanTheme.colors.primaryDark}
+                      />
+                      <Text style={styles.breakLabel}>
+                        {Platform.OS === "web"
+                          ? "Espacio en el navegador"
+                          : "Espacio libre en el dispositivo"}
+                      </Text>
+                      <Text style={styles.breakValue}>
+                        {space
+                          ? space.freeBytes == null
+                            ? "No verificado"
+                            : space.freeBytes >= 2 ** 30
+                              ? (space.freeBytes / 2 ** 30).toFixed(1) + " GB"
+                              : formatBytes(space.freeBytes)
+                          : "Verificando…"}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.mobileNotice}>
+                      La descarga solo está disponible en la app móvil. Abre
+                      esta ruta en Android o iOS y pulsa «Descargar» antes de
+                      salir.
+                    </Text>
+                  )}
+                  <View style={styles.breakRow}>
+                    <MapPinned
+                      size={13}
+                      color={AndeanTheme.colors.primaryDark}
+                    />
+                    <Text style={styles.breakLabel}>Mapa sin conexión</Text>
+                    <Text style={styles.breakValue}>
+                      {formatBytes(estimate.mapBytes)}
+                    </Text>
+                  </View>
+                  <View style={styles.breakRow}>
+                    <Route size={13} color={AndeanTheme.colors.primaryDark} />
+                    <Text style={styles.breakLabel}>GPX y trazado</Text>
+                    <Text style={styles.breakValue}>
+                      {formatBytes(estimate.trailBytes)}
+                    </Text>
+                  </View>
+                  <View style={styles.breakRow}>
+                    <Info size={13} color={AndeanTheme.colors.primaryDark} />
+                    <Text style={styles.breakLabel}>
+                      Información de la ruta
+                    </Text>
+                    <Text style={styles.breakValue}>
+                      {formatBytes(estimate.infoBytes)}
+                    </Text>
+                  </View>
                 </View>
-                <View style={styles.breakRow}>
-                  <MapPinned size={13} color={AndeanTheme.colors.primaryDark} />
-                  <Text style={styles.breakLabel}>Paquete de mapa (PMTiles)</Text>
-                  <Text style={styles.breakValue}>
-                    {formatBytes(estimate.mapBytes)}
-                  </Text>
-                </View>
-                <View style={styles.breakRow}>
-                  <Route size={13} color={AndeanTheme.colors.primaryDark} />
-                  <Text style={styles.breakLabel}>GPX y trazado</Text>
-                  <Text style={styles.breakValue}>
-                    {formatBytes(estimate.trailBytes)}
-                  </Text>
-                </View>
-                <View style={styles.breakRow}>
-                  <Info size={13} color={AndeanTheme.colors.primaryDark} />
-                  <Text style={styles.breakLabel}>Manifiesto offline</Text>
-                  <Text style={styles.breakValue}>
-                    {formatBytes(estimate.infoBytes)}
-                  </Text>
-                </View>
-              </View> : null}
+              ) : null}
               {spaceBlocked && estimate ? (
                 <View style={styles.errorBox}>
                   <HardDrive size={16} color={AndeanTheme.colors.danger} />
                   <Text style={styles.errorText}>
                     Espacio insuficiente: necesitas{" "}
                     {formatBytes(space?.requiredBytes ?? estimate.totalBytes)}
-                    {isReplacing ? " (2× para reemplazar el paquete actual)" : ""} y
-                    tienes {formatBytes(space?.freeBytes ?? 0)} libres. Libera espacio
-                    e intenta de nuevo.
+                    {isReplacing
+                      ? " (2× para reemplazar el paquete actual)"
+                      : ""}{" "}
+                    y tienes {formatBytes(space?.freeBytes ?? 0)} libres. Libera
+                    espacio e intenta de nuevo.
                   </Text>
                 </View>
               ) : null}
-              <Pressable
-                onPress={startDownload}
-                disabled={!estimate || spaceBlocked}
-                style={[styles.confirmBtn, (!estimate || spaceBlocked) && styles.confirmDisabled]}
-                accessibilityRole="button"
-                accessibilityLabel="Confirmar descarga de la ruta"
-              >
-                <Download size={15} color={AndeanTheme.colors.white} />
-                <Text style={styles.confirmText}>Confirmar descarga</Text>
-              </Pressable>
+              {supportsOfflineFiles && (
+                <Pressable
+                  onPress={startDownload}
+                  disabled={!estimate || spaceBlocked}
+                  style={[
+                    styles.confirmBtn,
+                    (!estimate || spaceBlocked) && styles.confirmDisabled,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Confirmar descarga de la ruta"
+                >
+                  <Download size={15} color={AndeanTheme.colors.white} />
+                  <Text style={styles.confirmText}>Confirmar descarga</Text>
+                </Pressable>
+              )}
               <Pressable
                 onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
               >
-                <Text style={styles.cancelText}>Cancelar</Text>
+                <Text style={styles.cancelText}>
+                  {supportsOfflineFiles ? "Cancelar" : "Entendido"}
+                </Text>
               </Pressable>
             </>
           ) : null}
@@ -318,7 +403,15 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               <View style={styles.progressBox}>
                 <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
                 <Text style={styles.progressLabel}>{stageLabel}</Text>
-                <View style={styles.progressTrack} accessibilityRole="progressbar" accessibilityValue={progressPercent !== null ? { min: 0, max: 100, now: progressPercent } : undefined}>
+                <View
+                  style={styles.progressTrack}
+                  accessibilityRole="progressbar"
+                  accessibilityValue={
+                    progressPercent !== null
+                      ? { min: 0, max: 100, now: progressPercent }
+                      : undefined
+                  }
+                >
                   <View
                     style={[
                       styles.progressFill,
@@ -333,9 +426,13 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 </View>
                 <View style={styles.progressMetaRow}>
                   <Text style={styles.progressPercent}>
-                    {progressPercent !== null ? `${progressPercent}%` : "Descargando…"}
+                    {progressPercent !== null
+                      ? `${progressPercent}%`
+                      : "Descargando…"}
                   </Text>
-                  {bytesWritten !== null && bytesExpected !== null && bytesExpected > 0 ? (
+                  {bytesWritten !== null &&
+                  bytesExpected !== null &&
+                  bytesExpected > 0 ? (
                     <Text style={styles.progressBytes}>
                       {formatBytes(bytesWritten)} / {formatBytes(bytesExpected)}
                     </Text>
@@ -412,7 +509,10 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
           {flow === "done" && doneRecord ? (
             <>
               <View style={styles.doneBox}>
-                <CheckCircle2 size={28} color={AndeanTheme.colors.primaryDark} />
+                <CheckCircle2
+                  size={28}
+                  color={AndeanTheme.colors.primaryDark}
+                />
                 <Text style={styles.doneTitle}>¡Ruta descargada!</Text>
                 <Text style={styles.doneHint}>
                   Disponible sin conexión en Descargas ·{" "}
@@ -422,7 +522,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               <View style={styles.doneMeta}>
                 <HardDrive size={12} color={AndeanTheme.colors.fieldIcon} />
                 <Text style={styles.doneMetaText}>
-                  PMTiles + GPX + manifiesto guardados en el dispositivo.
+                  {downloadConfirmation()}
                 </Text>
               </View>
               <Pressable
@@ -457,7 +557,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               </Pressable>
             </>
           ) : null}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -478,8 +578,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     borderRadius: 20,
-    padding: 18,
-    gap: 12,
+    flexGrow: 0,
+    maxHeight: "100%",
+  },
+  sheetContent: {
+    padding: AndeanTheme.spacing.lg,
+    gap: AndeanTheme.spacing.md,
+  },
+  close: {
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
   },
   sheetHeader: {
     flexDirection: "row",
@@ -487,7 +597,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   sheetTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  sheetTitle: { color: AndeanTheme.colors.ink, fontSize: 15, fontWeight: "900" },
+  sheetTitle: {
+    color: AndeanTheme.colors.ink,
+    fontSize: 15,
+    fontWeight: "900",
+  },
   routeName: { color: AndeanTheme.colors.inkSecondary, fontSize: 12 },
   section: {
     color: AndeanTheme.colors.fieldLabel,
@@ -495,8 +609,14 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 1,
   },
+  mobileNotice: {
+    fontSize: AndeanTheme.typography.sizes.sm,
+    lineHeight: 20,
+    color: AndeanTheme.colors.inkSecondary,
+    padding: AndeanTheme.spacing.md,
+  },
   sizeBox: {
-    backgroundColor: AndeanTheme.colors.field,
+    backgroundColor: AndeanTheme.colors.successBg,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     borderRadius: 12,
@@ -504,8 +624,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
-  sizeTotal: { color: AndeanTheme.colors.primaryDark, fontSize: 24, fontWeight: "900" },
-  sizeHint: { color: AndeanTheme.colors.inkSecondary, fontSize: 11, textAlign: "center" },
+  sizeTotal: {
+    color: AndeanTheme.colors.cta,
+    fontSize: 24,
+    fontWeight: "900",
+  },
+  sizeHint: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 12,
+    textAlign: "center",
+  },
   breakdown: { gap: 6 },
   breakRow: {
     flexDirection: "row",
@@ -517,19 +645,30 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   breakLabel: { flex: 1, color: AndeanTheme.colors.inkSecondary, fontSize: 12 },
-  breakValue: { color: AndeanTheme.colors.ink, fontSize: 12, fontWeight: "800" },
+  breakValue: {
+    color: AndeanTheme.colors.ink,
+    fontSize: 12,
+    fontWeight: "800",
+  },
   confirmBtn: {
+    minHeight: AndeanTheme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: AndeanTheme.colors.primaryDark,
+    backgroundColor: AndeanTheme.colors.cta,
     borderRadius: 12,
     paddingVertical: 14,
   },
-  confirmText: { color: AndeanTheme.colors.white, fontSize: 13, fontWeight: "800" },
+  confirmText: {
+    color: AndeanTheme.colors.white,
+    fontSize: 13,
+    fontWeight: "800",
+  },
   confirmDisabled: { opacity: 0.45 },
   cancelBtn: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     backgroundColor: AndeanTheme.colors.field,
     borderRadius: 12,
     paddingVertical: 12,
@@ -537,9 +676,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
   },
-  cancelText: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, fontWeight: "800" },
+  cancelText: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
   progressBox: { alignItems: "center", gap: 10, paddingVertical: 14 },
-  progressLabel: { color: AndeanTheme.colors.ink, fontSize: 14, fontWeight: "800" },
+  progressLabel: {
+    color: AndeanTheme.colors.ink,
+    fontSize: 14,
+    fontWeight: "800",
+  },
   progressTrack: {
     width: "100%",
     height: 8,
@@ -572,6 +719,8 @@ const styles = StyleSheet.create({
   downloadBtnRow: { flexDirection: "row", gap: 8 },
   flexBtn: { flex: 1 },
   cancelDangerBtn: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     backgroundColor: AndeanTheme.colors.errorBg,
     borderRadius: 12,
     paddingVertical: 12,
@@ -586,7 +735,11 @@ const styles = StyleSheet.create({
   },
   doneBox: { alignItems: "center", gap: 8, paddingVertical: 10 },
   doneTitle: { color: AndeanTheme.colors.ink, fontSize: 16, fontWeight: "900" },
-  doneHint: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, textAlign: "center" },
+  doneHint: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 12,
+    textAlign: "center",
+  },
   doneMeta: {
     flexDirection: "row",
     alignItems: "center",
@@ -618,7 +771,15 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   pausedTextWrap: { flex: 1, gap: 4 },
-  pausedTitle: { color: AndeanTheme.colors.amber, fontSize: 13, fontWeight: "800" },
-  pausedText: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, lineHeight: 17 },
+  pausedTitle: {
+    color: AndeanTheme.colors.amber,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  pausedText: {
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+  },
   pausedStage: { color: AndeanTheme.colors.fieldHint, fontSize: 11 },
 });

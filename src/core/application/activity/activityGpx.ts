@@ -109,6 +109,18 @@ export async function SyncActivityGpxUseCase(
   payload: ActivityGpxPayload,
   ports: ActivityGpxStoragePort & ActivityGpxMetadataPort,
 ): Promise<ActivityGpxSyncResult> {
+  const bytes =
+    typeof payload.content === "string"
+      ? new TextEncoder().encode(payload.content)
+      : payload.content;
+  if (!bytes.byteLength || bytes.byteLength > ACTIVITY_GPX_MAX_BYTES) {
+    throw Object.assign(
+      new Error("El GPX debe tener contenido y ocupar como máximo 10 MB."),
+      {
+        code: "invalid-argument",
+      },
+    );
+  }
   const pending = transition(payload, "pending");
   await ports.save(pending);
 
@@ -118,19 +130,27 @@ export async function SyncActivityGpxUseCase(
   try {
     const receipt = await ports.upload({
       path: uploading.storagePath,
-      data: payload.content,
+      data: bytes,
       mimeType: uploading.mimeType,
       fileName: uploading.fileName,
     });
+    if (
+      receipt.byteSize !== undefined &&
+      receipt.byteSize !== bytes.byteLength
+    ) {
+      throw new Error("La copia del GPX en Storage está incompleta.");
+    }
     const uploaded = transition(payload, "uploaded", {
-      byteSize: receipt.byteSize ?? payload.byteSize,
+      byteSize: bytes.byteLength,
       sha256: receipt.sha256 ?? payload.sha256,
     });
     await ports.save(uploaded);
     return { metadata: uploaded };
   } catch (cause: unknown) {
     const error = cause instanceof Error ? cause : new Error(String(cause));
-    const failed = transition(payload, "failed", { error: error.message });
+    const failed = transition(payload, "failed", {
+      error: "No se pudo sincronizar el GPX.",
+    });
     try {
       await ports.save(failed);
     } catch {

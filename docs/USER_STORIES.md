@@ -1,5 +1,71 @@
 # trekkin-app — Historias de Usuario (Figura Oficial del Equipo)
 
+## Versión 1.0.1 · Android e iOS · 2026-12-28
+
+- **HU-04 y HU-11.** El visor local de respaldo en `OfflineRouteMap.tsx` admite zoom, arrastre, lectura de coordenadas y centrado. Se verificaron 40 encuadres de cinco mapas PMTiles. `offlineFiles.web.ts` permite leer por bloques las descargas nuevas aunque WebKit impida leer Blob sin conexión. Se comprobó el mapa de Obrajes en WebKit con y sin WebGL.
+- **HU-06 y HU-08.** `modules/trekkin-gps` añade un servicio Android de ubicación y una cola privada para equipos sin Google Play Services habilitados. `systemGps.ts` recupera los lotes por usuario y actividad. En iOS y Android con los servicios de Google se conserva Expo Location. Pruebas de recuperación, permisos, interrupción, cambio de cuenta, fallos de escritura y de acuse en `background_location.test.ts`.
+- **HU-12 y permisos.** Se revisaron la configuración de cámara y las declaraciones generadas. Se añadió el acceso a Ajustes ante una denegación de ubicación. La prueba física de cámara, autonomía y GPS continúa pendiente en teléfonos.
+- **Calidad.** TypeScript, las suites de `npm test` y 20 de 20 verificaciones de Expo Doctor pasaron. Perfil EAS `ios-simulator` para compilaciones de prueba. [Guía de iPhone](IPHONE.md) y [evidencia por plataforma](VALIDACION_NATIVA.md).
+
+Se conservan los porcentajes formales de aceptación hasta completar las pruebas de dispositivo y la revisión del equipo.
+
+## Revisión nativa · 2026-12-28
+
+[Resultados y alcance por plataforma](VALIDACION_NATIVA.md) · [Reproducción en Android e iOS](../scripts/qa/README.md#android-e-ios)
+
+| Historias | Corrección y evidencia |
+| --- | --- |
+| HU-03 | Al arrancar sin conexión, una caché de Firestore vacía se distingue de una respuesta en línea sin rutas publicadas. El catálogo permite reintentar o consultar Descargas. Se configuró `expo-splash-screen` con el icono de la app para Android e iOS. El detalle del catálogo comparte el visor con esquema y reintento de las actividades. |
+| HU-04, HU-11 | El mapa local espera la lectura de los rangos y la cobertura antes de indicar disponibilidad. Se recuperan las rutas de archivo si cambia el contenedor de iOS y se comprueba el GPX publicado. Cinco mapas de prueba y tres fallos controlados en el documento WebView con puente simulado. En Android 11 se descargó Obrajes desde Storage local y se recuperó tras reiniciar sin red. El APK final recuperó en modo avión el fondo de calles y la ruta de Obrajes con el respaldo SVG. Esta vista estática usa hasta cuatro teselas PMTiles con el encuadre del GPX. El visor interactivo no se inició en WebView 83. |
+| HU-06, HU-08 | Se ignoran lotes tras la pausa, se vuelve a comprobar el permiso permanente y se avisa cuando el acceso es aproximado. Pruebas de tarea, cola, SQLite, recuperación y GPX con adaptadores simulados. El proveedor de la imagen AOSP devolvió SERVICE_INVALID. Comprobado el reintento, pendiente GPS bajo bloqueo. |
+| HU-12 | Recuperación del resultado pendiente de la cámara de Android vinculada a la cuenta y actividad. Reintento y acceso a Ajustes si se deniega el permiso. Pruebas en `checkpoint_photo.test.ts`. En el emulador Android se rechazó y se volvió a conceder la cámara desde la interfaz. Con posición simulada se tomó una foto, se adjuntó a Mirador y se guardó la parada. |
+| Transversal | Explicaciones en español para ubicación en iOS. Se excluyen micrófono y superposición en Android y las solicitudes de micrófono y movimiento en iOS. Verificadores de APK, prebuild y grabación en `scripts/qa/`. |
+
+Se mantienen los porcentajes formales de aceptación. La autonomía, la cámara física y la navegación en campo requieren evidencia de dispositivos y validación del equipo.
+
+## Revisión de todas las pantallas · 2026-12-27
+
+[Inventario de vistas, criterios y resultados por historia](REVISION_PANTALLAS.md) · [Pruebas web repetibles](../scripts/qa/README.md)
+
+Las 13 historias se contrastaron con las 23 vistas de producto. El visor de la entrega de interfaz reúne 123 estados con 159 capturas actuales y 112 anteriores. Las pruebas usaron cuentas ficticias y emuladores locales. La cobertura de pantallas se registra por separado de la aceptación nativa y se conservan los porcentajes formales.
+
+| Historias | Evidencia nueva |
+| --- | --- |
+| HU-01, HU-02, HU-10 | Alta con retorno al acceso, edición de perfil y clave, filtros de usuarios, bitácora, confirmación y reversión. |
+| HU-03, HU-04, HU-05, HU-11, HU-13 | Catálogo y lista, filtros persistentes, enlaces estáticos, pausa y reanudación, cinco mapas descargados y reinicio sin red. |
+| HU-06, HU-07, HU-08 | Visita manual, selector de GPX, KML y CSV, recuperación de borradores, reingreso a grabación, envío de un plan a revisión y esquema si falla el mapa. |
+| HU-09, HU-12 | Enlace de ruta publicada, GPX desde el historial, reintento en Storage y fotos locales recuperadas tras recargar. |
+
+## Validación de campo en entorno local · 2026-12-27
+
+[Pruebas, resultados y límites](VALIDACION_CAMPO.md) · [Matriz GPS para Android e iOS](BACKGROUND_GPS.md) · [Prueba E2E de descarga y sincronización](../scripts/qa/field_flow.py)
+
+| Historias | Resultado de la segunda revisión | Evidencia |
+| --- | --- | --- |
+| HU-04 y HU-11 | Cinco paquetes GPX y PMTiles abren al reiniciar Chromium sin red. El mapa móvil se probó con el puente simulado. Falta la matriz de campo. | 06–09, 16–25, 31–33 |
+| HU-06 y HU-08 | Desde una descarga se puede iniciar, grabar y finalizar sin señal. La actividad llegó al emulador al reconectar. Las pausas separan los tramos. Se probó la tarea GPS con SQLite y señales simuladas. | 10–15, 26–30 y pruebas de segundo plano |
+| HU-12 | El visor web permite capturar, cancelar o usar la galería. Tras recargar se conservaron las fotos locales y las coordenadas. | 01–05 |
+
+Se mantienen los porcentajes formales de la matriz hasta contar con la validación física y la revisión del equipo.
+
+## Primera revisión de interfaz y recorridos · 2026-12-27
+
+[Resultados, cambios y límites](AUDITORIA_E2E.md) · [Visor con 58 estados, 45 comparativas y 43 decisiones](trekkin_user_flow_diagrams_decisiones_e2e_hd_vector.html) · [Regresión pública reproducible](../scripts/qa/README.md)
+
+| Historias | Evidencia añadida en la rama work |
+| --- | --- |
+| HU-01, HU-02, HU-13 | Alta, acceso, validación, conservación de filtros, edición de perfil y cambio de contraseña con reversión. Capturas 04–10, 14–17, 46–48 y 58. |
+| HU-03, HU-04, HU-05 | Búsqueda y recuperación de conexión, detalle y mapas, estimación compatible con la plataforma y copia del enlace. Capturas 01–03, 11–13, 41–44, 50 y 56. |
+| HU-07 | Inicio, destino, borrador, ubicación centrada, salida y comienzo de grabación desde un plan. Capturas 24–31 y 57. |
+| HU-06, HU-08, HU-09, HU-12 | Cuatro puntos simulados, 0,05 km, pausa, imagen local, historial, GPX 1.1 y enlace de ruta publicada al finalizar. Capturas 32–40, 45 y 51–55. |
+| HU-10 | Búsqueda, ficha, bloqueo y rol con reversión y registro de eventos. Capturas 18–23 y 49. |
+| HU-11 | Sigue pendiente la certificación de mapas en modo avión y en campo. La interfaz web informa del límite. |
+
+La primera revisión cubrió 32 suites y los emuladores de Auth y Firestore. El informe de campo posterior actualiza la evidencia de Storage, mapas y GPS.
+
+---
+
+
 > **Revisión técnica consolidada 2026-09-17 (MapLibre GL — desbloqueo Android/web).**
 > Regla de validación vigente: **100% solo con matriz Expo Go + web localhost + `/ui-review` sin blockers + OK del usuario**. Todo lo demás declara su % real.
 >
@@ -139,7 +205,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
   4. ✅ Tras validar la integridad del GPX descargado, la traza local del manifiesto se obtiene parseando ese GPX (geometría exacta); no se deriva del preview ni de los waypoints públicos. PMTiles sigue siendo un artefacto Storage separado para el mapa base.
   5. ✅ Corte de red → auto-pausa con avance conservado: el usecase no limpia temporales ante errores reanudables (`isResumableDownloadError`) y `tileCacheDB` reutiliza artefactos verificados (tamaño/SHA/cabecera/traza) al Reanudar; ante corrupción se limpia y se reintenta desde cero.
   6. ⚠️ Modo avión: `TrekMap.offlinePackPath` resuelve el PMTiles local a `pmtiles://` y cambia el estilo; si el renderer no está disponible, el GPX/trail se muestra con fallback neutral. Falta evidencia del renderer PMTiles en frío en dispositivos físicos.
-- **Estado real y brecha (45%):** **V1 WebView** todavía descarga `maplibre-gl` y `pmtiles.js` desde `https://unpkg.com` (`mapStyle.ts:8-13`), por lo que el mapa base vectorial real en modo avión en frío requiere **V2** (`@maplibre/maplibre-react-native` dev-build; `expo-dev-client` ya instalado). **Implementado en código (`BK-010`/`BK-012`/`BK-014`/`BK-060`/`BK-066`):** `createDownloadResumable` HTTP Range con `.resume.json` (`pauseActiveDownload`/`cancelActiveDownload`), barra de progreso `%`/`MB` (`computeDownloadProgressPercent`), `isOfflinePackOutdated` + badge/`Actualizar` en `DownloadsView` y `RouteDetailView`, `deletePack` + confirmación inline, `storage.rules` + `firebase.json` DB nombrada, guardia web, `sha256File` guard EOF, separación `isBundledCopy` vs `isLocalFallback`, `allowApproximateSize` con CDN base, espacio `2×` al reemplazar y fallback GPX desde `preview`. Pendientes deploy, Emulator, Storage real y prueba física.
+- **Avance de campo.** Metro empaqueta MapLibre, su worker, CSS y PMTiles. La WebView lee rangos a través del puente local. La web usa IndexedDB y, en la exportación estática, un service worker para el arranque. Se verificaron la reanudación HTTP 206, la validación del paquete y el respaldo GPX. Sigue pendiente probar modo avión en teléfonos físicos.
 - **Mapeo Técnico:**
   - _Dominio:_ `src/core/domain/offline.ts`, `src/core/domain/offline.schemas.ts`, `src/core/domain/routeArtifacts.schemas.ts`, `src/core/domain/mapPackFormats.ts`.
   - _Aplicación:_ `CheckRouteDownloadAvailability` / `DownloadRouteOffline` / `EstimateRouteDownloadSize` / `CheckOfflineSpace` / `ResolveOfflinePack` usecases; `ValidateRoutePublicationUseCase` valida el par publicado.
@@ -158,7 +224,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
   2. ✅ `ShareRouteUseCase` exige `status === 'published'`.
   3. ✅ URL canónica `trekkin-app://r/{routeId}` por `routeId` Firestore, sin duplicar colecciones.
   4. ✅ `ShareModal`: resumen visible (nombre + distancia + tiempo + dificultad) + caja enlace + "Copiar enlace" (`expo-clipboard` + feedback) + Share Sheet nativo.
-  5. ✅ Deep link en `App.tsx` (`Linking.addEventListener`) abre el detalle.
+  5. ✅ El enlace abre el detalle en `App.tsx`. El adaptador web usa `/#/r/{id}` y admite retroceso sin reescrituras del servidor. El nativo usa `Linking.addEventListener`.
   6. ⚠️ Exportación de archivo: `ExportTrackFileUseCase` genera el `.gpx`; falta verificar el adjunto en el share sheet nativo.
 - **Estado real y brecha (25%):** `ShareModal` **corregido en código** (valida retorno `"shared" | "dismissed"` y deps `[route.id, route.status, route.title]`; `share_hu5` 12/12). Pendientes: Firebase Emulator, share sheet nativo en Android/iOS, adjunto GPX real, Expo Go UI y revisión UI completa.
 - **Mapeo Técnico:**
@@ -177,10 +243,10 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
 - **Criterios de Aceptación (DoD):**
   1. ⚠️ `PrepareView`: muestra ruta + GPS + distancia al inicio.
   2. ✅ `TrackingView`: trazado oficial + track GPS + posición + HUD sobre `<TrekMap />`.
-  3. ✅ Checkpoints auto-visitados por proximidad (`isNearM`) + manual.
+  3. ✅ Paradas visitadas por proximidad y manualmente desde `TrackingView` con confirmación y `VisitCheckpoint.usecase.ts`.
   4. ✅ Pausa/reanuda/finaliza con `completed`/`incomplete` + autosave local + guardado en Firestore.
   5. ⚠️ Background GPS: task, permisos y persistencia serializada están implementados; falta verificar pantalla bloqueada, app terminada y endurance en dispositivos.
-- **Estado real y brecha (40%):** **implementado en código (`BK-032`/`BK-063`/`BK-033`, `activity_hu6` 36/36):** `RetrySyncQueueUseCase` con backoff exponencial (`30s → 60s → 120s → 240s → 600s` cap, `trekking_activity_sync_retry`), `StartActivityUseCase` y desvío >50 m (`TrackingView`) sobre `preview`, retorno `boolean` de `startRoute` en `App.tsx`, GPS vivo en unmount mientras `phase === "in_progress"` y `ActivityView` con `mode="free"` + `RECORDING_WATCH_OPTIONS`. Pendientes: Emulator, Expo Go UI, dev-build físico pantalla apagada/endurance y `/ui-review`.
+- **Avance de campo.** Se probó el ciclo completo de preparación, grabación y cierre sin red, así como la recuperación desde otro navegador. La cola de reintentos aplica esperas de 30, 60, 120, 240 y hasta 600 segundos y permite reintentar un GPX concreto. Los lotes GPS se verificaron con SQLite real y sensores simulados. Falta la matriz física.
 - **Mapeo Técnico:**
   - _Dominio:_ `src/core/domain/activity.ts`, `activity.schemas.ts`, `calculations.ts`.
   - _Aplicación:_ `Start/Begin/RecordPoint/Pause/Resume/Finish/List/GetActivity` usecases.
@@ -198,11 +264,11 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
   1. ✅ Acceso desde Drawer (perfil/explorar; `HomeView.tsx` eliminado).
   2. ✅ Nombre provisional obligatorio.
   3. ✅ Trazado interactivo de waypoints sobre mapa nativo con callbacks de coordenadas.
-  4. ✅ Importación de archivos externos: `ImportTrackFileUseCase` parsea `.gpx`, `.kml` y `.csv`; `toGeoJSON` deja el track listo para MapLibre.
+  4. ✅ Importación desde `PlanImport` con selector web y nativo. `ImportTrackFileUseCase` interpreta `.gpx`, `.kml` y `.csv`; `toGeoJSON` deja el track listo para MapLibre.
   5. ✅ Dual: Firestore `routes/{id}` `status:'draft'` + autosave Zustand/AsyncStorage.
   6. ✅ `DraftsView` + `PlanEditorView` (listar y editar borradores).
   7. ✅ Edición geométrica fina (`BK-041`): `undoLastWaypoint`, `clearWaypoints` (confirmación inline) y `moveWaypoint` (`N/S/E/O` + lat/lng inline) en `usePlanStore`, `CreateRouteView` y `PlanEditorView`.
-- **Estado real y brecha (15%):** **implementado en código (`plan_hu7` 21/21):** orden local-first en `SaveDraft`, comparación `updatedAt` en `GetDraft`, banners de error en `DraftsView` y `CreateRouteView`, `locationService` en `StartPointConfirmView`, chequeo de sesión del mismo plan en `RecordView` y controles undo/clear/move. Faltan Emulator, Expo Go UI y `/ui-review`.
+- **Estado real y brecha (15%):** **implementado en código (`plan_hu7` 22/22):** orden local-first en `SaveDraft`, comparación `updatedAt` en `GetDraft`, banners de error en `DraftsView` y `CreateRouteView`, `locationService` en `StartPointConfirmView`, chequeo de sesión del mismo plan en `RecordView` y controles undo/clear/move. Faltan Emulator, Expo Go UI y `/ui-review`.
 - **Mapeo Técnico:**
   - _Dominio:_ `src/core/domain/plan.ts`, `plan.schemas.ts`, `src/core/domain/trackFormats.ts`.
   - _Aplicación:_ `SaveDraft`, `GetDraft`, `UpdatePlan`, `ConfirmStartPoint`, `MarkReadyForGps`, `ImportTrackFile`.
@@ -224,7 +290,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
   5. ✅ Protección anti-colapso: sin arrays GPS ni `points/{chunkIndex}` en Firestore; GPX en Storage con reglas owner-only y límite de tamaño.
   6. ⚠️ Grabación con pantalla apagada: task y configuración nativa están implementados, pero no hay evidencia de dispositivo para pantalla apagada, app terminada ni endurance.
   7. ✅ Handoff HU-07→HU-08: `ReadyForGpsView` inicia GPS (`StartRecordingFromPlan` + `TrackingView` High).
-- **Estado real y brecha (40%):** primer plano, checkpoints, GPX, SQLite, `mapTrack`, cámara free y diagnóstico `gpsStats`/`gpsEvents` existen. *(Nota `seedQualityCheck`: en `StartFreeRecording.usecase.ts:33-42`, `fixTimestamp == null` se trata como fresco y `accuracy == null` como válido; `StartFreeRecordingUseCase` arranca siempre con `recordedPoints: []` y `FreeRecordView` intenta hasta 3 fixes.)* **Corregido en código (`BK-062`/`BK-033`/`BK-066`, `activity_hu8` 23/23):** eliminado fallback silencioso en RAM (`localGpxCache`) de `activityGpxService.ts`, sin recorte a 300 pts sin SQLite en `useActivityStore.ts`, `UNSYNCED_KEY` persistido antes de marcar `finished`, watch vivo en unmount, `StartRecordingFromPlan` con `recordedPoints: []` y `canUpdatePlan` estricto en `ResultView`. Pendientes: `dev-build` físico (background pantalla apagada/terminada/endurance), Emulator, share sheet nativo y `/ui-review`.
+- **Avance de campo.** El primer punto tras la pausa inicia otro tramo. SQLite v2 conserva la separación durante la recuperación. El mapa, el respaldo SVG y la exportación GPX respetan los tramos. Se comprobó el envío a Storage emulado, un rechazo controlado, el reintento manual y la recuperación de los ocho puntos en dos tramos. Sigue pendiente la prueba de pantalla bloqueada.
 - **Mapeo Técnico:**
   - _Dominio:_ `activity.schemas.ts`, `calculations.ts`, `src/core/domain/trackFormats.ts` (`toGeoJSON`, `buildGPX11`).
   - _Aplicación:_ `StartRecordingFromPlan`, `AddCheckpoint`, `RecordPoint` (`classifyPointDiscard`), `FinishActivity`, `ExportTrackFile`.
@@ -241,7 +307,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
 - **Criterios de Aceptación (DoD):**
   1. ✅ El usuario finaliza la grabación desde “Grabar Recorrido”; el sistema detiene el GPS y calcula métricas (distancia, duración, dificultad sugerida, puntos registrados).
   2. ✅ El resumen muestra trazado, distancia, duración y estado (`completed` / `incomplete`).
-  3. ⚠️ Opción **“Compartir”** en el resumen de ruta recién grabada: hoy el resumen exporta GPX vía share sheet; falta flujo dedicado `ShareRoute` desde `ResultView` con validación de estado publicable.
+  3. ⚠️ **Compartir desde el resumen** verificado en web con `ResultView` y `ShareModal` para una ruta vinculada publicada (55). Una actividad libre ofrece exportar el GPX (52). Falta comprobar la hoja nativa en dispositivo.
   4. ✅ `ShareRoute` valida `status === 'published'` antes de generar enlace (rutas no publicables no comparten enlace público).
   5. ✅ Enlace canónico `trekkin-app://r/{routeId}` + `Linking` en `App.tsx`.
   6. ✅ Al abrir enlace sin sesión: `RouteDetailView` + `onRequireAuth` → `AuthView`; tras login se conserva `pendingRouteId`.
@@ -290,7 +356,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
 - **RF asociados:** RF-10, RNF-01.
 - **Sprint:** S3.
 - **Extiende:** HU-04.
-- **Estado:** 🟡 Sprint 3 — cierre principalmente de pruebas de campo.
+- **Estado.** La web abrió cinco rutas tras reiniciar Chromium sin conexión. Se probó el documento de WebView con lecturas parciales simuladas. La certificación Android e iOS sigue pendiente.
 
 ---
 
@@ -299,13 +365,13 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
 - **Rol:** Senderista autenticado.
 - **Narrativa:** **Como** explorador en levantamiento **quiero** adjuntar fotos a la ruta o a un punto **para** enriquecer el registro de campo.
 - **Criterios de Aceptación (DoD):**
-  1. ✅ Captura desde cámara o galería durante grabación (`AddCheckpointModal` + `photoService` con `expo-image-picker`; permisos en `app.json`).
-  2. ✅ Foto ligada a coordenada y persistida localmente: `photoUrl` (URI `file://`, bytes solo en dispositivo) en el checkpoint → `newCheckpoints` → `TrekkinActivity.checkpoints` tras finish; sync a Firestore solo metadatos (Regla Triple: `types.ts`, `firestore.rules`, `DATABASE.md`).
+  1. ✅ Cámara y galería durante la grabación. La web usa vídeo sin audio y selección de archivo. La aplicación móvil usa Expo ImagePicker.
+  2. ✅ Las fotos se guardan en IndexedDB en web y en el directorio de documentos de la app móvil. El punto conserva la referencia local. Firestore solo recibe los metadatos de la parada.
   3. ✅ Recuperación tras interrupción (RNF-02): paradas con foto viajan en el autosave existente (`saveLiveForPersistence`); sin subida a Storage.
 - **RF asociados:** RF-29.
 - **Sprint:** S2.
 - **Extiende:** HU-08.
-- **Estado:** 🟡 70% — **corregido en código (`BK-066`):** `mediaTypes: ["images"]` (SDK 57), copia a `documentDirectory` (`trekkin/checkpoints/`) y render de `checkpoints`/`photoUrl` + descarga GPX en `ActivityDetailView`. Pendientes: permisos reales cámara/galería en dispositivo y UAT.
+- **Estado.** 70% formal. Permiso denegado, cancelación, foto y galería verificados con cámara virtual. Faltan la cámara física, los permisos reales y la prueba de aceptación.
 
 ---
 
@@ -346,7 +412,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
 
 `npm test` (suite mayormente pura, con un smoke existente de conectividad Firestore), `npm run lint`, `npx expo-doctor` y `git diff --check` son evidencia local; no equivalen a una prueba de campo ni al Firebase Emulator. La ejecución T9 no debe declarar 100% porque todavía faltan:
 
-- Firebase Emulator para reglas, Storage y sincronización real.
+- Firebase Emulator cubrió Auth, Firestore y Storage con la base local predeterminada. Falta comprobar las referencias cruzadas de Storage con la base de datos con nombre del entorno de destino.
 - Expo Go UI y revisión `/ui-review` completa sin blockers.
 - Android/iOS físico: Storage local, renderer PMTiles en frío y modo avión.
 - Background con pantalla apagada, app terminada y endurance.

@@ -18,6 +18,7 @@ const coordinateSchema = z.object({
   lng: z.number().min(-180).max(180),
   altitude: z.number().optional(),
   timestamp: z.number().optional(),
+  segmentStart: z.boolean().optional(),
 });
 
 const boundsSchema = z

@@ -102,6 +102,14 @@ async function main() {
     undefined,
   );
 
+  assert.throws(
+    () => ValidateRoutePublicationUseCase(routeId, {
+      ...artifacts,
+      pmtiles: { ...artifacts.pmtiles, byteSize: 127 },
+    }),
+    /4 KB/,
+    "An external URL must not publish a map the downloader will reject",
+  );
   const mixedVersion = { ...artifacts, pmtiles: { ...artifacts.pmtiles, version: 2 } };
   assert.throws(
     () => ValidateRoutePublicationUseCase(routeId, mixedVersion),

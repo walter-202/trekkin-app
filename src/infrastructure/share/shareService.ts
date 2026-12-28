@@ -1,6 +1,6 @@
 import { Platform, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import * as Linking from "expo-linking";
+import { createRouteLink } from "./routeLinks";
 import type { SharePayload } from "../../core/domain/share.schemas";
 import type { ShareSheetResult } from "../../core/application/share/PublishShareLink.usecase";
 import { ShareGpxFileUseCase } from "../../core/application/share/ShareGpxFile.usecase";
@@ -17,7 +17,7 @@ import { ShareGpxFileUseCase } from "../../core/application/share/ShareGpxFile.u
  */
 export const shareService = {
   buildShareUrl(routeId: string): string {
-    return Linking.createURL(`r/${routeId}`);
+    return createRouteLink(routeId);
   },
 
   async copyToClipboard(text: string): Promise<void> {

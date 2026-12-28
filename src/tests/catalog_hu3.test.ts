@@ -54,6 +54,21 @@ async function main(): Promise<void> {
   );
   assert.deepEqual(searched.map((item) => item.id), ["a-route"]);
 
+  const canyon = { ...route("canon", 3, "Cañón del Valle de las Ánimas"), region: "Potosí" };
+  const hidden = { ...canyon, id: "borrador", status: "draft" as const };
+  const accented = await SearchRoutesUseCase(
+    { texto: "  ANIMAS    canon  ", region: "potosi" },
+    { listPublished: async () => [hidden, canyon, oldest] },
+  );
+  assert.deepEqual(accented, [canyon], "Busca sin acentos ni mayúsculas, conservando el nombre original");
+  assert.deepEqual(
+    await SearchRoutesUseCase(
+      { texto: "va\u0301lle" }, { listPublished: async () => [oldest] },
+    ),
+    [oldest],
+    "Acepta acentos combinados en la consulta",
+  );
+
   const receivedCursors: unknown[] = [];
   const firstPage = await ListPublishedRoutesPaginatedUseCase(
     2,
@@ -93,7 +108,8 @@ async function main(): Promise<void> {
     ["a-route", "b-route", "oldest"],
   );
 
-  assert.equal(parseOptionalRoutePreview(undefined), undefined);  const preview = buildRoutePreview([
+  assert.equal(parseOptionalRoutePreview(undefined), undefined);
+  const preview = buildRoutePreview([
     { lat: -16.5, lng: -68.15 },
     { lat: -16.51, lng: -68.14 },
   ]);

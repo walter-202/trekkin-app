@@ -96,6 +96,13 @@ async function main() {
     { downloadedAt: 99 },
   );
   assert.equal(bundledRecord.pmtilesBytes, 8192, "bundled PMTiles copy passes verification");
+
+  const previewOnly = ports(async (kind) =>
+    kind === "gpx" ? file(kind, { isLocalFallback: true, sha256: undefined }) : file(kind),
+  );
+  await assert.rejects(() => DownloadRouteOfflineUseCase(route(), previewOnly), /GPX publicado/i);
+  assert.equal(previewOnly.finalized, false, "a simplified preview cannot complete a download");
+  assert.deepEqual(previewOnly.cleaned.sort(), ["gpx.part", "pmtiles.part"]);
   await assert.rejects(
     () =>
       DownloadRouteOfflineUseCase(

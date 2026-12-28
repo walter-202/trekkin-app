@@ -1,9 +1,7 @@
+import { localMapRuntime } from "../../../infrastructure/map/localMapRuntime";
 import {
-  MAPLIBRE_GL_CSS_URL,
-  MAPLIBRE_GL_JS_URL,
-  MAPLIBRE_GL_WORKER_URL,
-  PMTILES_JS_URL,
   DEFAULT_CENTER,
+  DEFAULT_MAP_THEME,
   DEFAULT_ZOOM,
   buildOfflineVectorStyle,
   resolveOnlineMapStyle,
@@ -15,9 +13,13 @@ import { CALLOUT_CSS, MARKER_ROLE_LABEL } from "./markerCallout";
 /**
  * HTML autocontenido para MapLibre GL JS dentro de react-native-webview (Expo Go).
  * El pack HU-04 (PMTiles) se enchufa al mismo documento vía scene.offlinePack.
- * `mapTheme` fija la variante online (dark/light/satellite); default dark.
+ * `mapTheme` fija la variante online (dark/light/satellite); default light.
  */
-export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
+export function buildTrekMapHtml(
+  mapTheme: OnlineMapTheme = DEFAULT_MAP_THEME,
+  initialPack: string | null = null,
+): string {
+  const scriptString = (value: string | null) => JSON.stringify(value).replace(/</g, "\\u003c");
   const online = resolveOnlineMapStyle(mapTheme);
   const onlineStyleJson = JSON.stringify(
     online.kind === "url" ? online.url : online.style,
@@ -35,7 +37,7 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <link rel="stylesheet" href="${MAPLIBRE_GL_CSS_URL}" />
+  <style>${localMapRuntime.css}</style>
   <style>
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: ${bg}; }
     .maplibregl-ctrl-attrib { font-size: 10px; }
@@ -86,7 +88,11 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
       pointer-events: none;
     }
-    @keyframes trekkin-pulse {
+    @media (prefers-reduced-motion: reduce) {
+    .user-halo { animation: none; }
+    .user-cone-wrap { transition: none; }
+  }
+  @keyframes trekkin-pulse {
       0% { transform: scale(1); opacity: 0.85; }
       70% { transform: scale(2.4); opacity: 0; }
       100% { transform: scale(2.4); opacity: 0; }
@@ -95,19 +101,13 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
 </head>
 <body>
   <div id="map"></div>
-  <script src="${PMTILES_JS_URL}"></script>
+  <script>${localMapRuntime.pmtiles.replace(/<\/script/gi, "<\\/script")}</script>
   <script type="module">
-    import * as maplibregl from ${JSON.stringify(MAPLIBRE_GL_JS_URL)};
-    try {
-      if (typeof maplibregl.setWorkerUrl === "function" && typeof Blob === "function") {
-        var workerBlob = new Blob(
-          ["import " + JSON.stringify(${JSON.stringify(MAPLIBRE_GL_WORKER_URL)}) + ";"],
-          { type: "text/javascript" }
-        );
-        maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
-      }
-      window.maplibregl = maplibregl;
-    } catch (e) {}
+    (async function bootstrap() {
+    const asModule = source => URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
+    const maplibregl = await import(asModule(${scriptString(localMapRuntime.module)}));
+    maplibregl.setWorkerUrl(asModule(${scriptString(localMapRuntime.worker)}));
+    window.maplibregl = maplibregl;
     (function () {
       var STYLE = ${onlineStyleJson};
       var OFFLINE_STYLE_TEMPLATE = ${JSON.stringify(buildOfflineVectorStyle("pmtiles://__PACK__"))};
@@ -121,25 +121,57 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
         text: ${JSON.stringify(text)}
       };
       var ROLES = ${JSON.stringify(MARKER_ROLE_LABEL)};
-      var emptyLine = { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [] } };
-      var emptyPoints = { type: "FeatureCollection", features: [] };
+      var emptyFeatures = { type: "FeatureCollection", features: [] };
       var popup = null;
+      var currentPackUrl = ${scriptString(initialPack)};
+      var protocol = new pmtiles.Protocol();
+      if (currentPackUrl && currentPackUrl.startsWith("pmtiles://file://")) {
+        // Native owns the path. The WebView can request byte ranges only.
+        var fileKey = currentPackUrl.slice("pmtiles://".length);
+        var rangeRequests = new Map();
+        var sequence = 0;
+        window.__TREKKIN_RANGE = function (id, encoded) {
+          var request = rangeRequests.get(id);
+          if (!request) return;
+          rangeRequests.delete(id);
+          clearTimeout(request.timeout);
+          if (!encoded) return request.reject(new Error("No se pudo leer el mapa guardado."));
+          var binary = atob(encoded);
+          var bytes = new Uint8Array(binary.length);
+          for (var i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+          request.resolve({data:bytes.buffer});
+        };
+        protocol.add(new pmtiles.PMTiles({
+          getKey: function() { return fileKey; },
+          getBytes: function(offset, length) {
+            return new Promise(function(resolve,reject) {
+              var requestId = ++sequence;
+              var timeout = setTimeout(function() { window.__TREKKIN_RANGE(requestId,null); },10000);
+              rangeRequests.set(requestId, {resolve:resolve, reject:reject, timeout:timeout});
+              post({type:"packRange",payload:{requestId:requestId,offset:offset,length:length}});
+            });
+          }
+        }));
+      }
+      maplibregl.addProtocol("pmtiles", protocol.tile);
       var map = new maplibregl.Map({
         container: "map",
-        style: STYLE,
+        style: currentPackUrl ? offlineStyle(currentPackUrl) : STYLE,
         center: [${DEFAULT_CENTER[0]}, ${DEFAULT_CENTER[1]}],
         zoom: ${DEFAULT_ZOOM},
-        attributionControl: true
+        attributionControl: {}
       });
       var ready = false;
       var pending = null;
-      var currentPackUrl = null;
       var switchingStyle = false;
+      var checkedPack = null;
+      var failedPack = null;
       var pendingStyleLoad = null;
       var warnedMbtiles = false;
       var firstFitDone = false;
 
       function isTransientMapError(e) {
+        if (currentPackUrl) return false;
         if (e && e.tile) return true;
         var msg = String((e && e.error && e.error.message) || (e && e.error) || "").toLowerCase();
         if (!msg) return false;
@@ -167,13 +199,6 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
         return false;
       }
 
-      try {
-        if (window.pmtiles && maplibregl.addProtocol) {
-          var protocol = new pmtiles.Protocol();
-          maplibregl.addProtocol("pmtiles", protocol.tile);
-        }
-      } catch (e) {}
-
       function offlineStyle(url) {
         var style = JSON.parse(JSON.stringify(OFFLINE_STYLE_TEMPLATE));
         if (style.sources && style.sources.openmaptiles) {
@@ -196,13 +221,8 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
         } catch (e) {}
       }
 
-      function lineData(coords) {
-        if (!coords || coords.length < 2) return emptyLine;
-        return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } };
-      }
-
       function markerData(markers) {
-        if (!markers || !markers.length) return emptyPoints;
+        if (!markers || !markers.length) return emptyFeatures;
         var nonUser = markers.filter(function (m) { return m.kind !== "user"; });
         return {
           type: "FeatureCollection",
@@ -338,7 +358,7 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
 
       function addLayers() {
         if (!map.getSource("trekkin-trail")) {
-          map.addSource("trekkin-trail", { type: "geojson", data: emptyLine });
+          map.addSource("trekkin-trail", { type: "geojson", data: emptyFeatures });
           map.addLayer({
             id: "trekkin-trail-line",
             type: "line",
@@ -348,7 +368,7 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
           });
         }
         if (!map.getSource("trekkin-track")) {
-          map.addSource("trekkin-track", { type: "geojson", data: emptyLine });
+          map.addSource("trekkin-track", { type: "geojson", data: emptyFeatures });
           map.addLayer({
             id: "trekkin-track-line",
             type: "line",
@@ -358,7 +378,7 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
           });
         }
         if (!map.getSource("trekkin-markers")) {
-          map.addSource("trekkin-markers", { type: "geojson", data: emptyPoints });
+          map.addSource("trekkin-markers", { type: "geojson", data: emptyFeatures });
           map.addLayer({
             id: "trekkin-markers-circle",
             type: "circle",
@@ -376,8 +396,8 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
       function paintScene(scene) {
         if (!scene) return;
         addLayers();
-        map.getSource("trekkin-trail").setData(lineData(scene.trail));
-        map.getSource("trekkin-track").setData(lineData(scene.track));
+        map.getSource("trekkin-trail").setData(scene.trail);
+        map.getSource("trekkin-track").setData(scene.track);
         map.getSource("trekkin-markers").setData(markerData(scene.markers));
         var userLoc = scene.userLocation || null;
         if (!userLoc && scene.markers) {
@@ -422,6 +442,19 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
         var nextUrl = packUrlOf(scene);
         if (nextUrl === currentPackUrl) {
           paintScene(scene);
+          if (nextUrl && checkedPack !== nextUrl) {
+            checkedPack = nextUrl;
+            map.once("idle", function () {
+              // A failed range can still be followed by idle with partial tiles.
+              if (nextUrl !== currentPackUrl || failedPack === nextUrl) return;
+              var layers = map.getStyle().layers.filter(function(layer) { return layer.source === "openmaptiles"; }).map(function(layer) { return layer.id; });
+              if (map.queryRenderedFeatures({layers:layers}).length) {
+                post({type:"mapReady", payload:{offlinePackReady:true}});
+              } else {
+                post({type:"error", payload:{message:"El mapa guardado no cubre este recorrido."}});
+              }
+            });
+          }
           return;
         }
         switchingStyle = true;
@@ -430,8 +463,10 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
           currentPackUrl = nextUrl;
           switchingStyle = false;
           firstFitDone = false;
-          paintScene(pending);
-          post({ type: "mapReady", payload: { offlinePackReady: Boolean(nextUrl) } });
+          checkedPack = null;
+          failedPack = null;
+          applyScene(pending);
+          if (!nextUrl && !switchingStyle) post({ type: "mapReady", payload: { offlinePackReady: false } });
         };
         map.once("style.load", pendingStyleLoad);
         try {
@@ -447,13 +482,20 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
       }
 
       map.on("load", function () {
+        if (currentPackUrl && failedPack === currentPackUrl) return;
         ready = true;
         if (pending) applyScene(pending);
         else addLayers();
-        post({ type: "mapReady", payload: { offlinePackReady: Boolean(currentPackUrl) } });
+        // Local coverage can only be verified after fitting the host's route.
+        if (currentPackUrl) post({ type: "requestScene" });
+        else post({ type: "mapReady", payload: { offlinePackReady: false } });
       });
       map.on("error", function (e) {
         if (isTransientMapError(e)) return;
+        if (currentPackUrl) {
+          if (failedPack === currentPackUrl) return;
+          failedPack = currentPackUrl;
+        }
         if (switchingStyle) {
           if (pendingStyleLoad) {
             map.off("style.load", pendingStyleLoad);
@@ -486,6 +528,13 @@ export function buildTrekMapHtml(mapTheme: OnlineMapTheme = "dark"): string {
       window.addEventListener("message", onHostMessage);
       document.addEventListener("message", onHostMessage);
     })();
+    })().catch(function () {
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: "error", payload: { message: "Este dispositivo no pudo iniciar el mapa interactivo." }
+        }));
+      }
+    });
   </script>
 </body>
 </html>`;

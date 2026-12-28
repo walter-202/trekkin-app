@@ -26,6 +26,7 @@ export const CheckpointCategorySchema = z.enum(CHECKPOINT_CATEGORY_VALUES, {
 });
 
 export const CoordinatesSchema = z.object({
+  segmentStart: z.boolean().optional(),
   lat: z
     .number()
     .min(-90, "Latitud fuera de rango (-90 a 90)")
@@ -75,12 +76,26 @@ export const CreateCheckpointSchema = z.object({
 
 export type CheckpointInput = z.infer<typeof CreateCheckpointSchema>;
 
+/** Android may recreate the Activity while the system camera or picker is open.
+ * Keep the original GPS fix and allow an unfinished name until the user saves.
+ */
+export const CheckpointPhotoDraftSchema = CoordinatesSchema.pick({ lat: true, lng: true }).extend({
+  activityId: z.string().min(1),
+  userId: z.string().min(1),
+  category: CheckpointCategorySchema,
+  name: z.string().max(100),
+  notes: z.string().max(1000),
+});
+
+export type CheckpointPhotoDraft = z.infer<typeof CheckpointPhotoDraftSchema>;
+
 // ============================================================================
 // PUNTOS GPS GRABADOS (HU-06 - Tapia)
 // ============================================================================
 
 /** Punto GPS registrado durante la actividad. */
 export const RecordedPointSchema = z.object({
+  segmentStart: z.boolean().optional(),
   lat: z
     .number()
     .min(-90, "Latitud fuera de rango")

@@ -29,15 +29,20 @@ export function CheckRouteDownloadAvailabilityUseCase(
 ): RouteDownloadAvailability {
   if (!isAuthenticated) return { available: false, reason: "authentication_required" };
   if (route.status !== "published") return { available: false, reason: "route_not_published" };
-  if (!route.artifacts) {
-    return { available: false, reason: "artifacts_unavailable" };
-  }
+  return hasDownloadPackage(route)
+    ? { available: true }
+    : { available: false, reason: "artifacts_unavailable" };
+}
+
+/** Public metadata lets a visitor know if signing in would enable a download. */
+export function hasDownloadPackage(route: RouteModel): boolean {
+  if (route.status !== "published" || !route.artifacts) return false;
 
   try {
     ValidateRoutePublicationUseCase(route.id, route.artifacts);
     estimateRouteOfflineSize(route);
-    return { available: true };
+    return true;
   } catch {
-    return { available: false, reason: "artifacts_unavailable" };
+    return false;
   }
 }

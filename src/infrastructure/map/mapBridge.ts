@@ -24,15 +24,25 @@ export interface TrekMapOfflinePack {
   message: string | null;
 }
 
+/** A separate GeoJSON feature for each uninterrupted stretch of a GPX or GPS track. */
+export interface SceneLines {
+  type: "FeatureCollection";
+  features: Array<{
+    type: "Feature";
+    properties: Record<string, never>;
+    geometry: { type: "LineString"; coordinates: LngLat[] };
+  }>;
+}
+
 export interface TrekMapScene {
-  trail: LngLat[];
-  track: LngLat[];
+  trail: SceneLines;
+  track: SceneLines;
   markers: SceneMarker[];
   userLocation?: { lat: number; lng: number; heading?: number } | null;
   bounds: [LngLat, LngLat] | null;
   interactive: boolean;
   styleUrl: string;
-  /** Variante online (dark/light/satellite). Default dark. */
+  /** Variante online (dark/light/satellite). Default light. */
   mapTheme: OnlineMapTheme;
   /** Estilo inline solo cuando mapTheme es satellite; null en vectorial. */
   satelliteStyle: Record<string, unknown> | null;
@@ -50,6 +60,8 @@ export function shouldFitBounds(
 }
 
 export type MapToHostEvent =
+  | { type: "requestScene" }
   | { type: "mapReady"; payload?: { offlinePackReady?: boolean } }
+  | { type: "packRange"; payload: { requestId: number; offset: number; length: number } }
   | { type: "mapPress"; payload: { lat: number; lng: number } }
   | { type: "error"; payload: { message: string } };

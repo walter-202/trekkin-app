@@ -92,6 +92,9 @@ mock("../infrastructure/database/activityService", {
 });
 mock("../infrastructure/location/locationService", {
   locationService: {
+    foregroundReady: async () => true,
+    hasApproximateLocation: async () => false,
+    backgroundAccess: async () => "granted",
     stopWatching: () => undefined,
     startWatching: async () => ({ remove: () => undefined }),
     stopBackgroundWatching: async () => undefined,
@@ -129,7 +132,7 @@ async function main() {
   const farPoint = {
     latitude: 1,
     longitude: 0,
-    timestamp: Date.now(),
+    timestamp: Date.now() + 1,
     accuracy: 5,
   };
   for (let i = 0; i < 3; i += 1) {
@@ -157,7 +160,7 @@ async function main() {
   assert.equal(store.getState().backgroundWatchActive, false);
   assert.match(
     store.getState().backgroundWatchError!,
-    /background no se pudo iniciar/,
+    /No se pudo activar el GPS en segundo plano/,
   );
 
   backgroundStartResult = true;

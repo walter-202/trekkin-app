@@ -1,153 +1,209 @@
-import React from "react";
-import { View, Text, Pressable, StyleSheet, Image } from "react-native";
-import { Mountain, Clock, Ruler, User, Users } from "lucide-react-native";
-import type { RouteModel } from "../../../core/domain/types";
+import React, { memo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Clock,
+  MapPin,
+  Ruler,
+  User,
+  Users,
+  ArrowUpRight,
+} from "lucide-react-native";
+import type { RouteModel, RouteDifficulty } from "../../../core/domain/types";
 import { formatModalityLabel } from "../../../core/domain/routeCatalog";
 import { formatDurationMinutes } from "../../utils/format";
 import { AndeanTheme } from "../../theme";
+import { RouteImage } from "./RouteArtwork";
 
-const difficultyLabel: Record<RouteModel["difficulty"], string> = {
+const {
+  colors,
+  spacing,
+  borderRadius,
+  typography: { sizes },
+} = AndeanTheme;
+export const difficultyLabels: Record<RouteDifficulty, string> = {
   facil: "Fácil",
   moderado: "Moderado",
   dificil: "Difícil",
   experto: "Experto",
 };
-
-const difficultyColor: Record<RouteModel["difficulty"], string> = {
-  facil: AndeanTheme.colors.primaryDark,
-  moderado: AndeanTheme.colors.amber,
-  dificil: AndeanTheme.colors.difficultyHard,
-  experto: AndeanTheme.colors.danger,
+export const difficultyColor: Record<RouteDifficulty, string> = {
+  facil: colors.successText,
+  moderado: colors.warningText,
+  dificil: colors.errorText,
+  experto: colors.errorText,
 };
 
-/**
- * HU-03 C5 + RF-07 — Tarjeta resumen (nombre, distancia, tiempo, dificultad,
- * modalidad sugerida, imagen si aplica). Colocalizada en explore (un solo
- * uso); sin lógica de negocio (la etiqueta sale del dominio).
- * Hoja clara: fondo sheet, bordes fieldBorder, acentos de dificultad.
- */
-export const RouteCard: React.FC<{
+export const RouteCard = memo(function RouteCard({
+  route,
+  onPress,
+  compact = true,
+}: {
   route: RouteModel;
-  onPress: () => void;
-}> = ({ route, onPress }) => {
-  const modalityLabel = formatModalityLabel(route.modality);
-  const ModalityIcon = route.modality === "solo" ? User : Users;
+  onPress: (routeId: string) => void;
+  compact?: boolean;
+}) {
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const modality = formatModalityLabel(route.modality);
+  const Mode = route.modality === "solo" ? User : Users;
+  const difficulty = difficultyLabels[route.difficulty];
+  const color = difficultyColor[route.difficulty];
+  const distance = Number.isFinite(route.distanceKm)
+    ? route.distanceKm.toFixed(1) + " km"
+    : "Distancia sin datos";
+  const duration = Number.isFinite(route.durationMinutes)
+    ? formatDurationMinutes(route.durationMinutes)
+    : "Duración sin datos";
+  const endpoints = [route.startPoint?.name, route.endPoint?.name]
+    .filter(Boolean)
+    .join(" → ");
+  const level = (
+    <View style={s.badge}>
+      <View style={[s.dot, { backgroundColor: color }]} />
+      <Text style={[s.value, { color }]}>{difficulty}</Text>
+    </View>
+  );
   return (
     <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-      accessibilityRole="button"
       accessibilityLabel={`Ver detalle de ${route.title}`}
+      accessibilityRole="button"
+      accessibilityHint={[
+        route.region,
+        difficulty,
+        distance,
+        duration,
+        modality,
+        endpoints,
+      ]
+        .filter(Boolean)
+        .join(". ")}
+      onPress={() => onPress(route.id)}
+      onHoverIn={() => setHover(true)}
+      onHoverOut={() => setHover(false)}
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
+      style={({ pressed }) => [
+        s.card,
+        (hover || focus) && s.active,
+        pressed && s.pressed,
+      ]}
     >
-      <View style={styles.header}>
-        <View style={styles.thumb}>
-          {route.coverImageUrl || route.photos?.[0] ? (
-            <Image
-              source={{ uri: route.coverImageUrl || route.photos[0] }}
-              style={styles.thumbImage}
-              accessibilityLabel={`Foto de ${route.title}`}
+      <View style={[s.main, compact && s.compact]}>
+        <View style={compact ? s.thumb : s.photo}>
+          <RouteImage route={route} />
+          {!compact && level}
+        </View>
+        <View style={s.copy}>
+          {compact && level}
+          <View style={s.heading}>
+            <Text style={[s.title, compact && s.small]}>{route.title}</Text>
+            <ArrowUpRight
+              size={19}
+              color={hover || focus ? colors.cta : colors.focus}
             />
-          ) : (
-            <Mountain size={18} color={AndeanTheme.colors.fieldIcon} />
-          )}
+          </View>
+          {route.region ? (
+            <View style={s.row}>
+              <MapPin size={14} color={colors.successText} />
+              <Text style={s.secondary}>{route.region}</Text>
+            </View>
+          ) : null}
         </View>
-        <View style={styles.titleWrap}>
-          <Text style={styles.title} numberOfLines={1}>
-            {route.title}
-          </Text>
-          <Text style={styles.region} numberOfLines={1}>
-            {route.region ||
-              `${route.startPoint.name} → ${route.endPoint.name}`}
-          </Text>
+      </View>
+      <View style={s.metrics}>
+        <View style={s.row}>
+          <Ruler size={15} color={colors.focus} />
+          <Text style={s.value}>{distance}</Text>
         </View>
-        <View style={styles.badge}>
+        <View style={s.row}>
+          <Clock size={15} color={colors.focus} />
+          <Text style={s.value}>{duration}</Text>
+        </View>
+        <View style={s.row}>
+          <Mode size={15} color={colors.focus} />
           <Text
-            style={[
-              styles.badgeText,
-              { color: difficultyColor[route.difficulty] },
-            ]}
+            style={s.value}
+            accessibilityLabel={`Modalidad sugerida: ${modality}`}
           >
-            {difficultyLabel[route.difficulty]}
+            {modality}
           </Text>
         </View>
       </View>
-      <View style={styles.meta}>
-        <View style={styles.metaItem}>
-          <Ruler size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.metaText}>{route.distanceKm.toFixed(1)} km</Text>
-        </View>
-        <View style={styles.metaItem}>
-          <Clock size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.metaText}>
-            {formatDurationMinutes(route.durationMinutes)}
-          </Text>
-        </View>
-        <View style={styles.metaItem}>
-          <ModalityIcon size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text
-            style={styles.metaText}
-            accessibilityLabel={`Modalidad sugerida: ${modalityLabel}`}
-          >
-            {modalityLabel}
-          </Text>
-        </View>
-        <Text style={styles.routeLine} numberOfLines={1}>
-          {route.startPoint.name} → {route.endPoint.name}
-        </Text>
-      </View>
+      {compact && endpoints ? (
+        <Text style={[s.secondary, s.ends]}>{endpoints}</Text>
+      ) : null}
     </Pressable>
   );
-};
+});
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
   card: {
-    backgroundColor: AndeanTheme.colors.sheet,
+    flexGrow: 1,
     borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: AndeanTheme.borderRadius.lg,
-    padding: AndeanTheme.spacing.md,
-    gap: AndeanTheme.spacing.sm,
-  },
-  pressed: { opacity: 0.85 },
-  header: { flexDirection: "row", alignItems: "center", gap: 10 },
-  thumb: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    alignItems: "center",
-    justifyContent: "center",
+    borderColor: colors.fieldBorder,
+    backgroundColor: colors.sheet,
+    borderRadius: borderRadius.lg,
     overflow: "hidden",
   },
-  thumbImage: { width: 40, height: 40, borderRadius: 12 },
-  titleWrap: { flex: 1 },
-  title: { color: AndeanTheme.colors.ink, fontSize: 14, fontWeight: "800" },
-  region: { color: AndeanTheme.colors.fieldLabel, fontSize: 11 },
+  active: { borderColor: colors.focus },
+  pressed: { backgroundColor: colors.successBg, borderColor: colors.cta },
+  main: { flexGrow: 1 },
+  compact: {
+    flexDirection: "row",
+    paddingLeft: spacing.md,
+    alignItems: "center",
+  },
+  photo: { width: "100%", height: 135, padding: spacing.md },
+  thumb: {
+    width: "24%",
+    height: 78,
+    overflow: "hidden",
+    borderRadius: borderRadius.md,
+  },
   badge: {
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderRadius: borderRadius.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.sheet,
   },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: "800",
-  },
-  meta: { flexDirection: "row", alignItems: "center", gap: 12 },
-  metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
-  metaText: {
-    color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  routeLine: {
+  dot: { width: 7, height: 7, borderRadius: borderRadius.full },
+  copy: { flexGrow: 1, flexShrink: 1, padding: spacing.md, gap: spacing.xs },
+  heading: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  title: {
     flex: 1,
-    color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
-    textAlign: "right",
+    fontSize: sizes.lg,
+    fontWeight: "800",
+    color: colors.ink,
+    letterSpacing: -0.25,
+  },
+  small: { fontSize: sizes.md },
+  row: {
+    flexDirection: "row",
+    gap: spacing.xs,
+    alignItems: "center",
+    maxWidth: "100%",
+  },
+  secondary: { fontSize: sizes.sm, color: colors.inkSecondary, flexShrink: 1 },
+  ends: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  value: {
+    fontSize: sizes.sm,
+    fontWeight: "700",
+    color: colors.ink,
+    flexShrink: 1,
+  },
+  metrics: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    columnGap: spacing.md,
+    rowGap: spacing.xs,
+    marginHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderColor: colors.fieldBorder,
   },
 });

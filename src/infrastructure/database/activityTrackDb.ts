@@ -1,3 +1,4 @@
+import { openNativeTrackDb } from "./trackConnection";
 import type { SQLiteBindParams, SQLiteRunResult } from "expo-sqlite";
 
 /**
@@ -13,7 +14,7 @@ import type { SQLiteBindParams, SQLiteRunResult } from "expo-sqlite";
 export const TRACK_DB_NAME = "trekkin.db";
 
 /** Versión de esquema; subir al agregar migraciones futuras. */
-export const TRACK_DB_SCHEMA_VERSION = 1;
+export const TRACK_DB_SCHEMA_VERSION = 2;
 
 export interface ActivityHeader {
   id: string;
@@ -40,6 +41,7 @@ export interface TrackPointRow {
   accuracy?: number | null;
   speed?: number | null;
   timestamp: number;
+  segmentStart?: boolean;
 }
 
 export interface NewTrackPoint {
@@ -49,6 +51,7 @@ export interface NewTrackPoint {
   accuracy?: number | null;
   speed?: number | null;
   timestamp: number;
+  segmentStart?: boolean;
 }
 
 /** Subconjunto síncrono de `expo-sqlite` usado por este repositorio. */
@@ -119,15 +122,12 @@ function toPoint(row: Record<string, unknown>): TrackPointRow {
     accuracy: (row.accuracy as number | null) ?? null,
     speed: (row.speed as number | null) ?? null,
     timestamp: Number(row.timestamp),
+    ...(row.segmentStart === 1 ? { segmentStart: true } : {}),
   };
 }
 
 export function openTrackDbConnection(): TrackDbConnection {
-  // Importación perezosa: el módulo nativo solo existe en el dispositivo
-  // (Expo Go / dev build), nunca bajo `tsx`/node en las suites de tests.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const SQLite = require("expo-sqlite") as typeof import("expo-sqlite");
-  const db = SQLite.openDatabaseSync(TRACK_DB_NAME);
+  const db = openNativeTrackDb(TRACK_DB_NAME);
   db.execSync("PRAGMA foreign_keys = ON;");
   return db;
 }
@@ -135,14 +135,21 @@ export function openTrackDbConnection(): TrackDbConnection {
 /** Crea el esquema si no existe y aplica migraciones idempotentes. */
 export function migrateTrackDb(db: TrackDbConnection): void {
   db.execSync("PRAGMA foreign_keys = ON;");
-  const current = db.getFirstSync<{ user_version: number }>(
-    "PRAGMA user_version",
-    [],
-  );
-  const version = current?.user_version ?? 0;
-  if (version < 1) {
-    db.execSync(SCHEMA_SQL);
-    db.execSync(`PRAGMA user_version = ${TRACK_DB_SCHEMA_VERSION};`);
+  if (getTrackDbVersion(db) >= TRACK_DB_SCHEMA_VERSION) return;
+  // The UI and headless task can both open the same file. Read user_version
+  // again under the write lock and commit the DDL with the version marker.
+  db.execSync("BEGIN IMMEDIATE;");
+  try {
+    const version = getTrackDbVersion(db);
+    if (version < 1) db.execSync(SCHEMA_SQL);
+    if (version < 2) {
+      db.execSync("ALTER TABLE track_points ADD COLUMN segmentStart INTEGER NOT NULL DEFAULT 0;");
+      db.execSync(`PRAGMA user_version = ${TRACK_DB_SCHEMA_VERSION};`);
+    }
+    db.execSync("COMMIT;");
+  } catch (error) {
+    db.execSync("ROLLBACK;");
+    throw error;
   }
 }
 
@@ -234,8 +241,8 @@ export function insertTrackPoint(
 ): void {
   db.runSync(
     `INSERT INTO track_points
-      (activityId, seq, lat, lng, altitude, accuracy, speed, timestamp)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (activityId, seq, lat, lng, altitude, accuracy, speed, timestamp, segmentStart)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       activityId,
       seq,
@@ -245,6 +252,7 @@ export function insertTrackPoint(
       point.accuracy ?? null,
       point.speed ?? null,
       point.timestamp,
+      point.segmentStart ? 1 : 0,
     ],
   );
 }

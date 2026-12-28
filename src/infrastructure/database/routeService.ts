@@ -107,6 +107,11 @@ export const routeService = {
         ...publishedCatalogConstraints(pageSize + 1, lastDoc),
       );
       const snapshot = await getDocs(q);
+      // Firestore can resolve a disconnected request with an empty local
+      // cache. A missing cache is not evidence that no routes are published.
+      if (snapshot.empty && snapshot.metadata.fromCache) {
+        throw Object.assign(new Error("No cached routes"), { code: "unavailable" });
+      }
       const hasMore = snapshot.docs.length > pageSize;
       const pageDocs = snapshot.docs.slice(0, pageSize);
       const lastVisible = pageDocs.at(-1) ?? null;

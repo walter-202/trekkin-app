@@ -2,23 +2,25 @@
   "expo": {
     "name": "Trekking Bolivia Pro",
     "slug": "trekking-app",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "scheme": "trekkin-app",
     "ios": {
+      "buildNumber": "2",
       "supportsTablet": true,
       "bundleIdentifier": "com.walter202.trekkingapp",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Trekking Bolivia necesita acceso a tu ubicación GPS para el registro de rutas topográficas en montaña.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Trekking Bolivia registra tus coordenadas y altitud durante expediciones activas.",
+        "NSLocationWhenInUseUsageDescription": "Trekkin usa tu ubicación para confirmar el punto de partida y registrar tu recorrido en el mapa.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Trekkin registra tu recorrido con la pantalla bloqueada o al cambiar de aplicación solo durante una grabación activa. Puedes pausar o finalizar el registro en cualquier momento.",
         "UIBackgroundModes": [
           "location"
         ]
       }
     },
     "android": {
+      "versionCode": 2,
       "package": "com.walter202.trekkingapp",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -30,6 +32,10 @@
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "web": {
@@ -40,17 +46,31 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Permitir a Trekking Bolivia rastrear tu posición GPS en expedición.",
+          "locationAlwaysAndWhenInUsePermission": "Trekkin registra tu recorrido con la pantalla bloqueada o al cambiar de aplicación solo durante una grabación activa. Puedes pausar o finalizar el registro en cualquier momento.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
+          "isAndroidForegroundServiceEnabled": true,
+          "locationWhenInUsePermission": "Trekkin usa tu ubicación para confirmar el punto de partida y registrar tu recorrido en el mapa.",
+          "locationAlwaysPermission": "Trekkin registra tu recorrido con la pantalla bloqueada o al cambiar de aplicación solo durante una grabación activa. Puedes pausar o finalizar el registro en cualquier momento.",
+          "locationFullAccuracyPermission": "Trekkin necesita tu ubicación precisa para registrar el trazado y avisarte si te alejas de la ruta.",
+          "motionUsagePermission": false
         }
       ],
       [
         "expo-image-picker",
         {
+          "microphonePermission": false,
           "photosPermission": "Trekking Bolivia necesita acceso a tus fotos para adjuntarlas a las paradas de tus rutas.",
           "cameraPermission": "Trekking Bolivia necesita acceso a tu cámara para fotografiar paradas durante la grabación de rutas."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0F1412",
+          "image": "./assets/icon.png",
+          "imageWidth": 144,
+          "resizeMode": "contain"
         }
       ],
       "expo-asset",

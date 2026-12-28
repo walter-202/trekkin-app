@@ -44,3 +44,10 @@ export function formatPace(paceMinPerKm: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(mins)}'${pad(secs)}"/km`;
 }
+
+/** Una ruta plana y una ruta sin medición no son equivalentes. */
+export function formatElevation(meters?: number): string {
+  return meters != null && Number.isFinite(meters) && meters >= 0
+    ? meters.toLocaleString("es-BO") + " m"
+    : "Sin dato";
+}

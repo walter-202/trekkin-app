@@ -13,21 +13,29 @@ export interface SearchRoutesPorts {
   listPublished: () => Promise<RouteModel[]>;
 }
 
-function matchesTexto(route: RouteModel, texto: string): boolean {
-  const q = texto.trim().toLowerCase();
-  if (!q) return true;
-  const haystack = [
-    route.title,
-    route.description,
-    route.region,
-    route.startPoint?.name,
-    route.endPoint?.name,
-    route.creatorName,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return q.split(/\s+/).every((word) => haystack.includes(word));
+// La consulta no altera el texto original de los nombres geográficos.
+function searchKey(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function matchesTexto(route: RouteModel, words: string[]): boolean {
+  if (!words.length) return true;
+  const haystack = searchKey(
+    [
+      route.title,
+      route.description,
+      route.region,
+      route.startPoint?.name,
+      route.endPoint?.name,
+      route.creatorName,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  return words.every((word) => haystack.includes(word));
 }
 
 function matchesDistanceRange(
@@ -45,7 +53,8 @@ function matchesDurationRange(
   range: RouteFilters["durationRange"],
 ): boolean {
   if (range === "short") return durationMinutes <= 120;
-  if (range === "medium") return durationMinutes > 120 && durationMinutes <= 360;
+  if (range === "medium")
+    return durationMinutes > 120 && durationMinutes <= 360;
   if (range === "long") return durationMinutes > 360;
   return true;
 }
@@ -54,18 +63,17 @@ export async function SearchRoutesUseCase(
   rawFilters: Partial<RouteFilters>,
   ports: SearchRoutesPorts,
 ): Promise<RouteModel[]> {
-  const filters = RouteFiltersSchema.parse({
-    texto: rawFilters.texto ?? "",
-    dificultad: rawFilters.dificultad,
-    distanceRange: rawFilters.distanceRange ?? "all",
-    durationRange: rawFilters.durationRange ?? "all",
-    distanciaMinKm: rawFilters.distanciaMinKm,
-    distanciaMaxKm: rawFilters.distanciaMaxKm,
-    region: rawFilters.region,
-    modalidad: rawFilters.modalidad,
-  });
+  const filters = RouteFiltersSchema.parse(rawFilters);
+  return filterPublishedRoutes(await ports.listPublished(), filters);
+}
 
-  const all = await ports.listPublished();
+/** Aplica los mismos criterios a las páginas ya descargadas, sin nueva lectura. */
+export function filterPublishedRoutes(
+  all: readonly RouteModel[],
+  filters: RouteFilters,
+): RouteModel[] {
+  const words = searchKey(filters.texto).split(/\s+/).filter(Boolean);
+  const region = searchKey(filters.region ?? "");
 
   return all.filter((route) => {
     if (route.status !== "published") return false;
@@ -85,13 +93,9 @@ export async function SearchRoutesUseCase(
       route.distanceKm > filters.distanciaMaxKm
     )
       return false;
-    if (
-      filters.region &&
-      !route.region.toLowerCase().includes(filters.region.trim().toLowerCase())
-    )
-      return false;
+    if (region && !searchKey(route.region ?? "").includes(region)) return false;
     if (filters.modalidad && route.modality !== filters.modalidad) return false;
-    if (!matchesTexto(route, filters.texto)) return false;
+    if (!matchesTexto(route, words)) return false;
     return true;
   });
 }

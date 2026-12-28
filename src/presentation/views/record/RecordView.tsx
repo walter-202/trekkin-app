@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { ArrowLeft, X } from 'lucide-react-native';
+import { ArrowLeft } from 'lucide-react-native';
 import { useAuth } from '../../../infrastructure/auth/AuthContext';
-import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
+import {
+  hasPendingPlanChanges,
+  usePlanStore,
+} from '../../../infrastructure/persistence/usePlanStore';
 import { useActivityStore } from '../../../infrastructure/persistence/useActivityStore';
 import { RECORDING_WATCH_OPTIONS } from '../../../infrastructure/location/locationService';
 import type { FinishActivityResult } from '../../../core/application/activity/FinishActivity.usecase';
@@ -16,11 +19,7 @@ import { ResultView } from '../activity/ResultView';
 import { ActivityDetailView } from '../activity/ActivityDetailView';
 import { ConfirmActionModal } from '../profile/ConfirmActionModal';
 import type { TrekkinActivity } from '../../../core/domain/types';
-import {
-  isFreeRecording,
-  isResumableLive,
-  type LiveActivity,
-} from '../../../core/domain/activity';
+import { isFreeRecording, isResumableLive, type LiveActivity } from '../../../core/domain/activity';
 import { AndeanTheme } from '../../theme';
 
 /**
@@ -28,34 +27,25 @@ import { AndeanTheme } from '../../theme';
  * drafts -> create -> editor -> confirm -> ready -> recording -> summary.
  */
 type RecordStep =
-  | 'drafts'
-  | 'create'
-  | 'editor'
-  | 'confirm'
-  | 'ready'
-  | 'recording'
-  | 'summary'
-  | 'detail';
+  'drafts' | 'create' | 'editor' | 'confirm' | 'ready' | 'recording' | 'summary' | 'detail';
 
 interface RecordViewProps {
   onClose?: () => void;
+  onEditingChange?: (open: boolean) => void;
 }
 
 const STEP_TITLES: Record<RecordStep, string> = {
-  drafts: 'MI PLANIFICACIÓN',
-  create: 'CREAR NUEVA RUTA',
-  editor: 'EDITAR PLANIFICACIÓN',
-  confirm: 'CONFIRMAR PUNTO DE INICIO',
-  ready: 'LISTA PARA GRABAR',
-  recording: 'GRABANDO RECORRIDO',
-  summary: 'RESUMEN DE RUTA',
-  detail: 'RECORRIDO',
+  drafts: 'Mi planificación',
+  create: 'Trazar ruta',
+  editor: 'Editar ruta',
+  confirm: 'Punto de partida',
+  ready: 'Ruta preparada',
+  recording: 'Grabación de ruta',
+  summary: 'Resumen de ruta',
+  detail: 'Recorrido',
 };
 
-function belongsToPlan(
-  live: LiveActivity | null,
-  planId: string | undefined,
-): boolean {
+function belongsToPlan(live: LiveActivity | null, planId: string | undefined): boolean {
   return (
     isResumableLive(live) &&
     !isFreeRecording(live) &&
@@ -65,12 +55,19 @@ function belongsToPlan(
   );
 }
 
-export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
+export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange }) => {
   const { currentUser } = useAuth();
   const { plan, initializePlan, newDraftPlan } = usePlanStore();
   const [step, setStep] = useState<RecordStep>('drafts');
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [replaceWith, setReplaceWith] = useState<string | null>(null);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+
+  useEffect(() => {
+    onEditingChange?.(step !== 'drafts');
+    return () => onEditingChange?.(false);
+  }, [step, onEditingChange]);
 
   useEffect(() => {
     let active = true;
@@ -81,14 +78,18 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
       if (!active) return;
       const currentPlanId = usePlanStore.getState().plan?.id;
       const live = useActivityStore.getState().live;
-      if (belongsToPlan(live, currentPlanId)) {
+      if (live?.userId === currentUser?.uid && belongsToPlan(live, currentPlanId)) {
         setStep('recording');
         return;
       }
       const hasActive = await useActivityStore.getState().restoreLiveSession();
       if (!active) return;
       const restored = useActivityStore.getState().live;
-      if (hasActive && belongsToPlan(restored, currentPlanId)) {
+      if (
+        hasActive &&
+        restored?.userId === currentUser?.uid &&
+        belongsToPlan(restored, currentPlanId)
+      ) {
         setStep('recording');
       }
     };
@@ -99,8 +100,10 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
   }, [currentUser?.uid]);
 
   if (!currentUser) return null;
+  const progress = ['create', 'editor', 'confirm', 'ready'].indexOf(step) + 1;
 
   const goBack = () => {
+    if (usePlanStore.getState().saving || starting) return;
     if (step === 'create' || step === 'editor') {
       setStep('drafts');
       return;
@@ -128,14 +131,27 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
     if (onClose) onClose();
   };
 
-  const handleCreate = () => {
-    newDraftPlan(currentUser.uid, currentUser.displayName);
-    setStep('create');
-  };
-
-  const handleOpenDraft = async (id: string) => {
-    const ok = await usePlanStore.getState().loadDraft(id, currentUser.uid);
-    if (ok) setStep('editor');
+  const openPlan = async (id?: string, allowReplacement = false) => {
+    if (plan?.creatorId === currentUser.uid && hasPendingPlanChanges(plan)) {
+      if (id === plan.id) {
+        setStep(plan.id && !plan.pendingCreate ? 'editor' : 'create');
+        return;
+      }
+      if (!allowReplacement) {
+        setReplaceWith(id ?? '');
+        return;
+      }
+    }
+    if (!id) {
+      if (await newDraftPlan(currentUser.uid, currentUser.displayName)) setStep('create');
+      return;
+    }
+    if (await usePlanStore.getState().loadDraft(id, currentUser.uid)) {
+      const loaded = usePlanStore.getState().plan;
+      setStep(
+        loaded?.status === 'ready_for_gps' && loaded.startPointConfirmed ? 'ready' : 'editor',
+      );
+    }
   };
 
   const handleSaved = () => setStep('editor');
@@ -144,13 +160,16 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
     const currentPlan = usePlanStore.getState().plan;
     if (!currentPlan) return;
     const live = useActivityStore.getState().live;
-    if (belongsToPlan(live, currentPlan.id)) {
+    if (live?.userId === currentUser.uid && belongsToPlan(live, currentPlan.id)) {
       setStep('recording');
       return;
     }
+    if (starting) return;
+    setStarting(true);
     const ok = await useActivityStore
       .getState()
       .startFromPlan(currentPlan, currentUser.uid, currentUser.displayName);
+    setStarting(false);
     if (ok) setStep('recording');
   };
 
@@ -169,22 +188,36 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Pressable onPress={goBack} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Volver">
+        <Pressable
+          onPress={goBack}
+          style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+        >
           <ArrowLeft size={18} color={AndeanTheme.colors.text} />
         </Pressable>
-        <Text style={styles.headerTitle}>{STEP_TITLES[step]}</Text>
-        {step === 'drafts' && onClose ? (
-          <Pressable onPress={onClose} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Cerrar">
-            <X size={18} color={AndeanTheme.colors.textSecondary} />
-          </Pressable>
-        ) : (
-          <View style={styles.headerBtn} />
-        )}
+        <View style={styles.heading}>
+          <Text
+            accessibilityRole="header"
+            accessibilityLiveRegion="polite"
+            style={styles.headerTitle}
+          >
+            {STEP_TITLES[step]}
+          </Text>
+          {progress > 0 && (
+            <View style={styles.track}>
+              {[1, 2, 3, 4].map((n) => (
+                <View key={n} style={[styles.segment, n <= progress && styles.complete]} />
+              ))}
+            </View>
+          )}
+        </View>
+        {progress > 0 && <Text style={styles.progress}>Paso {progress} de 4</Text>}
       </View>
 
       {/* Hoja blanca: todos los pasos viven sobre la hoja clara (capas duales). */}
       <View style={styles.sheet}>
-        {step === 'drafts' && <DraftsView onCreate={handleCreate} onOpen={handleOpenDraft} />}
+        {step === 'drafts' && <DraftsView onCreate={() => openPlan()} onOpen={openPlan} />}
         {step === 'create' && <CreateRouteView onSaved={handleSaved} />}
         {step === 'editor' && <PlanEditorView onContinue={() => setStep('confirm')} />}
         {step === 'confirm' && (
@@ -197,18 +230,14 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
         )}
         {step === 'ready' && (
           <ReadyForGpsView
+            starting={starting}
             onStartRecording={handleStartRecording}
-            onDone={() => {
-              usePlanStore.getState().clearPlan();
-              setStep('drafts');
-            }}
+            onDone={() => setStep('drafts')}
+            onEdit={() => setStep('editor')}
           />
         )}
         {step === 'recording' && (
-          <TrackingView
-            onFinish={handleFinished}
-            watchOptions={RECORDING_WATCH_OPTIONS}
-          />
+          <TrackingView onFinish={handleFinished} watchOptions={RECORDING_WATCH_OPTIONS} />
         )}
         {step === 'summary' && lastSaved && (
           <ResultView
@@ -220,11 +249,20 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
         {step === 'detail' && lastSaved && (
           <ActivityDetailView activity={lastSaved} onBack={() => setStep('summary')} />
         )}
-
-        {plan && (step === 'create' || step === 'editor' || step === 'confirm') && (
-          <Text style={styles.footNote}>Autosave activo · No perderás tu planificación</Text>
-        )}
       </View>
+
+      <ConfirmActionModal
+        visible={replaceWith !== null}
+        title="Cambios sin sincronizar"
+        message="Si cambias de ruta, se perderán los cambios del borrador local. Puedes cancelar y retomarlo para guardarlo."
+        confirmLabel="Cambiar de ruta"
+        tone="danger"
+        onConfirm={() => {
+          setReplaceWith(null);
+          void openPlan(replaceWith || undefined, true);
+        }}
+        onCancel={() => setReplaceWith(null)}
+      />
 
       <ConfirmActionModal
         visible={showExitConfirm}
@@ -234,8 +272,9 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose }) => {
         tone="primary"
         onConfirm={async () => {
           setShowExitConfirm(false);
-          await useActivityStore.getState().pauseActivity();
-          setStep('drafts');
+          const activity = useActivityStore.getState();
+          if (activity.live?.phase === 'paused' || (await activity.pauseActivity()))
+            setStep('drafts');
         }}
         onCancel={() => setShowExitConfirm(false)}
       />
@@ -249,32 +288,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingVertical: AndeanTheme.spacing.sm,
     gap: 12,
   },
   headerBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
+    borderRadius: AndeanTheme.borderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: AndeanTheme.colors.card,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.border,
   },
-  headerTitle: { flex: 1, color: AndeanTheme.colors.text, fontSize: 15, fontWeight: '900' },
+  heading: { flex: 1, gap: 6 },
+  headerTitle: { color: AndeanTheme.colors.text, fontSize: 18, fontWeight: '800' },
+  progress: { fontSize: 13, fontWeight: '600', color: AndeanTheme.colors.primaryLight },
+  track: { flexDirection: 'row', gap: 4, maxWidth: 184 },
+  segment: { flex: 1, height: 3, borderRadius: 2, backgroundColor: AndeanTheme.colors.borderLight },
+  complete: { backgroundColor: AndeanTheme.colors.primaryLight },
+  pressed: { backgroundColor: AndeanTheme.colors.borderLight },
   sheet: {
+    overflow: 'hidden',
     flex: 1,
     backgroundColor: AndeanTheme.colors.sheet,
     borderTopLeftRadius: 36,
     borderTopRightRadius: 36,
-  },
-  footNote: {
-    textAlign: 'center',
-    color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
   },
 });

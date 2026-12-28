@@ -1,28 +1,39 @@
+import { TrailThumbnail } from "../explore/RouteArtwork";
+import { formatDurationMinutes } from "../../utils/format";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, FlatList, StyleSheet, ActivityIndicator } from "react-native";
 import {
-  Download,
-  WifiOff,
-  Clock,
-  Ruler,
-  Trash2,
-  RefreshCw,
-} from "lucide-react-native";
+  View,
+  Text,
+  Pressable,
+  FlatList,
+  StyleSheet,
+  ActivityIndicator,
+} from "react-native";
+import { WifiOff, Clock, Ruler, Trash2, RefreshCw } from "lucide-react-native";
 import type { RouteModel } from "../../../core/domain/types";
 import type { OfflineRoute } from "../../../core/domain/offline";
-import { formatBytes, isOfflinePackOutdated } from "../../../core/domain/offline";
+import {
+  formatBytes,
+  isOfflinePackOutdated,
+} from "../../../core/domain/offline";
 import { ListOfflineRoutesUseCase } from "../../../core/application/offline/ListOfflineRoutes.usecase";
-import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
+import {
+  supportsOfflineFiles,
+  canCheckOfflineUpdates,
+  tileCacheDB,
+} from "../../../infrastructure/persistence/tileCacheDB";
 import { routeDetailCache } from "../../../infrastructure/persistence/routeDetailCache";
 import { routeService } from "../../../infrastructure/database/routeService";
 import { AndeanTheme } from "../../theme";
-import { Banner } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { DownloadRouteModal } from "../explore/DownloadRouteModal";
 import { OfflineRouteDetailView } from "./OfflineRouteDetailView";
 
 interface DownloadsViewProps {
+  onDetailChange?: (open: boolean) => void;
   onBack: () => void;
+  onStart?: (pack: OfflineRoute) => void;
 }
 
 const difficultyLabel: Record<OfflineRoute["difficulty"], string> = {
@@ -33,10 +44,10 @@ const difficultyLabel: Record<OfflineRoute["difficulty"], string> = {
 };
 
 const difficultyColor: Record<OfflineRoute["difficulty"], string> = {
-  facil: AndeanTheme.colors.primaryDark,
-  moderado: AndeanTheme.colors.amber,
-  dificil: AndeanTheme.colors.difficultyHard,
-  experto: AndeanTheme.colors.danger,
+  facil: AndeanTheme.colors.successText,
+  moderado: AndeanTheme.colors.warningText,
+  dificil: AndeanTheme.colors.errorText,
+  experto: AndeanTheme.colors.errorText,
 };
 
 /**
@@ -45,10 +56,19 @@ const difficultyColor: Record<OfflineRoute["difficulty"], string> = {
  * Toca una descarga → detalle offline completo.
  * Capas duales: cabecera en shell oscuro, lista en hoja blanca.
  */
-export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
+export const DownloadsView: React.FC<DownloadsViewProps> = ({
+  onBack,
+  onStart,
+  onDetailChange,
+}) => {
   const [records, setRecords] = useState<OfflineRoute[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useEffect(() => {
+    onDetailChange?.(!!selectedId);
+    return () => onDetailChange?.(false);
+  }, [selectedId, onDetailChange]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -69,7 +89,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
     const next: Record<string, { reason?: string; route: RouteModel }> = {};
     await Promise.allSettled(
       list.map(async (record) => {
-        const cached = await routeDetailCache.get(record.routeId).catch(() => null);
+        const cached = await routeDetailCache
+          .get(record.routeId)
+          .catch(() => null);
         let live: RouteModel | null = null;
         try {
           live = await routeService.getRouteById(record.routeId);
@@ -91,14 +113,18 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
 
   const loadDownloads = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const list = await ListOfflineRoutesUseCase({
         list: () => tileCacheDB.list(),
       });
+      if (!mountedRef.current) return;
       setRecords(list);
-      void checkForUpdates(list);
+      if (canCheckOfflineUpdates()) void checkForUpdates(list);
+    } catch {
+      if (mountedRef.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [checkForUpdates]);
 
@@ -133,6 +159,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
     return (
       <OfflineRouteDetailView
         routeId={selectedId}
+        onStart={onStart}
         onBack={() => setSelectedId(null)}
       />
     );
@@ -146,6 +173,11 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
           <View style={styles.topBar}>
             <Pressable
               onPress={onBack}
+              style={{
+                minHeight: AndeanTheme.touchTarget,
+                minWidth: AndeanTheme.touchTarget,
+                justifyContent: "center",
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Volver al inicio"
@@ -160,7 +192,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
           <View style={styles.titleBlock}>
             <Text style={styles.title}>Rutas descargadas</Text>
             <Text style={styles.session}>
-              Se consultan sin Internet desde este dispositivo.
+              {supportsOfflineFiles
+                ? "Se consultan sin internet desde este dispositivo."
+                : "Los mapas se guardan en la app móvil."}
             </Text>
           </View>
         </>
@@ -171,6 +205,14 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
         <View style={styles.center}>
           <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
           <Text style={sheetStyles.muted}>Cargando descargas…</Text>
+        </View>
+      ) : loadFailed ? (
+        <View style={styles.emptyWrap}>
+          <Banner
+            tone="error"
+            message="No se pudieron leer las descargas de este dispositivo."
+          />
+          <Button title="Reintentar" onPress={loadDownloads} />
         </View>
       ) : (
         <FlatList
@@ -187,10 +229,17 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <WifiOff size={40} color={AndeanTheme.colors.fieldIcon} />
-              <Banner
-                tone="success"
-                message="Aún no tienes rutas descargadas. Ve a Explorar → detalle de una ruta → “Descargar ruta”."
-              />
+              <Text style={styles.emptyTitle} accessibilityRole="header">
+                {supportsOfflineFiles
+                  ? "Aún no hay descargas"
+                  : "Descargas en Android y iOS"}
+              </Text>
+              <Text style={styles.emptyText}>
+                {supportsOfflineFiles
+                  ? "Abre una ruta en el catálogo. Si tiene un mapa disponible, inicia sesión y pulsa «Descargar» antes de salir."
+                  : "En la web necesitas internet para ver el mapa. Antes de salir, abre la ruta en tu teléfono y comprueba si permite descargarla."}
+              </Text>
+              <Button title="Explorar rutas" onPress={onBack} />
             </View>
           }
           renderItem={({ item }) => {
@@ -201,7 +250,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
                 onPress={() => setSelectedId(item.routeId)}
                 outdatedReason={outdatedInfo?.reason}
                 onUpdate={
-                  outdatedInfo ? () => setUpdatingRoute(outdatedInfo.route) : undefined
+                  outdatedInfo
+                    ? () => setUpdatingRoute(outdatedInfo.route)
+                    : undefined
                 }
                 confirmingDelete={confirmDeleteId === item.routeId}
                 deleting={deletingId === item.routeId}
@@ -271,15 +322,11 @@ const DownloadCard: React.FC<{
       >
         <View style={styles.cardHeader}>
           <View style={styles.thumb}>
-            <Download size={16} color={AndeanTheme.colors.fieldIcon} />
+            <TrailThumbnail points={record.trail} />
           </View>
           <View style={styles.titleWrap}>
-            <Text style={styles.cardTitle} numberOfLines={1}>
-              {record.title}
-            </Text>
-            <Text style={styles.cardRegion} numberOfLines={1}>
-              {record.region}
-            </Text>
+            <Text style={styles.cardTitle}>{record.title}</Text>
+            <Text style={styles.cardRegion}>{record.region}</Text>
           </View>
           <View style={styles.cardBadge}>
             <Text
@@ -302,7 +349,7 @@ const DownloadCard: React.FC<{
           <View style={styles.metaItem}>
             <Clock size={12} color={AndeanTheme.colors.fieldIcon} />
             <Text style={styles.metaText}>
-              {Math.round(record.durationMinutes / 60)} h
+              {formatDurationMinutes(record.durationMinutes)}
             </Text>
           </View>
           <View style={styles.metaItem}>
@@ -315,17 +362,18 @@ const DownloadCard: React.FC<{
               )}
             </Text>
           </View>
-          <Text style={styles.cardRoute} numberOfLines={1}>
-            {record.startPoint.name} → {record.endPoint.name}
-          </Text>
         </View>
+        <Text style={styles.cardRoute}>
+          {record.startPoint.name} → {record.endPoint.name}
+        </Text>
       </Pressable>
 
       {onUpdate ? (
         <View style={styles.updateBadgeRow}>
           <RefreshCw size={12} color={AndeanTheme.colors.amber} />
           <Text style={styles.updateBadgeText} numberOfLines={2}>
-            Actualización disponible{outdatedReason ? ` · ${outdatedReason}` : ""}
+            Actualización disponible
+            {outdatedReason ? ` · ${outdatedReason}` : ""}
           </Text>
         </View>
       ) : null}
@@ -340,7 +388,10 @@ const DownloadCard: React.FC<{
               onPress={onCancelDelete}
               disabled={deleting}
               hitSlop={8}
-              style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.cancelBtn,
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel={`Cancelar eliminación de ${record.title}`}
             >
@@ -359,7 +410,10 @@ const DownloadCard: React.FC<{
               accessibilityLabel={`Confirmar eliminación de ${record.title}`}
             >
               {deleting ? (
-                <ActivityIndicator size="small" color={AndeanTheme.colors.white} />
+                <ActivityIndicator
+                  size="small"
+                  color={AndeanTheme.colors.white}
+                />
               ) : (
                 <Text style={styles.confirmDeleteBtnText}>Eliminar</Text>
               )}
@@ -368,11 +422,22 @@ const DownloadCard: React.FC<{
         </View>
       ) : (
         <View style={styles.cardActions}>
+          <Pressable
+            style={styles.open}
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityLabel={`Ver mapa guardado de ${record.title}`}
+          >
+            <Text style={styles.openLink}>Abrir ruta →</Text>
+          </Pressable>
           {onUpdate ? (
             <Pressable
               onPress={onUpdate}
               hitSlop={8}
-              style={({ pressed }) => [styles.updateBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.updateBtn,
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel={`Actualizar ${record.title}`}
             >
@@ -383,7 +448,10 @@ const DownloadCard: React.FC<{
           <Pressable
             onPress={onRequestDelete}
             hitSlop={8}
-            style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.deleteBtn,
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel={`Eliminar ${record.title}`}
           >
@@ -401,7 +469,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 24,
+    marginBottom: AndeanTheme.spacing.sm,
   },
   link: {
     color: AndeanTheme.colors.primaryLight,
@@ -456,13 +524,33 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   list: {
+    maxWidth: 680,
+    width: "100%",
+    alignSelf: "center",
     gap: 10,
     paddingHorizontal: 24,
     paddingTop: 8,
     paddingBottom: 32,
     flexGrow: 1,
   },
-  emptyWrap: { gap: 12, paddingVertical: 24, alignItems: "center" },
+  emptyWrap: {
+    gap: AndeanTheme.spacing.lg,
+    padding: AndeanTheme.spacing.lg,
+    alignItems: "center",
+  },
+  emptyTitle: {
+    fontSize: AndeanTheme.typography.sizes.lg,
+    fontWeight: "800",
+    color: AndeanTheme.colors.ink,
+    textAlign: "center",
+  },
+  emptyText: {
+    maxWidth: 350,
+    fontSize: AndeanTheme.typography.sizes.md,
+    color: AndeanTheme.colors.inkSecondary,
+    lineHeight: 22,
+    textAlign: "center",
+  },
   errorWrap: { marginBottom: 4 },
   card: {
     backgroundColor: AndeanTheme.colors.sheet,
@@ -475,12 +563,25 @@ const styles = StyleSheet.create({
   cardBody: { gap: AndeanTheme.spacing.sm },
   pressed: { opacity: 0.85 },
   disabledBtn: { opacity: 0.6 },
+  open: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
+    marginRight: "auto",
+  },
+  openLink: {
+    fontSize: AndeanTheme.typography.sizes.sm,
+    fontWeight: "700",
+    color: AndeanTheme.colors.cta,
+    marginRight: "auto",
+  },
   cardActions: {
     borderTopWidth: 1,
     borderTopColor: AndeanTheme.colors.fieldBorder,
     paddingTop: AndeanTheme.spacing.sm,
     flexDirection: "row",
     justifyContent: "flex-end",
+    alignItems: "center",
+    flexWrap: "wrap",
     gap: 8,
   },
   updateBadgeRow: {
@@ -499,6 +600,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   updateBtn: {
+    minHeight: AndeanTheme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -515,6 +617,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   deleteBtn: {
+    minHeight: AndeanTheme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -546,9 +649,13 @@ const styles = StyleSheet.create({
   confirmActions: {
     flexDirection: "row",
     justifyContent: "flex-end",
+    alignItems: "center",
+    flexWrap: "wrap",
     gap: 8,
   },
   cancelBtn: {
+    justifyContent: "center",
+    minHeight: AndeanTheme.touchTarget,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: AndeanTheme.borderRadius.sm,
@@ -562,6 +669,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   confirmDeleteBtn: {
+    minHeight: AndeanTheme.touchTarget,
     minWidth: 72,
     alignItems: "center",
     justifyContent: "center",
@@ -577,18 +685,26 @@ const styles = StyleSheet.create({
   },
   cardHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   thumb: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: AndeanTheme.colors.field,
+    width: 62,
+    height: 64,
+    overflow: "hidden",
+    borderRadius: AndeanTheme.borderRadius.md,
+    backgroundColor: AndeanTheme.colors.cta,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   titleWrap: { flex: 1 },
-  cardTitle: { color: AndeanTheme.colors.ink, fontSize: 14, fontWeight: "800" },
-  cardRegion: { color: AndeanTheme.colors.fieldLabel, fontSize: 11 },
+  cardTitle: {
+    color: AndeanTheme.colors.ink,
+    fontSize: AndeanTheme.typography.sizes.md,
+    fontWeight: "800",
+  },
+  cardRegion: {
+    color: AndeanTheme.colors.fieldLabel,
+    fontSize: AndeanTheme.typography.sizes.sm,
+  },
   cardBadge: {
     backgroundColor: AndeanTheme.colors.field,
     borderWidth: 1,
@@ -598,17 +714,20 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   cardBadgeText: { fontSize: 10, fontWeight: "800" },
-  meta: { flexDirection: "row", alignItems: "center", gap: 12 },
+  meta: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 12,
+  },
   metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   metaText: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
+    fontSize: AndeanTheme.typography.sizes.sm,
     fontWeight: "700",
   },
   cardRoute: {
-    flex: 1,
-    color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
-    textAlign: "right",
+    color: AndeanTheme.colors.inkSecondary,
+    fontSize: AndeanTheme.typography.sizes.sm,
   },
 });

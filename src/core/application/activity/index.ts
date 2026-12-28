@@ -7,6 +7,7 @@ export * from "./FinishActivity.usecase";
 export * from "./ListActivities.usecase";
 export * from "./GetActivity.usecase";
 export * from "./AddCheckpoint.usecase";
+export * from "./VisitCheckpoint.usecase";
 export * from "./ExportTrackFile.usecase";
 export * from "./activityGpx";
 export * from "./StartRecordingFromPlan.usecase";

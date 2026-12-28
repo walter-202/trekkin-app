@@ -1,5 +1,13 @@
+import { sessionKey, systemGps, watchSystemGps } from "./systemGps";
+import type { LiveActivity } from "../../core/domain/activity";
+import { watchForeground } from "./watchForeground";
 import * as Location from "expo-location";
-import { BACKGROUND_LOCATION_TASK_NAME } from "./backgroundLocationTask";
+import * as TaskManager from "expo-task-manager";
+import { createSerialQueue } from "../persistence/serialQueue";
+import {
+  BACKGROUND_LOCATION_TASK_NAME,
+  locationObjectToGpsPosition as toGpsPosition,
+} from "./backgroundLocationTask";
 import { AndeanTheme } from "../../presentation/theme";
 
 /**
@@ -42,6 +50,8 @@ export interface LocationAccuracyOptions {
   timeInterval?: number;
 }
 
+export type BackgroundAccess = "unavailable" | "permission" | "settings" | "granted";
+
 export interface BackgroundLocationOptions extends LocationAccuracyOptions {
   /** iOS deferred delivery threshold in milliseconds. */
   deferredUpdatesInterval?: number;
@@ -57,21 +67,14 @@ export const RECORDING_WATCH_OPTIONS: LocationAccuracyOptions = {
 
 export const RECORDING_BACKGROUND_OPTIONS: BackgroundLocationOptions = {
   ...RECORDING_WATCH_OPTIONS,
-  deferredUpdatesInterval: 10_000,
-  deferredUpdatesDistance: 25,
+  // Deliver without artificial delays so foreground fixes do not overtake a batch.
+  deferredUpdatesInterval: 0,
+  deferredUpdatesDistance: 0,
 };
 
-function toGpsPosition(pos: Location.LocationObject): GpsPosition {
-  return {
-    latitude: pos.coords.latitude,
-    longitude: pos.coords.longitude,
-    accuracy: pos.coords.accuracy ?? undefined,
-    altitude: pos.coords.altitude ?? undefined,
-    speed: pos.coords.speed ?? undefined,
-    heading: pos.coords.heading ?? undefined,
-    timestamp: pos.timestamp ?? Date.now(),
-  };
-}
+// Only native registration/teardown is serialized. Permission dialogs must not
+// hold the location queue while the OS is waiting for the user's response.
+const nativeUpdates = createSerialQueue();
 
 export const locationService = {
   /** Pide permiso de ubicación en primer plano. Devuelve true si fue concedido. */
@@ -86,12 +89,52 @@ export const locationService = {
     return status === "granted";
   },
 
+  /** "Granted" can still mean kilometer-scale fixes on Android 12+ or iOS 14+. */
+  async hasApproximateLocation(): Promise<boolean> {
+    if (process.env.EXPO_OS === "web") return false;
+    try {
+      const { android, ios } = await Location.getForegroundPermissionsAsync();
+      return android?.accuracy === "coarse" || ios?.accuracy === "reduced";
+    } catch {
+      return false;
+    }
+  },
+
+  async foregroundReady(): Promise<boolean> {
+    try {
+      return (
+        (await this.hasForegroundPermission()) && (await Location.hasServicesEnabledAsync())
+      );
+    } catch {
+      return false;
+    }
+  },
+
+  /** Comprueba el entorno y los permisos sin abrir ajustes ni pedir acceso. */
+  async backgroundAccess(): Promise<BackgroundAccess> {
+    if (process.env.EXPO_OS === "web") return "unavailable";
+    try {
+      if (process.env.EXPO_OS === "ios" || process.env.EXPO_OS === "android") {
+        const Constants = (require("expo-constants") as typeof import("expo-constants"))
+          .default;
+        if (Constants.executionEnvironment === "storeClient") return "unavailable";
+      }
+      if (!systemGps() && !(await TaskManager.isAvailableAsync())) return "unavailable";
+      if (!(await Location.isBackgroundLocationAvailableAsync())) return "unavailable";
+      const permission = await Location.getBackgroundPermissionsAsync();
+      if (permission.status === "granted") return "granted";
+      return permission.canAskAgain === false ? "settings" : "permission";
+    } catch {
+      return "unavailable";
+    }
+  },
+
   /** Pide permiso de ubicación en segundo plano (foreground debe existir primero). */
   async requestBackgroundPermission(): Promise<boolean> {
     try {
-      if (!(await this.hasForegroundPermission())) {
-        if (!(await this.requestForegroundPermission())) return false;
-      }
+      // Foreground access can expire while the user reads the explanation.
+      // Never turn an Always request into a second foreground dialog.
+      if (!(await this.hasForegroundPermission())) return false;
       const { status } = await Location.requestBackgroundPermissionsAsync();
       return status === "granted";
     } catch {
@@ -124,6 +167,8 @@ export const locationService = {
         return null;
       }
     }
+    const gps = systemGps();
+    if (gps) return gps.getFix().catch(() => null);
     try {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: options?.accuracy ?? Location.Accuracy.Balanced,
@@ -146,20 +191,26 @@ export const locationService = {
   async startWatching(
     onUpdate: (position: GpsPosition) => void,
     options?: LocationAccuracyOptions,
+    allowPrompt = true,
+    onError?: () => void,
+    onPending?: () => void,
+    onServiceError?: () => void,
   ): Promise<LocationWatch | null> {
-    if (!(await this.hasForegroundPermission())) {
-      if (!(await this.requestForegroundPermission())) {
-        return null;
-      }
-    }
     try {
-      const sub = await Location.watchPositionAsync(
+      if (!(await this.hasForegroundPermission())) {
+        if (!allowPrompt || !(await this.requestForegroundPermission())) return null;
+      }
+      if (!(await Location.hasServicesEnabledAsync())) return null;
+      const gps = systemGps();
+      if (gps) return await watchSystemGps(gps, options, onUpdate, onError, onPending, onServiceError);
+      const sub = await watchForeground(
         {
           accuracy: options?.accuracy ?? Location.Accuracy.Balanced,
           distanceInterval: options?.distanceInterval ?? 8,
           timeInterval: options?.timeInterval ?? 3000,
         },
         (pos) => onUpdate(toGpsPosition(pos)),
+        onError,
       );
       return sub;
     } catch {
@@ -171,20 +222,14 @@ export const locationService = {
    * HU-08 — Observa la orientación/brújula del dispositivo en tiempo real (0-360°).
    * Devuelve null si no hay sensor disponible o no se concedieron permisos.
    */
-  async watchHeading(
-    onHeading: (heading: number) => void,
-  ): Promise<LocationWatch | null> {
+  async watchHeading(onHeading: (heading: number) => void): Promise<LocationWatch | null> {
+    if (process.env.EXPO_OS === "web") return null;
     try {
-      if (!(await this.hasForegroundPermission())) {
-        if (!(await this.requestForegroundPermission())) {
-          return null;
-        }
-      }
+      // Compass is optional. Only the positioning flow may prompt for access.
+      if (!(await this.hasForegroundPermission())) return null;
       const sub = await Location.watchHeadingAsync((headingData) => {
         const deg =
-          headingData.trueHeading >= 0
-            ? headingData.trueHeading
-            : headingData.magHeading;
+          headingData.trueHeading >= 0 ? headingData.trueHeading : headingData.magHeading;
         if (typeof deg === "number" && !isNaN(deg)) {
           onHeading(deg);
         }
@@ -195,89 +240,68 @@ export const locationService = {
     }
   },
 
-  /**
-   * Starts the process-wide background task. The operation is idempotent so a
-   * screen remount or a resume callback cannot register duplicate location
-   * producers. A denied background permission does not disable foreground GPS.
-   */
-  async startBackgroundWatching(
+  /** Starting never asks for Always. TrackingView offers that action explicitly. */
+  startBackgroundWatching(
     options?: BackgroundLocationOptions,
+    restartFailedTask = false,
+    session?: Pick<LiveActivity, "id" | "userId">,
   ): Promise<boolean> {
-    if (backgroundStartInFlight) return backgroundStartInFlight;
-    const lifecycleGeneration = backgroundLifecycleGeneration;
-    backgroundStartInFlight = (async () => {
-      if (!(await this.hasBackgroundPermission())) {
-        if (!(await this.requestBackgroundPermission())) return false;
-      }
+    return nativeUpdates(async () => {
       try {
-        if (lifecycleGeneration !== backgroundLifecycleGeneration) return false;
-        if (
-          await Location.hasStartedLocationUpdatesAsync(
-            BACKGROUND_LOCATION_TASK_NAME,
-          )
-        ) {
-          backgroundStarted = true;
-          return true;
+        if ((await this.backgroundAccess()) !== "granted") return false;
+        const gps = systemGps();
+        if (gps) {
+          if (!session) return false;
+          if (restartFailedTask) await gps.stopRecording();
+          return await gps.startRecording(
+            sessionKey(session),
+            options?.timeInterval ?? RECORDING_BACKGROUND_OPTIONS.timeInterval!,
+            options?.distanceInterval ?? RECORDING_BACKGROUND_OPTIONS.distanceInterval!,
+          );
         }
-        if (lifecycleGeneration !== backgroundLifecycleGeneration) return false;
-        await Location.startLocationUpdatesAsync(
-          BACKGROUND_LOCATION_TASK_NAME,
-          {
-            accuracy: options?.accuracy ?? Location.Accuracy.High,
-            distanceInterval: options?.distanceInterval ?? 5,
-            timeInterval: options?.timeInterval ?? 2500,
-            deferredUpdatesInterval: options?.deferredUpdatesInterval ?? 10_000,
-            deferredUpdatesDistance: options?.deferredUpdatesDistance ?? 25,
-            pausesUpdatesAutomatically: false,
-            showsBackgroundLocationIndicator: true,
-            foregroundService: {
-              notificationTitle: "Grabando ruta",
-              notificationBody:
-                "Trekkin registra tu recorrido en segundo plano.",
-              notificationColor: AndeanTheme.colors.primary,
-              killServiceOnDestroy: false,
-            },
+        if (await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME)) {
+          if (!restartFailedTask) return true;
+          // Expo can retain the registration after a provider error. A fresh
+          // subscription must be created from the foreground on Android 12+.
+          await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME);
+        }
+        await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME, {
+          ...RECORDING_BACKGROUND_OPTIONS,
+          ...options,
+          pausesUpdatesAutomatically: false,
+          showsBackgroundLocationIndicator: true,
+          foregroundService: {
+            notificationTitle: "Grabando ruta",
+            notificationBody: "Trekkin registra tu recorrido en segundo plano.",
+            notificationColor: AndeanTheme.colors.primary,
+            killServiceOnDestroy: false,
           },
-        );
-        backgroundStarted = true;
-        return true;
+        });
+        return await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME);
       } catch {
         return false;
       }
-    })().finally(() => {
-      backgroundStartInFlight = null;
     });
-    return backgroundStartInFlight;
   },
 
-  /** Stops the background task. Repeated calls are safe and do not throw. */
-  async stopBackgroundWatching(): Promise<void> {
-    if (backgroundStopInFlight) return backgroundStopInFlight;
-    backgroundLifecycleGeneration += 1;
-    const startInFlight = backgroundStartInFlight;
-    backgroundStopInFlight = (async () => {
+  /** Also checks an existing registration after a cold launch. */
+  stopBackgroundWatching(discard?: Pick<LiveActivity, "id" | "userId">): Promise<void> {
+    return nativeUpdates(async () => {
+      if (process.env.EXPO_OS === "web") return;
       try {
-        if (startInFlight) await startInFlight;
-        if (
-          backgroundStarted ||
-          (await Location.hasStartedLocationUpdatesAsync(
-            BACKGROUND_LOCATION_TASK_NAME,
-          ))
-        ) {
-          await Location.stopLocationUpdatesAsync(
-            BACKGROUND_LOCATION_TASK_NAME,
-          );
+        const gps = systemGps();
+        if (gps) {
+          await gps.stopRecording();
+          if (discard) await gps.acknowledge(sessionKey(discard), Number.MAX_SAFE_INTEGER);
+          return;
+        }
+        if (await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME)) {
+          await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK_NAME);
         }
       } catch {
-        // A process restart can make the native task disappear between the
-        // status check and stop call; stopping remains idempotent for callers.
-      } finally {
-        backgroundStarted = false;
+        // A registration may have disappeared between the check and stop.
       }
-    })().finally(() => {
-      backgroundStopInFlight = null;
     });
-    return backgroundStopInFlight;
   },
 
   /** Detiene un watch activo. */
@@ -285,8 +309,3 @@ export const locationService = {
     if (watch) watch.remove();
   },
 };
-
-let backgroundStarted = false;
-let backgroundStartInFlight: Promise<boolean> | null = null;
-let backgroundStopInFlight: Promise<void> | null = null;
-let backgroundLifecycleGeneration = 0;

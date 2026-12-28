@@ -6,9 +6,11 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  ScrollView,
 } from "react-native";
 import { ShieldAlert } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
+import { useReducedMotion } from "../../components/ui/useReducedMotion";
 
 /**
  * HU-10 C3-C10/T4 — Modal de confirmación reusable para acciones de cuenta
@@ -36,27 +38,28 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   onCancel,
 }) => {
   const danger = tone === "danger";
+  const reduceMotion = useReducedMotion();
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
-      onRequestClose={onCancel}
+      animationType={reduceMotion ? "none" : "fade"}
+      onRequestClose={() => { if (!loading) onCancel(); }}
     >
       <View style={styles.overlay} accessibilityViewIsModal>
-        <View style={styles.card}>
+        <ScrollView style={styles.card} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <View style={[styles.iconWrap, danger && styles.iconWrapDanger]}>
             <ShieldAlert
               size={18}
               color={
                 danger
                   ? AndeanTheme.colors.danger
-                  : AndeanTheme.colors.primaryLight
+                  : AndeanTheme.colors.successText
               }
             />
           </View>
-          <Text style={styles.title}>{title}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
           <View style={styles.actions}>
             <Pressable
@@ -91,7 +94,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
               )}
             </Pressable>
           </View>
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -112,6 +115,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     borderRadius: AndeanTheme.borderRadius.xl,
+    maxHeight: "95%",
+    flexGrow: 0,
+  },
+  body: {
     padding: 20,
     alignItems: "center",
     gap: 10,
@@ -120,15 +127,15 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: AndeanTheme.borderRadius.full,
-    backgroundColor: "rgba(16,185,129,0.15)",
+    backgroundColor: AndeanTheme.colors.successBg,
     borderWidth: 1,
-    borderColor: "rgba(16,185,129,0.4)",
+    borderColor: AndeanTheme.colors.successBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   iconWrapDanger: {
-    backgroundColor: "rgba(239,68,68,0.15)",
-    borderColor: "rgba(239,68,68,0.4)",
+    backgroundColor: AndeanTheme.colors.errorBg,
+    borderColor: AndeanTheme.colors.errorBorder,
   },
   title: {
     color: AndeanTheme.colors.ink,
@@ -138,7 +145,7 @@ const styles = StyleSheet.create({
   },
   message: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 12,
+    fontSize: 13,
     textAlign: "center",
     lineHeight: 18,
   },
@@ -150,7 +157,7 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     flex: 1,
-    height: 44,
+    minHeight: AndeanTheme.touchTarget,
     borderRadius: AndeanTheme.borderRadius.md,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
@@ -160,12 +167,13 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 12,
+    fontSize: 13,
+    textAlign: "center",
     fontWeight: "800",
   },
   confirmBtn: {
     flex: 1,
-    height: 44,
+    minHeight: AndeanTheme.touchTarget,
     borderRadius: AndeanTheme.borderRadius.md,
     backgroundColor: AndeanTheme.colors.cta,
     alignItems: "center",
@@ -174,7 +182,8 @@ const styles = StyleSheet.create({
   confirmBtnDanger: { backgroundColor: AndeanTheme.colors.dangerDark },
   confirmText: {
     color: AndeanTheme.colors.white,
-    fontSize: 12,
+    fontSize: 13,
+    textAlign: "center",
     fontWeight: "800",
   },
   pressed: { opacity: 0.85 },

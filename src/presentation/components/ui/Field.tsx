@@ -8,130 +8,146 @@ import {
   type TextInputProps,
 } from "react-native";
 import { Eye, EyeOff, AlertCircle } from "lucide-react-native";
-import { AndeanTheme } from "../../theme";
+import { AndeanTheme as theme } from "../../theme";
 
-/**
- * Campo andino reusable (hoja clara): micro-label + icono + input + toggle + error.
- * Casa: `presentation/components/ui/` (vía `index.ts`).
- */
-interface FieldProps {
+interface FieldProps extends Pick<
+  TextInputProps,
+  | "autoComplete"
+  | "returnKeyType"
+  | "onSubmitEditing"
+  | "editable"
+  | "keyboardType"
+  | "autoCapitalize"
+  | "placeholder"
+  | "secureTextEntry"
+  | "accessibilityLabel"
+> {
   label: string;
   value: string;
   onChangeText: (text: string) => void;
-  placeholder?: string;
   icon?: React.ReactNode;
   error?: string | null;
-  secureTextEntry?: boolean;
-  keyboardType?: TextInputProps["keyboardType"];
-  autoCapitalize?: TextInputProps["autoCapitalize"];
-  accessibilityLabel?: string;
+  inputRef?: React.Ref<React.ComponentRef<typeof TextInput>>;
 }
 
 export const Field: React.FC<FieldProps> = ({
   label,
-  value,
-  onChangeText,
-  placeholder,
   icon,
   error,
+  inputRef,
   secureTextEntry = false,
-  keyboardType,
-  autoCapitalize,
   accessibilityLabel,
+  ...input
 }) => {
   const [visible, setVisible] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const Toggle = visible ? EyeOff : Eye;
 
   return (
     <View style={styles.group}>
-      <Text style={styles.microLabel}>{label}</Text>
-      <View style={[styles.inputContainer, error ? styles.inputError : null]}>
+      <Text style={styles.label}>{label}</Text>
+      <View
+        style={[
+          styles.container,
+          error && styles.invalid,
+          focused && styles.focus,
+        ]}
+      >
         {icon}
         <TextInput
+          {...input}
+          ref={inputRef}
           style={styles.input}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={AndeanTheme.colors.fieldHint}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          placeholderTextColor={theme.colors.fieldHint}
           secureTextEntry={secureTextEntry && !visible}
-          keyboardType={keyboardType}
-          autoCapitalize={autoCapitalize}
+          autoCorrect={false}
           accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityHint={error ?? undefined}
         />
         {secureTextEntry ? (
           <Pressable
             onPress={() => setVisible((v) => !v)}
-            style={styles.toggleButton}
+            style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={
               visible ? `Ocultar ${label}` : `Mostrar ${label}`
             }
-            hitSlop={8}
           >
-            {visible ? (
-              <EyeOff size={17} color={AndeanTheme.colors.fieldIcon} />
-            ) : (
-              <Eye size={17} color={AndeanTheme.colors.fieldIcon} />
-            )}
+            <Toggle
+              size={19}
+              color={visible ? theme.colors.cta : theme.colors.fieldIcon}
+            />
           </Pressable>
         ) : null}
       </View>
       {error ? (
         <View style={styles.errorRow}>
-          <AlertCircle size={11} color={AndeanTheme.colors.errorText} />
-          <Text style={styles.error}>{error}</Text>
+          <AlertCircle size={14} color={theme.colors.errorText} />
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={styles.error}
+          >
+            {error}
+          </Text>
         </View>
       ) : null}
     </View>
   );
 };
 
+const {
+  colors,
+  spacing,
+  borderRadius,
+  typography: { sizes },
+} = theme;
 const styles = StyleSheet.create({
-  group: {
-    marginBottom: 20,
+  group: { marginBottom: spacing.lg },
+  label: {
+    fontSize: sizes.sm,
+    fontWeight: "700",
+    color: colors.inkSecondary,
+    marginBottom: spacing.sm,
   },
-  microLabel: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: AndeanTheme.colors.fieldLabel,
-    letterSpacing: 0.8,
-    marginBottom: 8,
-    paddingLeft: 4,
-  },
-  inputContainer: {
+  container: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 16,
-    minHeight: 52,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
+    gap: spacing.sm,
+    backgroundColor: colors.field,
+    borderWidth: 2,
+    borderColor: colors.fieldBorder,
+    borderRadius: borderRadius.md,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    minHeight: theme.touchTarget + spacing.sm,
   },
-  inputError: {
-    borderColor: AndeanTheme.colors.errorBorder,
-    backgroundColor: AndeanTheme.colors.errorBg,
-  },
+  focus: { borderColor: colors.focus },
+  invalid: { borderColor: colors.errorText, backgroundColor: colors.errorBg },
   input: {
+    outlineWidth: 0,
     flex: 1,
-    fontSize: 15,
-    color: AndeanTheme.colors.ink,
+    minWidth: 0,
+    minHeight: theme.touchTarget,
+    fontSize: sizes.md,
+    color: colors.ink,
     padding: 0,
   },
-  toggleButton: {
-    padding: 4,
+  toggle: {
+    minWidth: theme.touchTarget,
+    minHeight: theme.touchTarget,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: borderRadius.sm,
   },
+  pressed: { backgroundColor: colors.successBg },
   errorRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    marginTop: 6,
-    paddingLeft: 4,
+    gap: spacing.xs,
+    marginTop: spacing.xs,
   },
-  error: {
-    fontSize: 12,
-    color: AndeanTheme.colors.errorText,
-    flex: 1,
-  },
+  error: { fontSize: sizes.sm, color: colors.errorText, flex: 1 },
 });

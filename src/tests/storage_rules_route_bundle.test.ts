@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const rules = readFileSync("storage.rules", "utf8");
+// Firebase wildcards must occupy a full path segment. "v{version}" fails the compiler.
+assert.ok(rules.includes("match /routes/{routeId}/{version}/{fileName}"));
+assert.equal(rules.split("version.matches('^v[1-9][0-9]*$')").length - 1, 3);
 assert.match(rules, /routeDoc\(routeId\)\.data\.status == 'published'/);
 assert.match(rules, /routeDoc\(routeId\)\.data\.isPrivate != true/);
 assert.match(rules, /routeDoc\(routeId\)\.data\.creatorId == request\.auth\.uid/);

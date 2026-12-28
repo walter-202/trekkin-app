@@ -1,3 +1,6 @@
+import { ActivityMetrics } from "./ActivityMetrics";
+import { ConfirmActionModal } from "../profile/ConfirmActionModal";
+import { useActivityMap } from "./useActivityMap";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
@@ -5,6 +8,7 @@ import {
   Pressable,
   StyleSheet,
   ScrollView,
+  useWindowDimensions,
   Modal,
   ActivityIndicator,
 } from "react-native";
@@ -18,22 +22,18 @@ import {
   MapPinPlus,
   AlertTriangle,
 } from "lucide-react-native";
-import { TrekMap } from "../../components/map/TrekMap";
+import { RouteMap, type MapStatus } from "../../components/map/RouteMap";
 import { MapThemeSelector } from "../../components/map/MapThemeSelector";
 import { GetRoutePreviewPointsUseCase } from "../../../core/application/explore/RouteDetailSupport.usecase";
-import type { OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
+import { DEFAULT_MAP_THEME, type OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
 import { routeService } from "../../../infrastructure/database/routeService";
 import { routeDetailCache } from "../../../infrastructure/persistence/routeDetailCache";
 import type { Coordinates } from "../../../core/domain/types";
+import { BackgroundRecording } from "./BackgroundRecording";
+import { ForegroundLocationSettings } from "./ForegroundLocationSettings";
 import { AddCheckpointModal } from "./AddCheckpointModal";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
-import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
-import { isUsableOfflineBasemap } from "../../../core/domain/offline";
-import { getBundledPmtilesCachedPath } from "../../../infrastructure/map/bundledPmtiles";
-import {
-  activeElapsedMs,
-  ACTIVITY_CONFIG,
-} from "../../../core/domain/activity";
+import { activeElapsedMs, ACTIVITY_CONFIG } from "../../../core/domain/activity";
 import {
   accumulatedDistanceKm,
   haversineKm,
@@ -43,7 +43,6 @@ import {
 import { formatDuration } from "../../utils/format";
 import type { FinishActivityResult } from "../../../core/application/activity/FinishActivity.usecase";
 import type { PlannedPoint } from "../../../core/domain/plan";
-import type { CheckpointCategory } from "../../../core/domain/types";
 import {
   locationService,
   type LocationAccuracyOptions,
@@ -80,17 +79,18 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   const mapTrack = useActivityStore((s) => s.mapTrack);
   const error = useActivityStore((s) => s.error);
   const finishing = useActivityStore((s) => s.finishing);
-  const backgroundWatchActive = useActivityStore(
-    (s) => s.backgroundWatchActive,
-  );
-  const backgroundWatchError = useActivityStore((s) => s.backgroundWatchError);
+  const watching = useActivityStore((s) => Boolean(s.watch));
+  const starting = useActivityStore((s) => s.watchStarting);
   const gpsStats = useActivityStore((s) => s.gpsStats);
-  const gpsEvents = useActivityStore((s) => s.gpsEvents);
+  const { height } = useWindowDimensions();
+  const [showGpsDetails, setShowGpsDetails] = useState(false);
 
   const [, tick] = useState(0);
+  const [visit, setVisit] = useState<{ id: string; name: string } | null>(null);
+  const [marking, setMarking] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [showCheckpoint, setShowCheckpoint] = useState(false);
-  const [gpsWarning, setGpsWarning] = useState(false);
+  const [checkpointPosition, setCheckpointPosition] = useState<Coordinates | null>(null);
+  const gpsWarning = live?.phase === "in_progress" && !watching && !starting;
 
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 1000);
@@ -98,38 +98,22 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const current = useActivityStore.getState().live;
-    if (current && current.phase === "in_progress") {
-      useActivityStore
-        .getState()
-        .startWatch(watchOptions)
-        .then((ok) => {
-          if (active) setGpsWarning(!ok);
-        });
+    // Navigation alone does not stop GPS. Pause, finish and logout own teardown.
+    if (live?.phase === "in_progress") {
+      void useActivityStore.getState().startWatch(watchOptions);
     }
-    return () => {
-      active = false;
-      // Do not stop GPS when leaving TrackingView while still recording.
-      // Stopping happens explicitly on pause, finish, or clearLive.
-      if (useActivityStore.getState().live?.phase !== "in_progress") {
-        useActivityStore.getState().stopWatch();
-      }
-    };
-  }, [watchOptions]);
+  }, [live?.id, live?.phase, watchOptions]);
 
-  const [compassHeading, setCompassHeading] = useState<number | undefined>(
-    undefined,
-  );
+  const [compassHeading, setCompassHeading] = useState<number | undefined>(undefined);
   const headingRef = useRef<number | undefined>(undefined);
-  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>("dark");
-  const [packReady, setPackReady] = useState(false);
+  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
+  const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
+  const packReady = mapStatus === "offline";
   const [routeTrail, setRouteTrail] = useState<Coordinates[]>([]);
-  const [offlinePackPath, setOfflinePackPath] = useState<string | undefined>(
-    undefined,
-  );
+  const { map } = useActivityMap(mode === "free" ? undefined : live?.route.routeId);
 
   useEffect(() => {
+    if (!watching || live?.phase !== "in_progress") return;
     let watch: { remove: () => void } | null = null;
     let mounted = true;
     void locationService
@@ -151,36 +135,13 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
       mounted = false;
       watch?.remove();
     };
-  }, []);
+  }, [watching, live?.phase]);
 
   useEffect(() => {
-    const routeId = live?.route?.routeId;
-    if (!routeId || mode === "free" || routeId.startsWith("free-")) {
-      setOfflinePackPath(undefined);
+    if (live?.route.fromDownload) {
+      setRouteTrail([]);
       return;
     }
-    let active = true;
-    void (async () => {
-      try {
-        const record = await tileCacheDB.get(routeId);
-        if (!active) return;
-        if (record && isUsableOfflineBasemap(record)) {
-          setOfflinePackPath(record.pmtilesPath);
-          return;
-        }
-        const bundled = await getBundledPmtilesCachedPath(routeId);
-        if (!active) return;
-        setOfflinePackPath(bundled ?? undefined);
-      } catch {
-        if (active) setOfflinePackPath(undefined);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [live?.route?.routeId, mode]);
-
-  useEffect(() => {
     const routeId = live?.route?.routeId;
     if (!routeId || mode === "free" || routeId.startsWith("free-")) {
       setRouteTrail([]);
@@ -223,13 +184,11 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     return () => {
       active = false;
     };
-  }, [live?.route?.routeId, live?.route?.waypoints, mode]);
+  }, [live?.route.fromDownload, live?.route?.routeId, live?.route?.waypoints, mode]);
 
   const officialTrail = useMemo(() => {
     if (!live) return [];
-    return mode === "guide" && routeTrail.length >= 2
-      ? routeTrail
-      : live.route.waypoints;
+    return mode === "guide" && routeTrail.length >= 2 ? routeTrail : live.route.waypoints;
   }, [live, mode, routeTrail]);
 
   const routePolyline = useMemo(() => {
@@ -240,7 +199,9 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     ];
   }, [live, officialTrail]);
 
-  const lastPoint = live?.recordedPoints[live.recordedPoints.length - 1];
+  // A checkpoint after resume needs a fresh position from the new segment.
+  const awaitingFix = live?.phase === "in_progress" && live.segment?.startIndex === mapTrack.length;
+  const lastPoint = awaitingFix ? undefined : live?.recordedPoints[live.recordedPoints.length - 1];
 
   const deviation = useMemo(() => {
     const isGuided = mode === "guide" && officialTrail.length >= 2;
@@ -254,7 +215,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
 
   if (!live) return null;
 
-  const startTwice = live.recordedPoints[0];
+  const canMark = watching && Boolean(lastPoint) && live.phase === "in_progress" && !finishing;
   const currentLocation = lastPoint
     ? {
         lat: lastPoint.lat,
@@ -262,15 +223,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
         heading: compassHeading,
         name: "Tu posición",
       }
-    : startTwice
-      ? {
-          lat: startTwice.lat,
-          lng: startTwice.lng,
-          heading: compassHeading,
-          name: "Tu posición",
-        }
-      : undefined;
-
+    : undefined;
   const distanceKm =
     live.totalDistanceKm ??
     accumulatedDistanceKm(live.recordedPoints, {
@@ -297,13 +250,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   };
 
   const handleResume = async () => {
-    const ok = await useActivityStore.getState().resumeActivity();
-    if (ok) {
-      const watchOk = await useActivityStore
-        .getState()
-        .startWatch(watchOptions);
-      setGpsWarning(!watchOk);
-    }
+    await useActivityStore.getState().resumeActivity();
   };
 
   const handleFinalize = async () => {
@@ -312,282 +259,276 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     if (result) onFinish(result);
   };
 
-  const handleAddCheckpoint = async (input: {
-    name: string;
-    category: CheckpointCategory;
-    notes?: string;
-    photoUrl?: string;
-  }) => {
-    const point =
-      live.recordedPoints[live.recordedPoints.length - 1] ??
-      live.route.startPoint;
-    if (!point) return false;
-    return useActivityStore.getState().addCheckpoint({
-      name: input.name,
-      category: input.category,
-      lat: point.lat,
-      lng: point.lng,
-      notes: input.notes,
-      photoUrl: input.photoUrl,
-    });
-  };
-
   const visitedCount = live.completedCheckpoints.length;
-  const listedCheckpoints = [
-    ...live.route.checkpoints,
-    ...(live.newCheckpoints ?? []),
-  ];
+  const listedCheckpoints = [...live.route.checkpoints, ...(live.newCheckpoints ?? [])];
   const totalCheckpoints = listedCheckpoints.length;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {gpsWarning && (
-        <View style={styles.warningBanner}>
-          <Text style={styles.warningText}>
-            No se pudo activar el GPS (permiso denegado o servicio
-            indisponible). Revísalo y reintenta.
-          </Text>
-          <Pressable
-            onPress={async () => {
-              const ok = await useActivityStore
-                .getState()
-                .startWatch(watchOptions);
-              setGpsWarning(!ok);
-            }}
-            style={styles.warningRetry}
-            accessibilityRole="button"
-            accessibilityLabel="Reintentar activación del GPS"
-          >
-            <Text style={styles.warningRetryText}>REINTENTAR GPS</Text>
-          </Pressable>
-        </View>
-      )}
+    <>
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        {gpsWarning && (
+          <View style={styles.warningBanner}>
+            <Text style={styles.warningText}>
+              No se pudo activar el GPS (permiso denegado o servicio indisponible). Revísalo
+              y reintenta.
+            </Text>
+            <ForegroundLocationSettings />
+            <Pressable
+              onPress={async () => {
+                await useActivityStore.getState().startWatch(watchOptions);
+              }}
+              style={styles.warningRetry}
+              accessibilityRole="button"
+              accessibilityLabel="Reintentar activación del GPS"
+            >
+              <Text style={styles.warningRetryText}>REINTENTAR GPS</Text>
+            </Pressable>
+          </View>
+        )}
 
-      <View style={styles.mapBlock}>
-        <TrekMap
-          trail={officialTrail}
-          track={mapTrack}
-          pointsOfInterest={listedCheckpoints}
-          start={
-            live.route
-              ? {
-                  lat: live.route.startPoint.lat,
-                  lng: live.route.startPoint.lng,
-                  name: "Inicio",
-                }
-              : undefined
-          }
-          end={
-            mode === "free"
-              ? undefined
-              : live.route
+        <View style={styles.mapBlock}>
+          <RouteMap
+            trail={officialTrail}
+            track={mapTrack}
+            pointsOfInterest={listedCheckpoints}
+            start={
+              live.route
                 ? {
-                    lat: live.route.endPoint.lat,
-                    lng: live.route.endPoint.lng,
-                    name: "Final",
+                    lat: live.route.startPoint.lat,
+                    lng: live.route.startPoint.lng,
+                    name: "Inicio",
                   }
                 : undefined
-          }
-          currentLocation={currentLocation}
-          fitTo={mapFitTo}
-          followUser={false}
-          mapTheme={mapTheme}
-          offlinePackPath={offlinePackPath}
-          onMapReady={setPackReady}
-          height={300}
-          accessibilityLabel={
-            mode === "free" ? "Mapa de grabación libre" : "Mapa del recorrido"
-          }
-        >
-          <MapThemeSelector
-            value={mapTheme}
-            onChange={setMapTheme}
-            offlinePackActive={packReady}
-          />
-        </TrekMap>
-      </View>
+            }
+            end={
+              mode === "free"
+                ? undefined
+                : live.route
+                  ? {
+                      lat: live.route.endPoint.lat,
+                      lng: live.route.endPoint.lng,
+                      name: "Final",
+                    }
+                  : undefined
+            }
+            currentLocation={currentLocation}
+            fitTo={mapFitTo}
+            followUser={false}
+            mapTheme={mapTheme}
+            offlinePackPath={map?.path}
+            onStatus={setMapStatus}
+            height={Math.min(310, Math.max(175, height * 0.31))}
+            accessibilityLabel={
+              mode === "free" ? "Mapa de grabación libre" : "Mapa del recorrido"
+            }
+          >
+            <MapThemeSelector
+              value={mapTheme}
+              onChange={setMapTheme}
+              offlinePackActive={packReady}
+            />
+          </RouteMap>
+        </View>
 
-      <View style={styles.mapLegend}>
-        <View style={styles.legendItem}>
-          <View
-            style={[
-              styles.legendIndicator,
-              { backgroundColor: AndeanTheme.colors.primaryLight },
-            ]}
-          />
-          <Text style={styles.legendText}>Ruta creador</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View
-            style={[
-              styles.legendIndicator,
-              { backgroundColor: AndeanTheme.colors.trackOrange },
-            ]}
-          />
-          <Text style={styles.legendText}>Tu trazado</Text>
-        </View>
-        {packReady ? (
+        <View style={styles.mapLegend}>
+          {mode === "guide" && (
+            <View style={styles.legendItem}>
+              <View
+                style={[
+                  styles.legendIndicator,
+                  { backgroundColor: AndeanTheme.colors.primaryLight },
+                ]}
+              />
+              <Text style={styles.legendText}>Ruta guía</Text>
+            </View>
+          )}
           <View style={styles.legendItem}>
             <View
               style={[
-                styles.legendBadgeDot,
-                { backgroundColor: AndeanTheme.colors.primary },
+                styles.legendIndicator,
+                { backgroundColor: AndeanTheme.colors.trackOrange },
               ]}
             />
-            <Text style={styles.legendBadgeText}>Offline</Text>
+            <Text style={styles.legendText}>Tu trazado</Text>
           </View>
-        ) : (
-          <View style={styles.legendItem}>
-            <View
-              style={[
-                styles.legendBadgeDot,
-                { backgroundColor: AndeanTheme.colors.amberLight },
-              ]}
-            />
-            <Text style={styles.legendBadgeText}>Online</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Diagnóstico GPS (P0-3): visibilidad de por qué entra/sale cada fix. */}
-      <View style={styles.diagBox}>
-        <Text style={styles.diagText}>
-          GPS recibidos: {gpsStats.received} | aceptados: {gpsStats.accepted} |
-          accuracy: {gpsStats.discardedAccuracy} | near:{" "}
-          {gpsStats.discardedTooClose} | far: {gpsStats.discardedTooFar} |
-          invalid: {gpsStats.discardedInvalid}
-        </Text>
-        <Text style={styles.diagText}>
-          últ: {gpsStats.lastReason ?? "—"}
-          {gpsEvents.length > 0
-            ? ` · ${gpsEvents[gpsEvents.length - 1].t} ${gpsEvents[gpsEvents.length - 1].type}`
-            : ""}
-        </Text>
-        <Text style={styles.diagText}>
-          GPS background: {backgroundWatchActive ? "activo" : "inactivo"}
-        </Text>
-        {backgroundWatchError ? (
-          <Text style={styles.diagText}>{backgroundWatchError}</Text>
-        ) : null}
-      </View>
-
-      {mode === "guide" && deviation.isOffRoute && (
-        <View style={styles.offRouteBanner}>
-          <AlertTriangle size={15} color={AndeanTheme.colors.amber} />
-          <Text style={styles.offRouteText}>
-            Atención: te encuentras a{" "}
-            {deviation.meters >= 1000
-              ? `${(deviation.meters / 1000).toFixed(2)} km`
-              : `${deviation.meters} m`}{" "}
-            del sendero oficial.{" "}
-            {deviation.meters > 500 && packReady
-              ? "(El mapa offline cubre el área del sendero; aproxímate a la ruta para centrar tu posición)."
-              : ""}
-          </Text>
-        </View>
-      )}
-
-      <View style={styles.hud}>
-        <View style={styles.hudCol}>
-          <Text style={styles.hudLabel}>DISTANCIA</Text>
-          <Text style={styles.hudValue}>{distanceKm.toFixed(2)} km</Text>
-        </View>
-        <View style={styles.hudCol}>
-          <Text style={styles.hudLabel}>TIEMPO</Text>
-          <Text style={styles.hudValue}>{formatDuration(elapsedSeconds)}</Text>
-        </View>
-        {mode === "guide" && (
-          <View style={styles.hudCol}>
-            <Text style={styles.hudLabel}>RESTANTE</Text>
-            <Text style={styles.hudValue}>{remainingKm.toFixed(2)} km</Text>
-          </View>
-        )}
-      </View>
-
-      {mode === "guide" && (
-        <View style={styles.checkpointsCard}>
-          <View style={styles.checkpointsHeader}>
-            <ListChecks size={14} color={AndeanTheme.colors.accentWarning} />
-            <Text style={styles.checkpointsTitle}>
-              CHECKPOINTS ({visitedCount}/{totalCheckpoints})
-            </Text>
-          </View>
-          {totalCheckpoints === 0 ? (
-            <Text style={styles.muted}>
-              Aún no hay paradas. Agrega una en tu posición actual.
-            </Text>
+          {packReady ? (
+            <View style={styles.legendItem}>
+              <View
+                style={[
+                  styles.legendBadgeDot,
+                  { backgroundColor: AndeanTheme.colors.primary },
+                ]}
+              />
+              <Text style={styles.legendBadgeText}>Sin conexión</Text>
+            </View>
           ) : (
-            listedCheckpoints.map((cp) => {
-              const visited = live.completedCheckpoints.includes(cp.id);
-              return (
-                <View key={cp.id} style={styles.checkpointRow}>
-                  {visited ? (
-                    <CheckCircle2
-                      size={16}
-                      color={AndeanTheme.colors.primary}
-                    />
-                  ) : (
-                    <Circle size={16} color={AndeanTheme.colors.fieldIcon} />
-                  )}
-                  <Text
-                    style={[
-                      styles.checkpointName,
-                      visited && styles.checkpointNameVisited,
-                    ]}
-                  >
-                    {cp.name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.checkpointState,
-                      visited && styles.checkpointStateVisited,
-                    ]}
-                  >
-                    {visited ? "Visitado" : "Pendiente"}
-                  </Text>
-                </View>
-              );
-            })
+            <View style={styles.legendItem}>
+              <View
+                style={[
+                  styles.legendBadgeDot,
+                  { backgroundColor: AndeanTheme.colors.amberLight },
+                ]}
+              />
+              <Text style={styles.legendBadgeText}>{mapStatus === "loading" ? "Cargando" : mapStatus === "trace" ? "Solo trazado" : "Mapa en línea"}</Text>
+            </View>
           )}
         </View>
-      )}
 
-      <Pressable
-        onPress={() => setShowCheckpoint(true)}
-        disabled={live.phase === "finished"}
-        style={({ pressed }) => [
-          styles.checkpointBtn,
-          pressed && styles.pressed,
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel="Agregar parada en la posición actual"
-      >
-        <MapPinPlus size={16} color={AndeanTheme.colors.primary} />
-        <Text style={styles.checkpointBtnText}>AGREGAR PARADA</Text>
-      </Pressable>
+        <ActivityMetrics
+          distance={distanceKm}
+          seconds={elapsedSeconds}
+          remaining={mode === "guide" ? remainingKm : undefined}
+          offRoute={deviation.isOffRoute}
+        />
 
-      {live.phase === "paused" && (
-        <View style={styles.pausedBanner}>
-          <Text style={styles.pausedText}>
-            ACTIVIDAD PAUSADA · el registro GPS está detenido
+        <View style={styles.diagBox}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showGpsDetails }}
+            onPress={() => setShowGpsDetails((open) => !open)}
+            style={({ pressed }) => [styles.detailsToggle, pressed && styles.pressed]}
+          >
+            <Text style={styles.gpsTitle}>
+              {live.phase === "paused"
+                ? "GPS en pausa"
+                : starting && !watching
+                  ? "Activando GPS…"
+                  : gpsWarning
+                    ? "GPS no disponible"
+                    : lastPoint
+                      ? "Ubicación registrada"
+                      : "Esperando señal GPS"}
+              {" · "}
+              {showGpsDetails ? "Ocultar detalles" : "Ver detalles"}
+            </Text>
+            {showGpsDetails && (
+              <Text style={styles.diagText}>
+                Lecturas GPS · {gpsStats.received} recibidas, {gpsStats.accepted} aceptadas.
+                {"\n"}
+                Descartadas por baja precisión · {gpsStats.discardedAccuracy}
+                {"\n"}
+                Muy cerca · {gpsStats.discardedTooClose} · Saltos ·{" "}
+                {gpsStats.discardedTooFar} · Inválidas · {gpsStats.discardedInvalid}
+                {"\n"}
+                Repetidas o antiguas · {gpsStats.discardedStale}
+                {"\n"}
+                Puntos guardados · {mapTrack.length}
+              </Text>
+            )}
+          </Pressable>
+          {watching && live.phase === "in_progress" && (
+            <BackgroundRecording options={watchOptions} />
+          )}
+        </View>
+
+        {mode === "guide" && deviation.isOffRoute && (
+          <View style={styles.offRouteBanner}>
+            <AlertTriangle size={15} color={AndeanTheme.colors.amber} />
+            <Text style={styles.offRouteText}>
+              Atención: te encuentras a{" "}
+              {deviation.meters >= 1000
+                ? `${(deviation.meters / 1000).toFixed(2)} km`
+                : `${deviation.meters} m`}{" "}
+              del sendero oficial.{" "}
+              {deviation.meters > 500 && packReady
+                ? "(El mapa offline cubre el área del sendero. Acércate a la ruta para centrar tu posición)."
+                : ""}
+            </Text>
+          </View>
+        )}
+
+        <Pressable
+          onPress={() => lastPoint && setCheckpointPosition(lastPoint)}
+          disabled={!canMark}
+          accessibilityState={{ disabled: !canMark }}
+          style={({ pressed }) => [styles.checkpointBtn, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Agregar parada en la posición actual"
+        >
+          <MapPinPlus size={16} color={AndeanTheme.colors.primary} />
+          <Text style={styles.checkpointBtnText}>
+            {canMark
+              ? "AGREGAR PARADA"
+              : live.phase === "paused"
+                ? "Reanuda para agregar paradas"
+                : "Esperando ubicación GPS"}
           </Text>
-        </View>
-      )}
+        </Pressable>
 
-      {error && (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      )}
+        {(mode === "guide" || totalCheckpoints > 0) && (
+          <View style={styles.checkpointsCard}>
+            <View style={styles.checkpointsHeader}>
+              <ListChecks size={14} color={AndeanTheme.colors.accentWarning} />
+              <Text style={styles.checkpointsTitle}>
+                {mode === "guide"
+                  ? `PARADAS (${visitedCount}/${totalCheckpoints})`
+                  : `PARADAS (${totalCheckpoints})`}
+              </Text>
+            </View>
+            {totalCheckpoints === 0 ? (
+              <Text style={styles.muted}>
+                Aún no hay paradas. Agrega una en tu posición actual.
+              </Text>
+            ) : (
+              listedCheckpoints.map((cp) => {
+                const visited =
+                  mode === "free" || live.completedCheckpoints.includes(cp.id);
+                return (
+                  <View key={cp.id} style={styles.checkpointRow}>
+                    {visited ? (
+                      <CheckCircle2 size={16} color={AndeanTheme.colors.primary} />
+                    ) : (
+                      <Circle size={16} color={AndeanTheme.colors.fieldIcon} />
+                    )}
+                    <Text
+                      style={[
+                        styles.checkpointName,
+                        visited && styles.checkpointNameVisited,
+                      ]}
+                    >
+                      {cp.name}
+                    </Text>
+                    {visited || live.phase !== "in_progress" ? (
+                      <Text style={[styles.checkpointState, visited && styles.checkpointStateVisited]}>
+                        {visited ? "Visitada" : "Pendiente"}
+                      </Text>
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Marcar ${cp.name} como visitada`}
+                        disabled={finishing}
+                        onPress={() => setVisit(cp)}
+                        style={({pressed}) => [styles.visit, pressed && styles.pressed]}
+                      >
+                        <Text style={styles.visitText}>Marcar</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })
+            )}
+          </View>
+        )}
 
+        {live.phase === "paused" && (
+          <View style={styles.pausedBanner}>
+            <Text style={styles.pausedText}>
+              ACTIVIDAD PAUSADA · el registro GPS está detenido
+            </Text>
+          </View>
+        )}
+
+        {error && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        )}
+      </ScrollView>
       <View style={styles.actions}>
         {live.phase === "in_progress" ? (
           <Pressable
             onPress={handlePause}
-            style={({ pressed }) => [
-              styles.secondaryBtn,
-              pressed && styles.pressed,
-            ]}
+            style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Pausar actividad"
           >
@@ -598,10 +539,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           live.phase === "paused" && (
             <Pressable
               onPress={handleResume}
-              style={({ pressed }) => [
-                styles.resumeBtn,
-                pressed && styles.pressed,
-              ]}
+              style={({ pressed }) => [styles.resumeBtn, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Reanudar actividad"
             >
@@ -641,30 +579,22 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              ¿Deseas finalizar la actividad?
-            </Text>
+            <Text style={styles.modalTitle}>¿Deseas finalizar la actividad?</Text>
             <Text style={styles.modalText}>
-              Se detendrá el registro GPS y se guardará el recorrido en tu
-              historial.
+              {mapTrack.length ? formatDuration(elapsedSeconds) + " · " + distanceKm.toFixed(2) + " km · " + mapTrack.length + " puntos GPS. " : "Aún no hay posiciones GPS. No podrás exportar este recorrido. "}
+              Se detendrá el registro GPS y se guardará el recorrido en tu historial.
             </Text>
             <View style={styles.modalActions}>
               <Pressable
                 onPress={() => setShowConfirm(false)}
-                style={({ pressed }) => [
-                  styles.modalCancel,
-                  pressed && styles.pressed,
-                ]}
+                style={({ pressed }) => [styles.modalCancel, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
                 <Text style={styles.modalCancelText}>CANCELAR</Text>
               </Pressable>
               <Pressable
                 onPress={handleFinalize}
-                style={({ pressed }) => [
-                  styles.modalConfirm,
-                  pressed && styles.pressed,
-                ]}
+                style={({ pressed }) => [styles.modalConfirm, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
                 <Text style={styles.modalConfirmText}>FINALIZAR</Text>
@@ -674,18 +604,41 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
         </View>
       </Modal>
 
-      <AddCheckpointModal
-        visible={showCheckpoint}
-        onClose={() => setShowCheckpoint(false)}
-        onSubmit={handleAddCheckpoint}
+      <ConfirmActionModal
+        visible={visit !== null}
+        title="¿Visitaste esta parada?"
+        message={`Se marcará «${visit?.name ?? ""}» como visitada sin cambiar las posiciones GPS.`}
+        confirmLabel="Marcar visita"
+        tone="primary"
+        loading={marking}
+        onCancel={() => setVisit(null)}
+        onConfirm={async () => {
+          if (!visit || marking) return;
+          setMarking(true);
+          try {
+            await useActivityStore.getState().visitStop(live.id, visit.id);
+          } finally {
+            setMarking(false);
+            setVisit(null);
+          }
+        }}
       />
-    </ScrollView>
+
+      <AddCheckpointModal
+        key={live.userId + ":" + live.id}
+        activityId={live.id}
+        userId={live.userId}
+        position={checkpointPosition}
+        onClose={() => setCheckpointPosition(null)}
+        onSubmit={(input) => useActivityStore.getState().addCheckpoint(input, live.id)}
+      />
+    </>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 12 },
+  content: { alignSelf: "center", width: "100%", maxWidth: 780, padding: 16, paddingBottom: 16, gap: 12 },
   mapBlock: {
     borderRadius: AndeanTheme.borderRadius.lg,
     overflow: "hidden",
@@ -698,11 +651,13 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   warningText: {
-    color: AndeanTheme.colors.amber,
+    color: AndeanTheme.colors.warningText,
     fontSize: 11,
     lineHeight: 15,
   },
   warningRetry: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     marginTop: 6,
     alignSelf: "flex-start",
     backgroundColor: AndeanTheme.colors.sheet,
@@ -714,40 +669,29 @@ const styles = StyleSheet.create({
   },
   warningRetryText: {
     color: AndeanTheme.colors.ink,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.8,
   },
+  detailsToggle: { minHeight: AndeanTheme.touchTarget, justifyContent: "center" },
   diagBox: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     backgroundColor: AndeanTheme.colors.field,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     borderRadius: 12,
-    padding: 10,
-    gap: 4,
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    gap: 2,
   },
+  gpsTitle: { color: AndeanTheme.colors.successText, fontSize: 13, fontWeight: "700" },
   diagText: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 18,
     fontVariant: ["tabular-nums"],
   },
-  hud: {
-    flexDirection: "row",
-    backgroundColor: AndeanTheme.colors.sheet,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 16,
-    padding: 14,
-  },
-  hudCol: { flex: 1, alignItems: "center", gap: 4 },
-  hudLabel: {
-    color: AndeanTheme.colors.fieldHint,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-  },
-  hudValue: { color: AndeanTheme.colors.ink, fontSize: 16, fontWeight: "900" },
   checkpointsCard: {
     backgroundColor: AndeanTheme.colors.sheet,
     borderWidth: 1,
@@ -764,23 +708,26 @@ const styles = StyleSheet.create({
   },
   checkpointsTitle: {
     color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
     letterSpacing: 1,
   },
+  visit: { minHeight: AndeanTheme.touchTarget, paddingHorizontal: 12, alignItems: "center", justifyContent: "center",
+    borderRadius: 12, backgroundColor: AndeanTheme.colors.successBg },
+  visitText: { color: AndeanTheme.colors.cta, fontSize: 13, fontWeight: "800" },
   checkpointRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   checkpointName: {
     flex: 1,
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 12,
+    fontSize: 14,
   },
   checkpointNameVisited: { color: AndeanTheme.colors.ink },
   checkpointState: {
     color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
   },
-  checkpointStateVisited: { color: AndeanTheme.colors.primaryDark },
+  checkpointStateVisited: { color: AndeanTheme.colors.successText },
   pausedBanner: {
     backgroundColor: "rgba(245,158,11,0.12)",
     borderWidth: 1,
@@ -789,8 +736,8 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   pausedText: {
-    color: AndeanTheme.colors.amber,
-    fontSize: 10,
+    color: AndeanTheme.colors.warningText,
+    fontSize: 12,
     fontWeight: "800",
     textAlign: "center",
   },
@@ -806,7 +753,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
   },
-  actions: { flexDirection: "row", gap: 10 },
+  actions: {
+    alignSelf: "center", width: "100%", maxWidth: 780,
+    flexDirection: "row",
+    gap: 8,
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: AndeanTheme.colors.fieldBorder,
+    backgroundColor: AndeanTheme.colors.sheet,
+  },
   secondaryBtn: {
     flex: 1,
     flexDirection: "row",
@@ -847,7 +802,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: AndeanTheme.colors.danger,
+    backgroundColor: AndeanTheme.colors.dangerDark,
     borderRadius: 14,
     paddingVertical: 14,
   },
@@ -886,6 +841,8 @@ const styles = StyleSheet.create({
   },
   modalActions: { flexDirection: "row", gap: 10, marginTop: 8 },
   modalCancel: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     flex: 1,
     alignItems: "center",
     backgroundColor: AndeanTheme.colors.field,
@@ -900,9 +857,11 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   modalConfirm: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     flex: 1,
     alignItems: "center",
-    backgroundColor: AndeanTheme.colors.danger,
+    backgroundColor: AndeanTheme.colors.dangerDark,
     borderRadius: 14,
     paddingVertical: 12,
   },
@@ -914,6 +873,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   muted: { color: AndeanTheme.colors.fieldHint, fontSize: 11 },
   checkpointBtn: {
+    minHeight: AndeanTheme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -931,6 +891,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   mapLegend: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -966,8 +927,8 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   legendBadgeText: {
-    color: AndeanTheme.colors.primaryDark,
-    fontSize: 10,
+    color: AndeanTheme.colors.successText,
+    fontSize: 12,
     fontWeight: "800",
   },
   offRouteBanner: {
@@ -983,7 +944,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   offRouteText: {
-    color: AndeanTheme.colors.amber,
+    color: AndeanTheme.colors.warningText,
     fontSize: 12,
     fontWeight: "700",
     flex: 1,

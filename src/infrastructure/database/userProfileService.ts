@@ -123,7 +123,7 @@ export const userProfileService = {
    */
   subscribeToUserProfile(
     uid: string,
-    onUpdate: (profile: UserProfile | null) => void,
+    onUpdate: (profile: UserProfile | null, fromCache: boolean) => void,
     onError?: (err: unknown) => void
   ): () => void {
     const docPath = `${USERS_COLLECTION}/${uid}`;
@@ -131,12 +131,11 @@ export const userProfileService = {
 
     return onSnapshot(
       docRef,
+      { includeMetadataChanges: true },
       (snapshot) => {
-        if (!snapshot.exists()) {
-          onUpdate(null);
-        } else {
-          onUpdate(snapshot.data() as UserProfile);
-        }
+        // A cache miss while offline does not mean that the server has no profile.
+        const profile = snapshot.exists() ? snapshot.data() as UserProfile : null;
+        onUpdate(profile, snapshot.metadata.fromCache);
       },
       (error) => {
         console.warn(`Firestore Error [${OperationType.GET}] on ${docPath}:`, error);

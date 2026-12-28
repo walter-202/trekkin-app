@@ -1,5 +1,6 @@
 import type { Coordinates, RouteModel } from "../../domain/types";
-import type { LiveActivity } from "../../domain/activity";
+import type { OfflineRoute } from "../../domain/offline";
+import type { LiveActivity, LiveRouteInfo } from "../../domain/activity";
 import { toLiveRouteInfo } from "../../domain/activity";
 import { decodePolyline6 } from "../../domain/routePreview";
 
@@ -78,13 +79,42 @@ export async function StartActivityUseCase(
     );
   }
 
+  return prepare(args, toLiveRouteInfo({ ...route, waypoints: trace }));
+}
+
+/** A downloaded manifest is a local snapshot, never a new publication. */
+export function startDownloadedActivity(
+  args: StartActivityArgs,
+  pack: OfflineRoute,
+): LiveActivity {
+  if (pack.routeId !== args.routeId || pack.manifestVersion !== 2 ||
+      !isValidTracePoint(pack.startPoint) || !isValidTracePoint(pack.endPoint) ||
+      !Array.isArray(pack.trail) || pack.trail.length < 2 || !pack.trail.every(isValidTracePoint)) {
+    throw new Error("El recorrido guardado está incompleto. Descarga de nuevo la ruta.");
+  }
+  return prepare(args, {
+    fromDownload: true,
+    routeId: pack.routeId,
+    routeTitle: pack.title,
+    description: pack.description,
+    startPoint: pack.startPoint,
+    endPoint: pack.endPoint,
+    waypoints: pack.trail,
+    checkpoints: pack.checkpoints,
+    distanceKm: pack.distanceKm,
+    durationMinutes: pack.durationMinutes,
+    difficulty: pack.difficulty,
+  });
+}
+
+function prepare(args: StartActivityArgs, route: LiveRouteInfo): LiveActivity {
   const now = Date.now();
   const activity: LiveActivity = {
     id: makeActivityId(),
     userId: args.userId,
     userName: args.userName,
     origin: "route",
-    route: toLiveRouteInfo({ ...route, waypoints: trace }),
+    route,
     phase: "ready",
     startedAt: null,
     lastResumedAt: null,

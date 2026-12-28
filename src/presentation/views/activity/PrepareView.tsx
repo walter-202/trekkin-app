@@ -1,3 +1,5 @@
+import { useActivityMap } from "./useActivityMap";
+import { ForegroundLocationSettings } from "./ForegroundLocationSettings";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -21,23 +23,18 @@ import {
   WifiOff,
   Download,
 } from "lucide-react-native";
-import { TrekMap } from "../../components/map/TrekMap";
+import { RouteMap, type MapStatus } from "../../components/map/RouteMap";
 import { MapThemeSelector } from "../../components/map/MapThemeSelector";
-import { GetRoutePreviewPointsUseCase } from "../../../core/application/explore/RouteDetailSupport.usecase";
-import type { OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
+import { GetRoutePreviewPointsUseCase, hasDownloadPackage } from "../../../core/application/explore/RouteDetailSupport.usecase";
+import { DEFAULT_MAP_THEME, type OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
 import {
   locationService,
   type GpsPosition,
 } from "../../../infrastructure/location/locationService";
-import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
+import { supportsOfflineFiles } from "../../../infrastructure/persistence/tileCacheDB";
 import { routeService } from "../../../infrastructure/database/routeService";
 import { routeDetailCache } from "../../../infrastructure/persistence/routeDetailCache";
-import { isUsableOfflineBasemap } from "../../../core/domain/offline";
-import {
-  getBundledPmtilesCachedPath,
-  hasBundledPmtilesModule,
-} from "../../../infrastructure/map/bundledPmtiles";
 import { DownloadRouteModal } from "../explore/DownloadRouteModal";
 import { distanceM } from "../../../core/domain/calculations";
 import { formatDurationMinutes } from "../../utils/format";
@@ -52,7 +49,7 @@ import { Button } from "../../components/ui";
  * verificación pre-flight offline y advertencia de proximidad al punto de partida.
  */
 interface PrepareViewProps {
-  onBegin: () => void;
+  onBegin: () => Promise<void>;
   onClose?: () => void;
 }
 
@@ -73,7 +70,9 @@ function toPlannedPoint(p: {
 
 export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
   const live = useActivityStore((s) => s.live);
-  const beginning = useActivityStore((s) => s.finishing);
+  const [beginning, setBeginning] = useState(false);
+  const [locationAttempt, setLocationAttempt] = useState(0);
+  const error = useActivityStore((s) => s.error);
 
   const [position, setPosition] = useState<GpsPosition | null>(null);
   const [locating, setLocating] = useState(true);
@@ -82,20 +81,23 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
     undefined,
   );
   const headingRef = useRef<number | undefined>(undefined);
-  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>("dark");
+  const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
+  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
   const [routeTrail, setRouteTrail] = useState<Coordinates[]>([]);
 
   // HU-04: Verificación pre-flight offline
-  const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
-  const [bundledReady, setBundledReady] = useState(false);
+  const { map, refresh } = useActivityMap(live?.route.routeId);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
-  const [downloadRoute, setDownloadRoute] = useState<RouteModel | null>(null);
+  const [remoteRoute, setRemoteRoute] = useState<RouteModel | null>(null);
   const [showFarConfirm, setShowFarConfirm] = useState(false);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      const pos = await locationService.getCurrentPosition();
+      setLocating(true);
+      setPosition(null);
+      setLocationError(null);
+      const pos = await locationService.getCurrentPosition().catch(() => null);
       if (!active) return;
       if (pos) {
         setPosition(pos);
@@ -109,10 +111,12 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [locationAttempt]);
 
   // Observador de orientación (brújula en tiempo real para el cono de visión)
   useEffect(() => {
+    // The first permission dialog can still be open when this screen mounts.
+    if (!position) return;
     let watch: { remove: () => void } | null = null;
     let active = true;
     void locationService
@@ -131,43 +135,24 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
       active = false;
       watch?.remove();
     };
-  }, []);
+  }, [position]);
 
-  // Comprobar si la ruta ya está descargada en el dispositivo
   useEffect(() => {
+    if (live?.route.fromDownload) {
+      setRouteTrail([]);
+      return;
+    }
     const routeId = live?.route?.routeId;
     if (!routeId) return;
     let active = true;
-    tileCacheDB
-      .get(routeId)
-      .then((record) => {
-        if (!active) return;
-        const ok = Boolean(record && isUsableOfflineBasemap(record));
-        setIsDownloaded(ok);
-        if (!ok && hasBundledPmtilesModule(routeId)) {
-          void getBundledPmtilesCachedPath(routeId).then((path) => {
-            if (!active) return;
-            setBundledReady(Boolean(path));
-          });
-        } else {
-          setBundledReady(false);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [live?.route?.routeId]);
-
-  useEffect(() => {
-    const routeId = live?.route?.routeId;
-    if (!routeId) return;
-    let active = true;
+    setRemoteRoute(null);
+    setDownloadModalOpen(false);
     void (async () => {
       try {
         const full = await routeService.getRouteById(routeId);
         if (!active) return;
         if (full) {
+          setRemoteRoute(full);
           try {
             setRouteTrail(GetRoutePreviewPointsUseCase(full));
             return;
@@ -182,6 +167,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
         const cached = await routeDetailCache.get(routeId);
         if (!active) return;
         if (cached) {
+          // El caché solo sirve para dibujar. Un paquete antiguo no habilita la descarga.
           try {
             setRouteTrail(GetRoutePreviewPointsUseCase(cached));
             return;
@@ -199,10 +185,13 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
     return () => {
       active = false;
     };
-  }, [live?.route?.routeId, live?.route?.waypoints]);
+  }, [live?.route.fromDownload, live?.route?.routeId, live?.route?.waypoints]);
 
   if (!live) return null;
   const route = live.route;
+  const downloadRoute = remoteRoute?.id === route.routeId && hasDownloadPackage(remoteRoute)
+    ? remoteRoute
+    : null;
   const trail = routeTrail.length >= 2 ? routeTrail : route.waypoints;
   const fitTo = [
     ...trail,
@@ -221,36 +210,31 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
 
   const isFarFromStart = distanceToStartKm != null && distanceToStartKm > 0.5;
 
-  const handleOpenDownload = async () => {
-    let full: RouteModel | null = null;
+  const begin = async () => {
+    if (beginning || locating || !position) return;
+    setBeginning(true);
     try {
-      full = await routeService.getRouteById(route.routeId);
-    } catch {
-      full = await routeDetailCache.get(route.routeId).catch(() => null);
+      await onBegin();
+    } finally {
+      setBeginning(false);
     }
-    if (!full?.artifacts) {
-      setLocationError(
-        "Esta ruta aún no tiene paquete offline publicado (GPX + PMTiles).",
-      );
-      return;
-    }
-    setDownloadRoute(full);
-    setDownloadModalOpen(true);
   };
 
   const handleBeginClick = () => {
     if (isFarFromStart) {
       setShowFarConfirm(true);
     } else {
-      onBegin();
+      void begin();
     }
   };
 
   return (
+    <>
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* 1. Mapa online (mismo estilo que detalle HU-03); offline solo al iniciar tracking */}
       <View style={styles.mapBlock}>
-        <TrekMap
+        <RouteMap
+          onStatus={setMapStatus}
+          offlinePackPath={map?.path}
           trail={trail}
           pointsOfInterest={route.checkpoints}
           start={toPlannedPoint(route.startPoint)}
@@ -273,32 +257,34 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
           <MapThemeSelector
             value={mapTheme}
             onChange={setMapTheme}
-            offlinePackActive={false}
+            offlinePackActive={Boolean(map)}
           />
-        </TrekMap>
+        </RouteMap>
       </View>
 
       {/* 2. Badge de estado offline o alerta de pre-flight */}
-      {isDownloaded || bundledReady ? (
+      {map && mapStatus === "trace" ? (
+        <View style={styles.offlineWarningCard}>
+          <WifiOff size={16} color={AndeanTheme.colors.warningText} />
+          <Text style={[styles.offlineWarningText, { flex: 1 }]}>
+            El mapa guardado no pudo abrirse. Revisa la descarga antes de salir.
+          </Text>
+        </View>
+      ) : map ? (
         <View style={styles.offlineReadyCard}>
           <CheckCircle2 size={16} color={AndeanTheme.colors.primaryDark} />
           <Text style={styles.offlineReadyText}>
-            {bundledReady && !isDownloaded
-              ? "Mapa incluido en la app (ruta demo) · Toca DESCARGAR para guardar GPX"
+            {mapStatus !== "offline" ? "Comprobando mapa guardado…" : map.bundled
+              ? "Mapa disponible en este dispositivo"
               : "Paquete offline listo · Mapa vectorial y GPX descargados"}
           </Text>
         </View>
-      ) : hasBundledPmtilesModule(live.route.routeId) ? (
+      ) : !downloadRoute || !supportsOfflineFiles ? (
         <View style={styles.offlineWarningCard}>
-          <WifiOff size={16} color={AndeanTheme.colors.amber} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.offlineWarningTitle}>
-              Mapa demo no generado aún
-            </Text>
-            <Text style={styles.offlineWarningText}>
-              En el PC del equipo ejecuta: pnpm pmtiles:extract:seed (requiere CLI pmtiles).
-            </Text>
-          </View>
+          <WifiOff size={16} color={AndeanTheme.colors.warningText} />
+          <Text style={[styles.offlineWarningText, { flex: 1 }]}>
+            {downloadRoute ? "El mapa web necesita internet. Para usarlo sin conexión, descarga la ruta desde la app móvil." : "Mapa sin conexión no disponible. Necesitarás señal para consultar el mapa durante el recorrido."}
+          </Text>
         </View>
       ) : (
         <View style={styles.offlineWarningCard}>
@@ -312,7 +298,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
             </Text>
           </View>
           <Pressable
-            onPress={() => void handleOpenDownload()}
+            onPress={() => setDownloadModalOpen(true)}
             style={styles.downloadActionBtn}
             accessibilityRole="button"
             accessibilityLabel="Descargar mapa offline"
@@ -332,7 +318,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
               Estás a {distanceToStartKm != null ? distanceToStartKm.toFixed(2) : "0"} km del inicio
             </Text>
             <Text style={styles.proximityText}>
-              El punto de partida es &quot;{route.startPoint.name}&quot;. El mapa offline cubre el perímetro de la ruta; tu posición se integrará al sendero una vez que te acerques.
+              El punto de partida es &quot;{route.startPoint.name}&quot;. Acércate a la salida antes de iniciar para registrar el recorrido previsto.
             </Text>
           </View>
         </View>
@@ -394,7 +380,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
         </View>
         <View style={styles.metricRow}>
           <ListChecks size={14} color={AndeanTheme.colors.inkSecondary} />
-          <Text style={styles.metricLabel}>Checkpoints</Text>
+          <Text style={styles.metricLabel}>Paradas</Text>
           <Text style={styles.metricValue}>{route.checkpoints.length}</Text>
         </View>
       </View>
@@ -409,7 +395,11 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
               <Text style={styles.muted}>Ubicándote…</Text>
             </View>
           ) : locationError ? (
-            <Text style={styles.locationError}>{locationError}</Text>
+            <>
+              <Text accessibilityRole="alert" style={styles.locationError}>{locationError}</Text>
+              <ForegroundLocationSettings onGranted={() => setLocationAttempt((n) => n + 1)} />
+              <Button title="Reintentar GPS" variant="outline-green" onPress={() => setLocationAttempt((n) => n + 1)} />
+            </>
           ) : (
             <Text style={styles.locationValue}>
               {position?.latitude.toFixed(5)}, {position?.longitude.toFixed(5)}
@@ -426,7 +416,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
           <Text
             style={[
               styles.distanceValue,
-              isFarFromStart && { color: AndeanTheme.colors.amber },
+              isFarFromStart && { color: AndeanTheme.colors.warningText },
             ]}
           >
             {distanceToStartKm.toFixed(2)} km
@@ -434,14 +424,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
         </View>
       )}
 
-      <Button
-        title="INICIAR ACTIVIDAD"
-        onPress={handleBeginClick}
-        loading={beginning}
-        icon={<Play size={16} color={AndeanTheme.colors.white} />}
-        accessibilityLabel="Iniciar actividad"
-      />
-
+      {error ? <Text accessibilityRole="alert" style={styles.locationError}>{error}</Text> : null}
       {/* Modal de confirmación si está lejos del inicio */}
       <Modal
         visible={showFarConfirm}
@@ -458,7 +441,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
             <Text style={styles.modalText}>
               Te encuentras a {distanceToStartKm?.toFixed(2)} km del punto inicial ({route.startPoint.name}).
               {"\n\n"}
-              Los mapas offline descargados cubren la zona de la ruta oficial. Si inicias desde aquí, tu ubicación estará fuera del encuadre hasta que te aproximes al sendero.
+              Si empiezas ahora, tu actividad incluirá el tramo de aproximación a la ruta.
             </Text>
             <View style={styles.modalActions}>
               <Pressable
@@ -471,7 +454,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
               <Pressable
                 onPress={() => {
                   setShowFarConfirm(false);
-                  onBegin();
+                  void begin();
                 }}
                 style={[styles.modalBtn, styles.modalConfirm]}
                 accessibilityRole="button"
@@ -490,22 +473,32 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
           visible={downloadModalOpen}
           onClose={() => {
             setDownloadModalOpen(false);
-            setDownloadRoute(null);
           }}
-          onCompleted={(record) => {
-            setIsDownloaded(isUsableOfflineBasemap(record));
+          onCompleted={() => {
+            refresh();
             setDownloadModalOpen(false);
-            setDownloadRoute(null);
           }}
         />
       ) : null}
     </ScrollView>
+    <View style={styles.actionBar}>
+      <Button
+        disabled={locating || !position}
+        title="INICIAR ACTIVIDAD"
+        onPress={handleBeginClick}
+        loading={beginning}
+        icon={<Play size={16} color={AndeanTheme.colors.white} />}
+        accessibilityLabel="Iniciar actividad"
+      />
+    </View>
+    </>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 12 },
+  actionBar: { maxWidth: 780, width: "100%", alignSelf: "center", padding: 12, borderTopWidth: 1, borderColor: AndeanTheme.colors.fieldBorder },
+  content: { alignSelf: "center", width: "100%", maxWidth: 780, padding: 16, paddingBottom: 16, gap: 12 },
   mapBlock: {
     borderRadius: AndeanTheme.borderRadius.lg,
     overflow: "hidden",
@@ -538,7 +531,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   offlineWarningTitle: {
-    color: AndeanTheme.colors.amber,
+    color: AndeanTheme.colors.warningText,
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.5,
@@ -550,6 +543,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   downloadActionBtn: {
+    minHeight: AndeanTheme.touchTarget,
+    justifyContent: "center",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -575,7 +570,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   proximityTitle: {
-    color: AndeanTheme.colors.amber,
+    color: AndeanTheme.colors.warningText,
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.5,
@@ -628,7 +623,7 @@ const styles = StyleSheet.create({
   },
   metricRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   metricLabel: { flex: 1, color: AndeanTheme.colors.inkSecondary, fontSize: 12 },
-  metricValue: { color: AndeanTheme.colors.ink, fontSize: 12, fontWeight: "700" },
+  metricValue: { maxWidth: "58%", textAlign: "right", color: AndeanTheme.colors.ink, fontSize: 12, fontWeight: "700" },
   locationCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -720,6 +715,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   modalBtn: {
+    minHeight: AndeanTheme.touchTarget,
     width: "100%",
     paddingVertical: 12,
     borderRadius: 12,

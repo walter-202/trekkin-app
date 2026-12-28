@@ -87,6 +87,8 @@ export interface Coordinates {
   lng: number;
   altitude?: number;
   timestamp?: number;
+  /** Primer punto de otro tramo. No se debe unir con el punto anterior. */
+  segmentStart?: boolean;
   /** Precisión GPS en metros (HU-08: se descarta si supera MAX_ACCURACY_M). */
   accuracy?: number;
 }

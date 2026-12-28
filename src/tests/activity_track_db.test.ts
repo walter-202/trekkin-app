@@ -139,6 +139,7 @@ function createMemoryDb(failAfterInserts: number | null = null): TrackDbConnecti
           accuracy: params[5],
           speed: params[6],
           timestamp: params[7],
+          segmentStart: params[8],
         });
         state.inserts += 1;
         return { lastInsertRowId: state.points.length, changes: 1 };
@@ -242,7 +243,7 @@ async function runTrackDbTests(): Promise<TestResult[]> {
 
   migrateTrackDb(db);
   recordTest(
-    "Migración crea el esquema (user_version 0 → 1)",
+    "Migración crea el esquema (user_version 0 → 2)",
     getTrackDbVersion(db) === TRACK_DB_SCHEMA_VERSION,
     `version=${getTrackDbVersion(db)}`,
   );
@@ -251,7 +252,7 @@ async function runTrackDbTests(): Promise<TestResult[]> {
   migrateTrackDb(db);
   recordTest(
     "Migración idempotente: segunda pasada conserva versión y datos",
-    getTrackDbVersion(db) === 1 &&
+    getTrackDbVersion(db) === TRACK_DB_SCHEMA_VERSION &&
       getActivityHeader(db, "act-1")?.id === "act-1",
     `version=${getTrackDbVersion(db)}`,
   );

@@ -23,6 +23,8 @@ export type ActivityPhase =
 
 /** Resumen inmutable de la ruta publicada que se está realizando. */
 export interface LiveRouteInfo {
+  /** Offline snapshots always keep the downloaded GPX, even when the online preview changes. */
+  fromDownload?: boolean;
   routeId: string;
   routeTitle: string;
   description?: string;

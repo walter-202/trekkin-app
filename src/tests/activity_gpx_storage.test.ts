@@ -191,6 +191,28 @@ async function main() {
   storage.existsError = null;
 
   // Guard against reintroducing the silent in-memory fallback in the Firebase adapter.
+  await assert.rejects(
+    SyncActivityGpxUseCase(
+      { ...payload, content: "" },
+      ports(async () => {}),
+    ),
+    /contenido/,
+  );
+  const truncated = await SyncActivityGpxUseCase(
+    { ...payload, content: "<gpx>Ñ</gpx>" },
+    {
+      ...ports(async () => {}),
+      upload: async () => ({ byteSize: 12 }),
+    },
+  );
+  assert.equal(truncated.metadata.status, "failed");
+  assert.match(truncated.error?.message ?? "", /incompleta/);
+  const unicode = await SyncActivityGpxUseCase(
+    { ...payload, content: "<gpx>Ñ</gpx>" },
+    ports(async () => {}),
+  );
+  assert.equal(unicode.metadata.byteSize, 13);
+  assert.equal(unicode.metadata.status, "uploaded");
   const adapterSource = readFileSync(
     resolve(__dirname, "../infrastructure/database/activityGpxService.ts"),
     "utf8",

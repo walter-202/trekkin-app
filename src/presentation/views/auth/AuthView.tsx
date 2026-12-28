@@ -1,301 +1,251 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
   Pressable,
   ScrollView,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   StyleSheet,
+  useWindowDimensions,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { ChevronLeft, Compass, Mountain } from "lucide-react-native";
-import { useAuth } from "../../../infrastructure/auth/AuthContext";
-import { AndeanTheme } from "../../theme";
+import { AndeanTheme as theme } from "../../theme";
+import { Contour } from "./Contour";
 import { LoginForm } from "./LoginForm";
 import { RegisterForm } from "./RegisterForm";
 import { Banner, Button } from "../../components/ui";
 
 interface AuthViewProps {
-  initialMode?: "register" | "login";
-  onBack?: () => void;
-  onSuccess?: () => void;
+  onBack: () => void;
+  onSuccess: () => void;
+  sharing: boolean;
 }
 
-/** Compositor auth (HU-01/02): header oscuro + sheet blanca + form + switcher + invitado. */
 export const AuthView: React.FC<AuthViewProps> = ({
-  initialMode = "login",
   onBack,
   onSuccess,
+  sharing,
 }) => {
-  const { continueAsGuest } = useAuth();
-
-  const [mode, setMode] = useState<"register" | "login">(initialMode);
-  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
-  const [noticeError, setNoticeError] = useState<string | null>(null);
-
-  const switchFormMode = (next: "register" | "login") => {
-    setMode(next);
-    setNoticeMessage(null);
-    setNoticeError(null);
+  const { width } = useWindowDimensions();
+  const wide = width >= 900;
+  const [initialEmail, setInitialEmail] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [accountCreated, setAccountCreated] = useState(false);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollToTop = () => scroll.current?.scrollTo({ y: 0, animated: false });
+  const switchMode = (register: boolean, created = false) => {
+    setRegistering(register);
+    setAccountCreated(created);
+    scrollToTop();
   };
-
-  const handleGuestExplore = () => {
-    continueAsGuest();
-    onBack?.();
+  const cancel = () => {
+    if (!busy) onBack();
   };
-
-  const isRegister = mode === "register";
+  const subheading = registering
+    ? "Guarda tus rutas y registra tus caminatas."
+    : sharing
+      ? "Inicia sesión para compartir esta ruta."
+      : "Accede a tus recorridos y rutas guardadas.";
+  const formProps = { onBusyChange: setBusy, onFailure: scrollToTop };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={styles.screen}
+    <Modal
+      onRequestClose={cancel}
+      accessibilityLabel={registering ? "Crear cuenta" : "Iniciar sesión"}
     >
-      {/* Zona oscura: top bar + título */}
-      <View style={styles.darkZone}>
-        <View style={styles.darkZoneInner}>
-          <View style={styles.topBar}>
-            {onBack ? (
-              <Pressable
-                onPress={onBack}
-                style={({ pressed }) => [
-                  styles.iconBtn,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Volver"
-              >
-                <ChevronLeft size={20} color={AndeanTheme.colors.primary} />
-              </Pressable>
-            ) : (
-              <View style={styles.iconBtn} accessibilityLabel="Trekkin Bolivia">
-                <Mountain size={20} color={AndeanTheme.colors.primary} />
-              </View>
-            )}
-
-            <View style={styles.pill}>
-              <Text style={styles.pillText}>TREK-BOLIVIA PRO v1.0</Text>
-            </View>
-
-            <View style={styles.iconBtn} accessibilityLabel="Brújula">
-              <Compass size={20} color={AndeanTheme.colors.primary} />
-            </View>
-          </View>
-
-          <View style={styles.titleBlock}>
-            <Text style={styles.eyebrow}>
-              {isRegister ? "◆ NUEVA EXPEDICIÓN" : "● ACCESO SEGURO"}
-            </Text>
-            <Text style={styles.title}>
-              {isRegister ? "Crear Cuenta" : "Iniciar Sesión"}
-            </Text>
-            <Text style={styles.subtitle}>
-              {isRegister
-                ? "Únete a la comunidad de excursionistas y montañeros de Bolivia."
-                : "Bienvenido de vuelta, senderista."}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Hoja blanca del formulario */}
-      <View style={styles.sheet}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.sheetContent}
-          keyboardShouldPersistTaps="handled"
+      <SafeAreaView style={styles.frame} onAccessibilityEscape={cancel}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.frame}
         >
-          {noticeError ? <Banner tone="error" message={noticeError} /> : null}
-          {noticeMessage ? (
-            <Banner tone="success" message={noticeMessage} />
-          ) : null}
-
-          {isRegister ? (
-            <RegisterForm
-              onSuccess={() => {
-                // HU-01 C5+C6: confirmación + redirección a login (sin auto-sesión).
-                setMode("login");
-                setNoticeError(null);
-                setNoticeMessage(
-                  "Cuenta creada. Inicia sesión para continuar.",
-                );
-              }}
-            />
-          ) : (
-            <LoginForm onSuccess={() => onSuccess?.()} />
-          )}
-
-          {/* Nota: Google oculto por ahora (fuera de HU-01/02).
-              Sigue en AuthContext.loginWithGoogle para web/futuro. */}
-
-          {isRegister ? (
-            <Text style={styles.switchText}>
-              ¿Ya tienes cuenta?{" "}
-              <Text
-                onPress={() => switchFormMode("login")}
-                style={styles.switchLink}
-                accessibilityRole="link"
-                accessibilityLabel="Ir a iniciar sesión"
-              >
-                Iniciar Sesión
-              </Text>
-            </Text>
-          ) : (
-            <View style={styles.loginSwitch}>
-              <View style={styles.dividerRow}>
-                <View style={styles.divider} />
-                <Text style={styles.dividerText}>O</Text>
-                <View style={styles.divider} />
+          <ScrollView
+            ref={scroll}
+            contentContainerStyle={[styles.content, wide && styles.desktop]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={[styles.header, wide && styles.side]}>
+              <Contour />
+              <View style={styles.bar}>
+                <Pressable
+                  disabled={busy}
+                  onPress={cancel}
+                  style={({ pressed }) => [
+                    styles.back,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Volver"
+                >
+                  <ChevronLeft size={22} color={colors.text} />
+                </Pressable>
+                <View style={styles.brand}>
+                  <Mountain size={19} color={colors.primaryLight} />
+                  <Text style={styles.brandText}>TREKKIN BOLIVIA</Text>
+                </View>
               </View>
-              <Button
-                title="Crear una cuenta nueva"
-                variant="outline-green"
-                onPress={() => switchFormMode("register")}
-                accessibilityLabel="Crear una cuenta nueva"
-              />
+              <Text accessibilityRole="header" style={[styles.title, wide && styles.desktopTitle]}>
+                {registering ? "Crear Cuenta" : "Iniciar Sesión"}
+              </Text>
+              <Text style={styles.subtitle}>{subheading}</Text>
             </View>
-          )}
 
-          {/* HU-03 guest libre: entrada de invitado, sin sesión. */}
-          <Text style={styles.guestText}>
-            ¿Solo quieres mirar?{" "}
-            <Text
-              onPress={handleGuestExplore}
-              style={styles.switchLink}
-              accessibilityRole="link"
-              accessibilityLabel="Explorar como invitado sin crear cuenta"
-            >
-              Explorar como invitado
-            </Text>
-          </Text>
-        </ScrollView>
-      </View>
-    </KeyboardAvoidingView>
+            <View style={[styles.sheet, wide && styles.card]}>
+              <View style={styles.form}>
+                {accountCreated ? (
+                  <Banner
+                    tone="success"
+                    message="Cuenta creada. Inicia sesión para continuar."
+                  />
+                ) : null}
+                {registering ? (
+                  <RegisterForm
+                    {...formProps}
+                    onRegistered={setInitialEmail}
+                    onSuccess={() => switchMode(false, true)}
+                  />
+                ) : (
+                  <LoginForm {...formProps} initialEmail={initialEmail} onChange={() => setAccountCreated(false)} onSuccess={onSuccess} />
+                )}
+                {registering ? (
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.link,
+                      pressed && styles.highlight,
+                    ]}
+                    onPress={() => switchMode(false)}
+                    disabled={busy}
+                    accessibilityRole="link"
+                    accessibilityLabel="Ir a iniciar sesión"
+                  >
+                    <Text style={styles.question}>¿Ya tienes cuenta?</Text>
+                    <Text style={styles.linkText}>Iniciar Sesión</Text>
+                  </Pressable>
+                ) : (
+                  <View style={styles.secondary}>
+                    <Button
+                      title="Crear una cuenta nueva"
+                      variant="outline-green"
+                      disabled={busy}
+                      onPress={() => switchMode(true)}
+                      accessibilityLabel="Crear una cuenta nueva"
+                    />
+                  </View>
+                )}
+                <Pressable
+                  onPress={cancel}
+                  disabled={busy}
+                  accessibilityRole="link"
+                  accessibilityLabel="Explorar como invitado sin crear cuenta"
+                  style={({ pressed }) => [
+                    styles.link,
+                    pressed && styles.highlight,
+                  ]}
+                >
+                  <Compass size={17} color={colors.successText} />
+                  <Text style={styles.linkText}>Explorar como invitado</Text>
+                </Pressable>
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
   );
 };
 
+const {
+  colors,
+  spacing,
+  borderRadius,
+  typography: { sizes },
+} = theme;
+const column = {
+  width: "100%",
+  maxWidth: 520,
+  alignSelf: "center",
+  paddingHorizontal: spacing.xl,
+} as const;
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: AndeanTheme.colors.background,
+  frame: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1 },
+  desktop: { flexDirection: "row", alignItems: "center", justifyContent: "center", padding: spacing.xl, gap: spacing.xl },
+  side: { flex: 1, maxWidth: 420, paddingVertical: spacing.xxl, borderRadius: borderRadius.xl },
+  desktopTitle: { fontSize: 36, marginTop: spacing.xxl },
+  card: { width: "50%", maxWidth: 480, flexGrow: 0, borderRadius: borderRadius.xl },
+  header: {
+    ...column,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xl,
+    gap: spacing.sm,
   },
-  darkZone: {
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 32,
-  },
-  darkZoneInner: {
-    width: "100%",
-    maxWidth: 520,
-    alignSelf: "center",
-    gap: 32,
-  },
-  topBar: {
+  bar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    marginBottom: spacing.sm,
   },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 16,
-    backgroundColor: AndeanTheme.colors.card,
+  brand: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    flexShrink: 1,
+  },
+  brandText: {
+    color: colors.text,
+    fontSize: sizes.sm,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+    flexShrink: 1,
+  },
+  back: {
+    height: theme.touchTarget,
+    width: theme.touchTarget,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: AndeanTheme.colors.borderLight,
+    borderColor: colors.borderLight,
     alignItems: "center",
     justifyContent: "center",
   },
-  pressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.98 }],
-  },
-  pill: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 9999,
-    backgroundColor: "rgba(16, 185, 129, 0.1)",
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.2)",
-  },
-  pillText: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
-    color: AndeanTheme.colors.primaryLight,
-  },
-  titleBlock: {
-    gap: 8,
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
-    color: AndeanTheme.colors.primaryLight,
-  },
+  pressed: { backgroundColor: colors.cardElevated },
   title: {
-    fontSize: 34,
-    fontWeight: "900",
+    fontSize: sizes.xxl,
+    fontWeight: "800",
+    color: colors.white,
     letterSpacing: -0.5,
-    color: AndeanTheme.colors.white,
   },
   subtitle: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: AndeanTheme.colors.textSecondary,
+    fontSize: sizes.md,
+    lineHeight: sizes.xl,
+    color: colors.textSecondary,
   },
   sheet: {
-    flex: 1,
-    backgroundColor: AndeanTheme.colors.sheet,
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
+    flexGrow: 1,
+    backgroundColor: colors.sheet,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
   },
-  sheetContent: {
-    width: "100%",
-    maxWidth: 520,
-    alignSelf: "center",
-    paddingHorizontal: 24,
-    paddingTop: 32,
-    paddingBottom: 48,
-    gap: 0,
-  },
-  loginSwitch: {
-    gap: 20,
-    marginTop: 24,
-  },
-  dividerRow: {
+  form: { ...column, paddingVertical: spacing.xl },
+  secondary: { marginTop: spacing.md, marginBottom: spacing.sm },
+  link: {
+    minHeight: theme.touchTarget,
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
     alignItems: "center",
-    gap: 12,
+    gap: spacing.sm,
+    borderRadius: borderRadius.md,
+    marginTop: spacing.sm,
   },
-  divider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: AndeanTheme.colors.fieldBorder,
+  question: { color: colors.inkSecondary, fontSize: sizes.sm },
+  linkText: {
+    fontSize: sizes.sm,
+    fontWeight: "700",
+    color: colors.successText,
   },
-  dividerText: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
-    color: AndeanTheme.colors.fieldHint,
-  },
-  switchText: {
-    fontSize: 13,
-    color: AndeanTheme.colors.fieldHint,
-    textAlign: "center",
-    marginTop: 20,
-    paddingBottom: 8,
-  },
-  switchLink: {
-    color: AndeanTheme.colors.primaryDark,
-    fontWeight: "800",
-  },
-  guestText: {
-    fontSize: 13,
-    color: AndeanTheme.colors.fieldHint,
-    textAlign: "center",
-    marginTop: 16,
-  },
+  highlight: { backgroundColor: colors.successBg },
 });

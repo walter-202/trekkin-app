@@ -13,7 +13,7 @@ import type {
   TrekkinActivity,
 } from "../../core/domain/types";
 import { handleFirestoreError, OperationType } from "./firestoreErrors";
-import { stripUndefined } from "./sanitizeDoc";
+import { activityDocument } from "./activityDocument";
 
 /**
  * HU-06 — Servicio de actividades (colección `activities`).
@@ -22,22 +22,13 @@ import { stripUndefined } from "./sanitizeDoc";
  */
 const ACTIVITIES_COLLECTION = "activities";
 
-function toCloudActivity(activity: TrekkinActivity): Record<string, unknown> {
-  // GPS points remain in SQLite/AsyncStorage. Firestore contains only the
-  // activity summary plus GPX Storage metadata. Nested `undefined` (e.g.
-  // gpx.sha256 from a local-cache upload receipt) is stripped so setDoc never
-  // throws "Unsupported field value: undefined".
-  const { recordedPoints: _recordedPoints, ...metadata } = activity;
-  return stripUndefined(metadata) as Record<string, unknown>;
-}
-
 export const activityService = {
   /** Crea (o reemplaza por id) una actividad del historial del usuario. */
   async createActivity(activity: TrekkinActivity): Promise<void> {
     const docPath = `${ACTIVITIES_COLLECTION}/${activity.id}`;
     try {
       const docRef = doc(db, ACTIVITIES_COLLECTION, activity.id);
-      await setDoc(docRef, toCloudActivity(activity));
+      await setDoc(docRef, activityDocument(activity));
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, docPath);
     }
@@ -91,19 +82,12 @@ export const activityService = {
   ): Promise<void> {
     const docPath = `${ACTIVITIES_COLLECTION}/${id}`;
     try {
-      const clean = stripUndefined(
-        Object.entries(updates).reduce<Record<string, unknown>>(
-          (acc, [key, value]) => {
-            if (key !== "recordedPoints" && value !== undefined)
-              acc[key] = value;
-            return acc;
-          },
-          {},
-        ),
-      ) as Record<string, unknown>;
+      const clean = activityDocument(updates);
       if (Object.keys(clean).length === 0) return;
       const docRef = doc(db, ACTIVITIES_COLLECTION, id);
-      await setDoc(docRef, clean, { merge: true });
+      // Replace each provided field as a unit. Merging nested GPX keys would
+      // otherwise retain the previous failure message on a successful retry.
+      await setDoc(docRef, clean, { mergeFields: Object.keys(clean) });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, docPath);
     }

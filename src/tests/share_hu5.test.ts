@@ -188,6 +188,13 @@ export async function runShareAcceptanceTests(): Promise<TestResult[]> {
     `A=${payload.url} | B=${payloadB.url}`,
   );
 
+  recordTest(
+    "HU-05",
+    "C4: Un enlace web en hosting estático mantiene el identificador",
+    parseShareLink("https://example.com/#/r/ruta-illimani-base")?.routeId === "ruta-illimani-base",
+    "El fragmento es compatible con la entrada de enlace compartido",
+  );
+
   // parseShareLink rechaza enlaces sin patrón r/{routeId}
   recordTest(
     "HU-05",

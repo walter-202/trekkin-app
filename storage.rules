@@ -27,7 +27,7 @@ service firebase.storage {
 
     function validRouteArtifactWrite(routeId, version, fileName) {
       return isAdmin() &&
-        version.matches('^[1-9][0-9]*$') &&
+        version.matches('^v[1-9][0-9]*$') &&
         ((fileName == 'route.gpx' && request.resource.contentType == 'application/gpx+xml') ||
          (fileName == 'basemap.pmtiles' && request.resource.contentType == 'application/vnd.pmtiles')) &&
         request.resource.size > 0 && request.resource.size <= 524288000;
@@ -38,18 +38,18 @@ service firebase.storage {
       allow write: if isOwner(userId) &&
         request.resource != null &&
         request.resource.contentType == 'application/gpx+xml' &&
-        request.resource.size <= 10485760;
+        request.resource.size > 0 && request.resource.size <= 10485760;
       allow delete: if isOwner(userId);
     }
 
     // Published route bundle: authenticated users may download both binary
     // artifacts; only admins may create/replace/delete publication bytes.
-    match /routes/{routeId}/v{version}/{fileName} {
-      allow read: if canReadPublishedRoute(routeId) &&
+    match /routes/{routeId}/{version}/{fileName} {
+      allow read: if version.matches('^v[1-9][0-9]*$') && canReadPublishedRoute(routeId) &&
         fileName in ['route.gpx', 'basemap.pmtiles'];
       allow create, update: if validRouteArtifactWrite(routeId, version, fileName) &&
         fileName in ['route.gpx', 'basemap.pmtiles'];
-      allow delete: if isAdmin() && version.matches('^[1-9][0-9]*$') &&
+      allow delete: if isAdmin() && version.matches('^v[1-9][0-9]*$') &&
         fileName in ['route.gpx', 'basemap.pmtiles'];
     }
   }

@@ -1,6 +1,10 @@
+import { RouteImage } from "./RouteArtwork";
+import { formatDurationMinutes } from "../../utils/format";
+import { difficultyLabels } from "./RouteCard";
 import React, { useEffect, useState } from "react";
 import {
   Modal,
+  ScrollView,
   View,
   Text,
   Pressable,
@@ -13,7 +17,6 @@ import {
   Link2,
   Copy,
   CheckCircle2,
-  AlertCircle,
   Share as ShareIcon,
 } from "lucide-react-native";
 import type { RouteModel } from "../../../core/domain/types";
@@ -44,19 +47,12 @@ interface ShareRoutes {
   openShareSheet: (payload: SharePayload) => Promise<ShareSheetResult>;
 }
 
-const difficultyLabel: Record<RouteModel["difficulty"], string> = {
-  facil: "Fácil",
-  moderado: "Moderado",
-  dificil: "Difícil",
-  experto: "Experto",
-};
-
-/** Resumen visible con los datos completos que viajan en el enlace (HU-05 C4). */
 function formatShareSummary(route: RouteModel): string {
-  const hours = Math.round(route.durationMinutes / 60);
-  const time =
-    hours > 0 ? `~${hours} h` : `${Math.round(route.durationMinutes)} min`;
-  return `${route.distanceKm.toFixed(1)} km · ${time} · ${difficultyLabel[route.difficulty]}`;
+  return [
+    route.distanceKm.toFixed(1) + " km",
+    formatDurationMinutes(route.durationMinutes),
+    difficultyLabels[route.difficulty],
+  ].join(" · ");
 }
 
 export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
@@ -64,6 +60,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [shared, setShared] = useState(false);
 
   // Enlace único generado por puerto de plataforma (expo-linking).
@@ -85,7 +82,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
         const result = await ShareRouteUseCase({ route }, routes);
         if (alive) setPayload(result);
       } catch (err: any) {
-        if (alive) setError(err?.message ?? "No se pudo generar el enlace de la ruta.");
+        if (alive)
+          setError(err?.message ?? "No se pudo generar el enlace de la ruta.");
       } finally {
         if (alive) setLoading(false);
       }
@@ -94,11 +92,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route.id, route.status, route.title]);
+  }, [route.id, route.status, route.title, attempt]);
 
   const handleCopy = async () => {
     if (!payload) return;
     setCopied(false);
+    setError(null);
     try {
       await CopyShareLinkUseCase(payload, routes);
       setCopied(true);
@@ -110,6 +109,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   const handleShareSheet = async () => {
     if (!payload) return;
     setShared(false);
+    setError(null);
     try {
       const result = await PublishShareLinkUseCase(payload, routes);
       setShared(result === "shared");
@@ -121,7 +121,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.sheet} accessibilityLabel="Compartir ruta">
+        <ScrollView
+          style={styles.sheet}
+          contentContainerStyle={styles.content}
+          accessibilityLabel="Compartir ruta"
+        >
           <View style={styles.header}>
             <Text style={styles.title}>Compartir ruta</Text>
             <Pressable
@@ -135,32 +139,50 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
             </Pressable>
           </View>
 
+          {error && (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {error}
+            </Text>
+          )}
+          {error && !payload && !loading && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAttempt((n) => n + 1)}
+              style={({ pressed }) => [
+                styles.actionBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.actionBtnText}>Reintentar</Text>
+            </Pressable>
+          )}
           {loading ? (
             <View style={styles.center}>
               <ActivityIndicator color={AndeanTheme.colors.primary} />
               <Text style={styles.muted}>Generando enlace…</Text>
             </View>
-          ) : error ? (
-            <View style={styles.errorBlock}>
-              <AlertCircle size={18} color={AndeanTheme.colors.danger} />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
           ) : payload ? (
             <>
-              <Text style={styles.routeTitle}>{route.title}</Text>
-              {route.region ? (
-                <Text style={styles.routeRegion}>{route.region}</Text>
-              ) : null}
-              <Text
-                style={styles.routeSummary}
-                accessibilityLabel="Resumen de la ruta a compartir"
-              >
-                {formatShareSummary(route)}
-              </Text>
-
+              <View style={styles.preview}>
+                <View style={styles.thumb}>
+                  <RouteImage route={route} />
+                </View>
+                <View style={styles.routeCopy}>
+                  <Text style={styles.routeTitle}>{route.title}</Text>
+                  {route.region ? (
+                    <Text style={styles.routeRegion}>{route.region}</Text>
+                  ) : null}
+                  <Text
+                    style={styles.routeSummary}
+                    accessibilityLabel="Resumen de la ruta a compartir"
+                  >
+                    {formatShareSummary(route)}
+                  </Text>
+                </View>
+              </View>
               <View style={styles.linkBox}>
                 <Link2 size={14} color={AndeanTheme.colors.primaryDark} />
-                <Text style={styles.linkText} numberOfLines={2}>
+                <Text style={styles.linkText} selectable>
                   {payload.url}
                 </Text>
               </View>
@@ -171,6 +193,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
                   styles.actionBtn,
                   pressed && styles.pressed,
                   copied && styles.actionBtnOn,
+                  Platform.OS === "web" && !copied && styles.actionBtnPrimary,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Copiar enlace de la ruta"
@@ -181,12 +204,32 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
                       size={16}
                       color={AndeanTheme.colors.primaryDark}
                     />
-                    <Text style={styles.actionBtnTextOn}>Enlace copiado</Text>
+                    <Text
+                      style={styles.actionBtnTextOn}
+                      accessibilityLiveRegion="polite"
+                    >
+                      Enlace copiado
+                    </Text>
                   </>
                 ) : (
                   <>
-                    <Copy size={16} color={AndeanTheme.colors.ink} />
-                    <Text style={styles.actionBtnText}>Copiar enlace</Text>
+                    <Copy
+                      size={16}
+                      color={
+                        Platform.OS === "web"
+                          ? AndeanTheme.colors.white
+                          : AndeanTheme.colors.ink
+                      }
+                    />
+                    <Text
+                      style={
+                        Platform.OS === "web"
+                          ? styles.actionBtnPrimaryText
+                          : styles.actionBtnText
+                      }
+                    >
+                      Copiar enlace
+                    </Text>
                   </>
                 )}
               </Pressable>
@@ -209,7 +252,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
 
               {shared ? (
                 <View style={styles.successBlock}>
-                  <CheckCircle2 size={16} color={AndeanTheme.colors.primaryDark} />
+                  <CheckCircle2
+                    size={16}
+                    color={AndeanTheme.colors.primaryDark}
+                  />
                   <Text style={styles.successText}>
                     Ruta compartida exitosamente.
                   </Text>
@@ -220,10 +266,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
 
           {!loading && !error && copied ? (
             <Text style={styles.footnote}>
-              El enlace permite recuperar esta ruta con todos sus datos.
+              Enlace listo para pegar en un mensaje.
             </Text>
           ) : null}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -236,11 +282,18 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
+    width: "100%",
+    maxWidth: 540,
+    alignSelf: "center",
     backgroundColor: AndeanTheme.colors.sheet,
     borderTopLeftRadius: AndeanTheme.borderRadius.xl,
     borderTopRightRadius: AndeanTheme.borderRadius.xl,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
+    flexGrow: 0,
+    maxHeight: "94%",
+  },
+  content: {
     padding: AndeanTheme.spacing.lg,
     gap: AndeanTheme.spacing.sm,
   },
@@ -256,8 +309,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
@@ -271,13 +324,25 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
   },
   muted: { color: AndeanTheme.colors.inkSecondary, fontSize: 12 },
+  preview: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: AndeanTheme.spacing.md,
+  },
+  thumb: {
+    width: 68,
+    height: 78,
+    borderRadius: AndeanTheme.borderRadius.md,
+    overflow: "hidden",
+  },
+  routeCopy: { flex: 1, gap: 4 },
   routeTitle: {
     color: AndeanTheme.colors.ink,
     fontSize: 14,
     fontWeight: "800",
   },
   routeRegion: {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.5,
@@ -300,7 +365,7 @@ const styles = StyleSheet.create({
   },
   linkText: {
     flex: 1,
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontSize: 12,
   },
   actionBtn: {
@@ -316,6 +381,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   actionBtnOn: {
+    backgroundColor: AndeanTheme.colors.successBg,
     borderColor: AndeanTheme.colors.primaryDark,
   },
   actionBtnPrimary: {
@@ -328,7 +394,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   actionBtnTextOn: {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontSize: 13,
     fontWeight: "800",
   },
@@ -338,18 +404,8 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0.5,
   },
-  errorBlock: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: AndeanTheme.colors.errorBg,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.errorBorder,
-    borderRadius: AndeanTheme.borderRadius.md,
-    padding: 10,
-  },
   errorText: {
-    flex: 1,
+    paddingVertical: AndeanTheme.spacing.sm,
     color: AndeanTheme.colors.errorText,
     fontSize: 12,
     fontWeight: "600",

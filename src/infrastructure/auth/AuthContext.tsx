@@ -78,29 +78,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     let cancelled = false;
-    let firebaseAuthStateKnown = false;
-    let firebaseSignedOut = false;
-
-    // Initialize storage from AsyncStorage
-    appStorage.initialize().then(() => {
-      if (cancelled) return;
-      if (firebaseSignedOut) {
-        appStorage.removeItem(AUTH_STORAGE_KEY);
-        return;
-      }
-      if (!firebaseAuthStateKnown) {
-        const saved = appStorage.getItemSync(AUTH_STORAGE_KEY);
-        if (saved) {
-          try {
-            setCurrentUser(JSON.parse(saved));
-          } catch {}
-        }
-      }
-    });
-
-    // Listen to Firebase Auth state
+    // Wait for local storage and Firebase identity before restoring any profile.
+    const storageReady = appStorage.initialize();
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      firebaseAuthStateKnown = true;
+      await storageReady;
+      if (cancelled || auth.currentUser?.uid !== user?.uid) return;
       setFirebaseUser(user);
 
       // Clean up previous profile subscription if user changes
@@ -110,12 +92,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (user) {
-        firebaseSignedOut = false;
         setIsGuest(false);
         // Real-time synchronization with the user document in Firestore
         const unsubProfile = userProfileService.subscribeToUserProfile(
           user.uid,
-          (profileDoc) => {
+          (profileDoc, fromCache) => {
+            if (cancelled || auth.currentUser?.uid !== user.uid) return;
+            if (fromCache && !profileDoc) {
+              // Wait for a server snapshot before considering a profile missing.
+              // Use only the local profile belonging to the restored Firebase user.
+              const saved = appStorage.getItemSync(AUTH_STORAGE_KEY);
+              let cached: UserProfile | null = null;
+              try {
+                cached = saved ? JSON.parse(saved) : null;
+              } catch {
+                // A malformed local copy cannot identify the current user.
+              }
+              setCurrentUser(cached?.uid === user.uid && !cached.isBlocked
+                ? { ...cached, role: "user" }
+                : null);
+              setLoading(false);
+              return;
+            }
             if (profileDoc) {
               // HU-02: cuenta bloqueada → sin sesión, nunca entra a la app.
               if (profileDoc.isBlocked) {
@@ -134,6 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 ...profileDoc,
                 role,
               };
+              setIsGuest(false);
               setCurrentUser(syncedProfile);
               appStorage.setItem(
                 AUTH_STORAGE_KEY,
@@ -160,6 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   err,
                 );
               });
+              setIsGuest(false);
               setCurrentUser(newProfile);
               appStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(newProfile));
             }
@@ -176,7 +176,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         profileUnsubRef.current = unsubProfile;
       } else {
-        firebaseSignedOut = true;
         setCurrentUser(null);
         appStorage.removeItem(AUTH_STORAGE_KEY);
         setLoading(false);

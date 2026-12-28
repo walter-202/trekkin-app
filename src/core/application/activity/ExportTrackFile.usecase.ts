@@ -25,6 +25,7 @@ export function ExportTrackFileUseCase(activity: TrekkinActivity): ExportTrackRe
   const gpxContent = buildGPX({
     name: `${activity.routeTitle || "Actividad"} - ${activity.userName || "Caminante"}`,
     description: `Grabada con Trekkin App el ${new Date(activity.startedAt).toLocaleString("es-BO")}. Distancia: ${activity.distanceCoveredKm.toFixed(2)} km.`,
+    createdAt: activity.finishedAt ?? activity.startedAt,
     points: activity.recordedPoints,
   });
 

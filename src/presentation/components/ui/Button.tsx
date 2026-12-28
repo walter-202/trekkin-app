@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, Text, StyleSheet, ActivityIndicator } from "react-native";
 import { ArrowRight } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
@@ -27,16 +27,20 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   accessibilityLabel,
 }) => {
+  const [focused, setFocused] = useState(false);
   const isDisabled = disabled || loading;
   const isPrimary = variant === "primary";
   return (
     <Pressable
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onPress={onPress}
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.base,
         styles[variant],
-        pressed && styles.pressed,
+        focused && styles.focused,
+        pressed && (isPrimary ? styles.pressedPrimary : styles.pressed),
         isDisabled && styles.disabled,
       ]}
       accessibilityRole="button"
@@ -70,11 +74,11 @@ export const Button: React.FC<ButtonProps> = ({
 const styles = StyleSheet.create({
   base: {
     minHeight: 52,
-    borderRadius: 16,
+    borderRadius: AndeanTheme.borderRadius.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: AndeanTheme.spacing.sm,
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderWidth: 2,
@@ -84,9 +88,9 @@ const styles = StyleSheet.create({
     backgroundColor: AndeanTheme.colors.cta,
     shadowColor: AndeanTheme.colors.cta,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.12,
     shadowRadius: 8,
-    elevation: 4,
+    elevation: 2,
   },
   "outline-green": {
     backgroundColor: "transparent",
@@ -101,26 +105,31 @@ const styles = StyleSheet.create({
     borderColor: AndeanTheme.colors.fieldBorder,
   },
   pressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
+    backgroundColor: AndeanTheme.colors.fieldBorder,
   },
+  pressedPrimary: {
+    backgroundColor: AndeanTheme.colors.ctaPressed,
+  },
+  focused: { borderColor: AndeanTheme.colors.primary },
   disabled: {
     opacity: 0.5,
   },
   text: {
-    fontSize: 13,
+    flexShrink: 1,
+    textAlign: "center",
+    fontSize: 14,
     fontWeight: "800",
-    letterSpacing: 1,
+    letterSpacing: 0.3,
   },
   primaryText: {
     color: AndeanTheme.colors.white,
   },
   "outline-greenText": {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     letterSpacing: 0.5,
   },
   "outline-dangerText": {
-    color: AndeanTheme.colors.danger,
+    color: AndeanTheme.colors.errorText,
     letterSpacing: 0.5,
   },
   "outline-mutedText": {

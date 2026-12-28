@@ -18,3 +18,7 @@ assets/offline-pmtiles/**/*.pmtiles
 
 # OpenCode local state
 .opencode/
+
+# Python QA helpers
+__pycache__/
+*.py[cod]

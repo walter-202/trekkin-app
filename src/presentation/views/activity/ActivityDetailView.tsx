@@ -1,3 +1,5 @@
+import { ExportGpxButton } from "./ExportGpxButton";
+import { useActivityMap } from "./useActivityMap";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -9,7 +11,9 @@ import {
   Image,
 } from "react-native";
 import { CloudOff, MapPin } from "lucide-react-native";
-import { TrekMap } from "../../components/map/TrekMap";
+import { photoService, type PhotoResult } from "../../../infrastructure/media/photoService";
+import { ActivitySyncBanner } from "./ActivitySyncBanner";
+import { RouteMap } from "../../components/map/RouteMap";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
 import { DownloadActivityGpxUseCase } from "../../../core/application/activity/activityGpx";
@@ -17,7 +21,7 @@ import { parseGPX } from "../../../core/domain/trackFormats";
 import { formatDuration, formatKm, formatDate } from "../../utils/format";
 import type { Coordinates, TrekkinActivity } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
-import { Banner } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 
 /**
  * HU-06 / HU-12 — Detalle de una actividad ya realizada (desde el historial o el resumen).
@@ -29,6 +33,38 @@ interface ActivityDetailViewProps {
   id?: string;
   activity?: TrekkinActivity;
   onBack: () => void;
+}
+
+function CheckpointPhoto({ reference, name }: { reference: string; name: string }) {
+  const [uri, setUri] = useState<string | null>();
+  useEffect(() => {
+    let active = true;
+    let photo: PhotoResult | null = null;
+    void photoService.open(reference).then((result) => {
+      if (!active) {
+        result?.release?.();
+        return;
+      }
+      photo = result;
+      setUri(result?.uri ?? null);
+    }).catch(() => { if (active) setUri(null); });
+    return () => {
+      active = false;
+      photo?.release?.();
+    };
+  }, [reference]);
+
+  if (uri === undefined) return <ActivityIndicator color={AndeanTheme.colors.primaryDark} />;
+  if (!uri) return <Text style={styles.checkpointNotes}>Foto no disponible en este dispositivo.</Text>;
+  return (
+    <Image
+      source={{ uri }}
+      onError={() => setUri(null)}
+      style={styles.checkpointPhoto}
+      resizeMode="contain"
+      accessibilityLabel={`Foto de ${name}`}
+    />
+  );
 }
 
 export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
@@ -44,13 +80,15 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
   );
   const [loading, setLoading] = useState(initialActivity ? false : true);
   const [remotePoints, setRemotePoints] = useState<Coordinates[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [gpxLoading, setGpxLoading] = useState(false);
   const [gpxError, setGpxError] = useState<string | null>(null);
 
   const storeActivity = useActivityStore((s) =>
-    activity ? s.activities.find((a) => a.id === activity.id) : null,
+    activity ? s.activities.find((a) => a.id === activity.id) ?? (s.lastResult?.id === activity.id ? s.lastResult : null) : null,
   );
   const displayActivity = storeActivity ?? activity;
+  const { map } = useActivityMap(displayActivity?.routeId);
 
   useEffect(() => {
     if (initialActivity) {
@@ -59,7 +97,11 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
       return;
     }
     const uid = currentUser?.uid;
-    if (!uid || !id) return;
+    if (!uid || !id) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     let active = true;
     (async () => {
       const result = await useActivityStore.getState().loadActivity(id, uid);
@@ -70,9 +112,10 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
     return () => {
       active = false;
     };
-  }, [currentUser, id, initialActivity]);
+  }, [currentUser?.uid, id, initialActivity, attempt]);
 
   useEffect(() => {
+    setGpxLoading(false);
     setRemotePoints(null);
     setGpxError(null);
     if (
@@ -95,16 +138,16 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
           activityGpxService,
         );
         if (!active) return;
+        if (displayActivity.gpx?.byteSize && bytes.byteLength !== displayActivity.gpx.byteSize) {
+          throw new Error("El GPX recibido está incompleto.");
+        }
         const xml = new TextDecoder().decode(bytes);
         const parsed = parseGPX(xml);
+        if (!parsed.points.length) throw new Error("GPX sin trazado.");
         setRemotePoints(parsed.points);
       } catch (err: unknown) {
         if (!active) return;
-        setGpxError(
-          err instanceof Error
-            ? err.message
-            : "No se pudo descargar el trazado GPX de la nube.",
-        );
+        setGpxError("No se pudo recuperar el trazado GPX completo. Verifica tu conexión y vuelve a intentarlo.");
       } finally {
         if (active) setGpxLoading(false);
       }
@@ -113,6 +156,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
       active = false;
     };
   }, [
+    attempt,
     displayActivity?.id,
     displayActivity?.userId,
     displayActivity?.recordedPoints.length,
@@ -134,6 +178,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         <Text style={styles.muted}>
           {error ?? "No se pudo cargar la actividad."}
         </Text>
+        {id && currentUser && <Button title="Reintentar" variant="outline-green" onPress={() => setAttempt((n) => n + 1)} />}
         <Pressable
           onPress={onBack}
           style={styles.retryBtn}
@@ -177,14 +222,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         </View>
       </View>
 
-      {!displayActivity.isSynced && (
-        <View style={styles.syncBanner}>
-          <Text style={styles.syncText}>
-            Esta actividad se encuentra guardada en el dispositivo y se
-            sincronizará automáticamente al detectar conexión.
-          </Text>
-        </View>
-      )}
+      <ActivitySyncBanner activity={displayActivity} downloadedPoints={remotePoints?.length} />
 
       {gpxLoading ? (
         <View style={styles.gpxStatus}>
@@ -193,9 +231,17 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         </View>
       ) : null}
 
-      {gpxError ? <Banner tone="error" message={gpxError} /> : null}
-
-      <TrekMap
+      {gpxError && (
+        <>
+          <Banner tone="error" message={gpxError} />
+          <Button title="Reintentar descarga del recorrido" variant="outline-green" onPress={() => setAttempt((n) => n + 1)} />
+        </>
+      )}
+      {!gpxError && !gpxLoading && !trackPoints.length && (
+        <Text style={styles.muted}>Esta actividad no tiene puntos GPS disponibles para mostrar en el mapa.</Text>
+      )}
+      {trackPoints.length > 0 && <RouteMap
+        offlinePackPath={map?.path}
         track={trackPoints}
         pointsOfInterest={checkpoints}
         start={
@@ -210,7 +256,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         }
         fitTo={trackPoints}
         height={260}
-      />
+      />}
 
       <View style={styles.metricsCard}>
         <Text style={styles.metricsLabel}>MÉTRICAS</Text>
@@ -220,12 +266,14 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
             {formatKm(displayActivity.distanceCoveredKm)}
           </Text>
         </View>
-        <View style={styles.metricRow}>
-          <Text style={styles.metricKey}>Distancia restante</Text>
-          <Text style={styles.metricValue}>
-            {formatKm(displayActivity.remainingDistanceKm)}
-          </Text>
-        </View>
+        {!displayActivity.routeId?.startsWith("free-") && (
+          <View style={styles.metricRow}>
+            <Text style={styles.metricKey}>Distancia restante</Text>
+            <Text style={styles.metricValue}>
+              {formatKm(displayActivity.remainingDistanceKm)}
+            </Text>
+          </View>
+        )}
         <View style={styles.metricRow}>
           <Text style={styles.metricKey}>Duración</Text>
           <Text style={styles.metricValue}>
@@ -244,6 +292,10 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         </View>
       </View>
 
+      {trackPoints.length > 0 && (
+        <ExportGpxButton activity={{ ...displayActivity, recordedPoints: trackPoints }} />
+      )}
+
       {checkpoints.length > 0 ? (
         <View style={styles.checkpointsCard}>
           <Text style={styles.metricsLabel}>
@@ -258,16 +310,16 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
                   {cp.category.replace("_", " ")}
                 </Text>
               </View>
+              <Text style={styles.checkpointNotes}>
+                {displayActivity.completedCheckpoints?.includes(cp.id) ? "Visitada" : "Pendiente"}
+                {Number.isFinite(cp.lat) && Number.isFinite(cp.lng) &&
+                  ` · ${cp.lat.toFixed(5)}, ${cp.lng.toFixed(5)}`}
+              </Text>
               {cp.notes ? (
                 <Text style={styles.checkpointNotes}>{cp.notes}</Text>
               ) : null}
               {cp.photoUrl ? (
-                <Image
-                  source={{ uri: cp.photoUrl }}
-                  style={styles.checkpointPhoto}
-                  resizeMode="cover"
-                  accessibilityLabel={`Foto de ${cp.name}`}
-                />
+                <CheckpointPhoto key={cp.photoUrl} reference={cp.photoUrl} name={cp.name} />
               ) : null}
             </View>
           ))}
@@ -279,12 +331,12 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 12 },
+  content: { alignSelf: "center", width: "100%", maxWidth: 780, padding: 16, paddingBottom: 40, gap: 12 },
   head: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: {
     flex: 1,
     color: AndeanTheme.colors.ink,
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: "900",
   },
   badge: {
@@ -294,24 +346,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   badgeCompleted: {
-    backgroundColor: "rgba(245,158,11,0.15)",
-    borderColor: "rgba(245,158,11,0.4)",
+    backgroundColor: AndeanTheme.colors.successBg,
+    borderColor: AndeanTheme.colors.successBorder,
   },
   badgeIncomplete: {
     backgroundColor: AndeanTheme.colors.field,
     borderColor: AndeanTheme.colors.fieldBorder,
   },
   badgeText: { fontSize: 9, fontWeight: "900", letterSpacing: 0.5 },
-  badgeTextCompleted: { color: AndeanTheme.colors.amber },
+  badgeTextCompleted: { color: AndeanTheme.colors.successText },
   badgeTextIncomplete: { color: AndeanTheme.colors.inkSecondary },
-  syncBanner: {
-    backgroundColor: "rgba(250,204,21,0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(250,204,21,0.35)",
-    borderRadius: 12,
-    padding: 10,
-  },
-  syncText: { color: AndeanTheme.colors.amber, fontSize: 11, lineHeight: 15 },
   gpxStatus: {
     flexDirection: "row",
     alignItems: "center",
@@ -329,16 +373,16 @@ const styles = StyleSheet.create({
   },
   metricsLabel: {
     color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1,
     marginBottom: 2,
   },
   metricRow: { flexDirection: "row", alignItems: "center" },
-  metricKey: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, flex: 1 },
+  metricKey: { color: AndeanTheme.colors.inkSecondary, fontSize: 14, flex: 1 },
   metricValue: {
     color: AndeanTheme.colors.ink,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "800",
   },
   checkpointsCard: {
@@ -365,7 +409,7 @@ const styles = StyleSheet.create({
   checkpointName: {
     flex: 1,
     color: AndeanTheme.colors.ink,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "800",
   },
   checkpointCategory: {
@@ -376,13 +420,14 @@ const styles = StyleSheet.create({
   },
   checkpointNotes: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
+    fontSize: 13,
     lineHeight: 15,
   },
   checkpointPhoto: {
     width: "100%",
-    height: 160,
+    height: 196,
     borderRadius: 10,
+    backgroundColor: AndeanTheme.colors.background,
   },
   center: {
     flex: 1,
@@ -393,7 +438,7 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 12,
+    fontSize: 13,
     textAlign: "center",
   },
   retryBtn: {
@@ -407,7 +452,7 @@ const styles = StyleSheet.create({
   },
   retryText: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "800",
   },
 });

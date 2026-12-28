@@ -131,9 +131,9 @@ const styles = StyleSheet.create({
     right: 10,
   },
   fab: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
+    borderRadius: AndeanTheme.borderRadius.full,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: AndeanTheme.colors.overlay,
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   },
   menu: {
     position: "absolute",
-    top: 56,
+    top: 60,
     right: 10,
     minWidth: 148,
     backgroundColor: AndeanTheme.colors.sheet,
@@ -169,6 +169,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   option: {
+    minHeight: AndeanTheme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   optionTextActive: {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontWeight: "800",
   },
 });

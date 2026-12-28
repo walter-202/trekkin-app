@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { ScreenShell } from "../../components/layout";
 import { HistoryView } from "./HistoryView";
@@ -7,21 +7,39 @@ import { AndeanTheme } from "../../theme";
 
 interface HistoryHubViewProps {
   onClose: () => void;
+  onExplore: () => void;
+  onDetailChange: (open: boolean) => void;
 }
 
 /**
  * HU-06 — Acceso directo al historial de actividades desde el menú lateral.
  * Lista + detalle sin pasar por el flujo de realizar una ruta.
  */
-export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose }) => {
+export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplore, onDetailChange }) => {
   const [detailId, setDetailId] = useState<string | null>(null);
+
+  useEffect(() => {
+    onDetailChange(detailId !== null);
+    return () => onDetailChange(false);
+  }, [detailId, onDetailChange]);
 
   if (detailId) {
     return (
-      <ActivityDetailView
-        id={detailId}
-        onBack={() => setDetailId(null)}
-      />
+      <ScreenShell
+        body="none"
+        header={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver al historial"
+            onPress={() => setDetailId(null)}
+            style={styles.back}
+          >
+            <Text style={styles.link}>‹ Mis actividades</Text>
+          </Pressable>
+        }
+      >
+        <ActivityDetailView id={detailId} onBack={() => setDetailId(null)} />
+      </ScreenShell>
     );
   }
 
@@ -32,6 +50,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose }) => {
         <>
           <View style={styles.topBar}>
             <Pressable
+              style={styles.back}
               onPress={onClose}
               hitSlop={8}
               accessibilityRole="button"
@@ -47,13 +66,14 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose }) => {
           <View style={styles.titleBlock}>
             <Text style={styles.title}>Mis actividades</Text>
             <Text style={styles.session}>
-              Recorridos realizados y pendientes de sincronizar.
+              Consulta tus recorridos, fotos y archivos GPX.
             </Text>
           </View>
         </>
       }
     >
       <HistoryView
+        onExplore={onExplore}
         showHeader={false}
         onSelect={(id) => setDetailId(id)}
         onBack={onClose}
@@ -69,9 +89,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
+  back: { minHeight: AndeanTheme.touchTarget, minWidth: AndeanTheme.touchTarget, justifyContent: "center" },
   link: {
     color: AndeanTheme.colors.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: "700",
   },
   badge: {
@@ -100,13 +121,13 @@ const styles = StyleSheet.create({
   titleBlock: { gap: 4, marginBottom: 4 },
   title: {
     color: AndeanTheme.colors.text,
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: "900",
     letterSpacing: -0.3,
   },
   session: {
     color: AndeanTheme.colors.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 17,
   },
 });

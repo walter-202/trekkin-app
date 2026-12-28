@@ -40,7 +40,7 @@ export interface TrekMapProps {
   style?: StyleProp<ViewStyle>;
   /**
    * Variante online de previsualización (dark/light/satellite).
-   * Default "dark" (sin cambios). El pack offline HU-04 no se toca.
+   * Default "light". El pack offline HU-04 no se toca.
    */
   mapTheme?: OnlineMapTheme;
   onPressCoordinate?: (coords: { lat: number; lng: number }) => void;

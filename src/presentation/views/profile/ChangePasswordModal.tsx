@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useRef } from "react";
 import {
   Modal,
   View,
@@ -11,18 +11,17 @@ import {
 } from "react-native";
 import { Lock, X } from "lucide-react-native";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
+import { useAuthForm } from "../auth/useAuthForm";
 import { ChangePasswordSchema } from "../../../core/domain/auth.schemas";
 import { AndeanTheme } from "../../theme";
 import { Banner, Button, Field } from "../../components/ui";
+import { useReducedMotion } from "../../components/ui/useReducedMotion";
 
 interface ChangePasswordModalProps {
   visible: boolean;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }
-
-type FieldKey = "currentPassword" | "newPassword" | "confirmPassword";
-
 /** HU-02 (BK-042) — Modal delgado para cambiar contraseña con reautenticación. */
 export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   visible,
@@ -30,70 +29,24 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   onSuccess,
 }) => {
   const { changePassword } = useAuth();
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<FieldKey, string>>
-  >({});
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (visible) {
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setFieldErrors({});
-      setErrorMsg(null);
-      setSaving(false);
-    }
-  }, [visible]);
-
-  const handleClose = () => {
-    if (saving) return;
-    onClose();
-  };
-
-  const handleSave = async () => {
-    setErrorMsg(null);
-    const validation = ChangePasswordSchema.safeParse({
-      currentPassword,
-      newPassword,
-      confirmPassword,
-    });
-    if (!validation.success) {
-      const mapped: Partial<Record<FieldKey, string>> = {};
-      for (const issue of validation.error.issues) {
-        const key = issue.path[0] as FieldKey;
-        if (key && !mapped[key]) mapped[key] = issue.message;
-      }
-      setFieldErrors(mapped);
-      return;
-    }
-
-    setFieldErrors({});
-    setSaving(true);
-    try {
-      await changePassword(validation.data);
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      onSuccess("Contraseña actualizada correctamente.");
-    } catch (err: any) {
-      setErrorMsg(
-        err?.message || "No se pudo actualizar la contraseña. Intenta nuevamente.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  const reduceMotion = useReducedMotion();
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const { field, handleSubmit: handleSave, busy: saving, message: errorMsg } = useAuthForm(
+    ChangePasswordSchema, { currentPassword: "", newPassword: "", confirmPassword: "" },
+    {
+      onSuccess: () => onSuccess("Contraseña actualizada correctamente."),
+      onFailure: () => scroll.current?.scrollTo({ y: 0, animated: false }),
+    },
+    changePassword,
+    (error) => error instanceof Error ? error.message : "No se pudo actualizar la contraseña. Inténtalo de nuevo.",
+  );
+  const handleClose = () => { if (!saving) onClose(); };
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reduceMotion ? "none" : "fade"}
       onRequestClose={handleClose}
     >
       <KeyboardAvoidingView
@@ -104,12 +57,12 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           <View style={styles.header}>
             <View style={styles.headerText}>
               <Text style={styles.eyebrow}>SEGURIDAD DE CUENTA</Text>
-              <Text style={styles.title}>Cambiar contraseña</Text>
+              <Text accessibilityRole="header" style={styles.title}>Cambiar contraseña</Text>
             </View>
             <Pressable
               onPress={handleClose}
               disabled={saving}
-              style={styles.closeBtn}
+              style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Cerrar modal de cambio de contraseña"
@@ -119,6 +72,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           </View>
 
           <ScrollView
+            ref={scroll}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.body}
@@ -127,30 +81,27 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
             <Field
               label="Contraseña Actual"
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
+              {...field("currentPassword", "newPassword")}
+              autoComplete="current-password"
               placeholder="Tu contraseña actual"
-              error={fieldErrors.currentPassword}
               icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
               secureTextEntry
               autoCapitalize="none"
             />
             <Field
               label="Nueva Contraseña"
-              value={newPassword}
-              onChangeText={setNewPassword}
+              {...field("newPassword", "confirmPassword")}
+              autoComplete="new-password"
               placeholder="Mínimo 8 caracteres"
-              error={fieldErrors.newPassword}
               icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
               secureTextEntry
               autoCapitalize="none"
             />
             <Field
               label="Confirmar Nueva Contraseña"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              placeholder="Repite la nueva contraseña"
-              error={fieldErrors.confirmPassword}
+              {...field("confirmPassword")}
+              autoComplete="new-password"
+              placeholder="Repite la contraseña"
               icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
               secureTextEntry
               autoCapitalize="none"
@@ -158,7 +109,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
             <View style={styles.actions}>
               <Button
-                title={saving ? "ACTUALIZANDO…" : "ACTUALIZAR CONTRASEÑA"}
+                title="Guardar contraseña"
                 onPress={handleSave}
                 loading={saving}
                 disabled={saving}
@@ -213,16 +164,17 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 1.2,
     textTransform: "uppercase",
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
   },
   title: {
     fontSize: 20,
     fontWeight: "900",
     color: AndeanTheme.colors.ink,
   },
+  pressed: { backgroundColor: AndeanTheme.colors.successBg },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
     borderRadius: AndeanTheme.borderRadius.md,
     backgroundColor: AndeanTheme.colors.field,
     borderWidth: 1,

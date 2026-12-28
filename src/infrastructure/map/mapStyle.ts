@@ -5,16 +5,6 @@ import { AndeanTheme } from "../../presentation/theme";
  * Sin API keys. OpenFreeMap sirve vector tiles OSM con estilo JSON MapLibre.
  * No mezclar con UrlTile/PNG: OpenFreeMap no es un template {z}/{x}/{y}.
  */
-export const MAPLIBRE_GL_VERSION = "6.23.1";
-
-export const MAPLIBRE_GL_JS_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_GL_VERSION}/dist/maplibre-gl.mjs`;
-export const MAPLIBRE_GL_WORKER_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_GL_VERSION}/dist/maplibre-gl-worker.mjs`;
-export const MAPLIBRE_GL_CSS_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_GL_VERSION}/dist/maplibre-gl.css`;
-
-/** Cliente PMTiles (CDN, mismo patrón que MapLibre). No infla el bundle nativo. */
-export const PMTILES_VERSION = "3.2.1";
-export const PMTILES_JS_URL = `https://unpkg.com/pmtiles@${PMTILES_VERSION}/dist/pmtiles.js`;
-
 /**
  * Estilo mínimo andino para un archivo .pmtiles (OpenMapTiles y Protomaps).
  * Capas ausentes en el pack se ignoran; el GPX/trail se pinta encima igual.
@@ -92,12 +82,13 @@ export const ONLINE_STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
 
 /**
  * Variantes online de previsualización (sin descarga, sin keys).
- * - dark: OpenFreeMap oscuro (default, sin cambios de comportamiento).
- * - light: OpenFreeMap Bright, mismo proveedor y fuente vectorial.
+ * - dark: OpenFreeMap oscuro.
+ * - light: OpenFreeMap Bright (predeterminado), mismo proveedor y fuente vectorial.
  * - satellite: Esri World Imagery (raster, requiere atribución Esri).
  */
 export type OnlineMapTheme = "dark" | "light" | "satellite";
 
+export const DEFAULT_MAP_THEME: OnlineMapTheme = "light";
 export const ONLINE_STYLE_DARK_URL = ONLINE_STYLE_URL;
 export const ONLINE_STYLE_LIGHT_URL = "https://tiles.openfreemap.org/styles/bright";
 

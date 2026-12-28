@@ -43,12 +43,13 @@ async function main() {
     ...ports, writeFile: async () => { throw new Error('Disk full'); },
   }), /Disk full/);
   assert.equal(calls.length, 0);
-  const xml = buildGPX11({ name: 'A & B', points: [{ lat: 0, lng: 0, timestamp: 0 }],
+  const xml = buildGPX11({ createdAt: 1000, name: 'A & B', points: [{ lat: 0, lng: 0, timestamp: 0 }],
     waypoints: [{ lat: 1, lng: 1, name: 'Summit', altitude: 123 }] });
   assert.ok(xml.includes('A &amp; B'));
+  assert.ok(xml.includes('<time>1970-01-01T00:00:01.000Z</time>'));
   assert.ok(xml.includes('<time>1970-01-01T00:00:00.000Z</time>'));
   const waypoint = xml.slice(xml.indexOf('<wpt'), xml.indexOf('</wpt>'));
   assert.ok(waypoint.indexOf('<ele>') < waypoint.indexOf('<name>'));
-  console.log('GPX delivery: 5 checks passed');
+  console.log('GPX delivery: 6 checks passed');
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

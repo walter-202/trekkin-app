@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries>
+    <package android:name="com.google.android.gms" />
+  </queries>
+  <application>
+    <service
+      android:name="trekkin.gps.TrekkinGpsService"
+      android:exported="false"
+      android:foregroundServiceType="location"
+      android:stopWithTask="false" />
+  </application>
+</manifest>

@@ -1,145 +1,159 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { MapPin, Flag } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
+import { MapPin, Flag, Route, Check } from 'lucide-react-native';
+import { planDistance, coordinateText } from './planSummary';
 import { TrekMap } from '../map/TrekMap';
 import { MapThemeSelector } from '../map/MapThemeSelector';
-import type { OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
+import { DEFAULT_MAP_THEME, type OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
 import type { PlannedPoint } from '../../../core/domain/plan';
-import { AndeanTheme } from '../../theme';
+import { AndeanTheme as T } from '../../theme';
 
-/**
- * HU-07 — Selector de puntos sobre el mapa (se usa en crear y editar).
- * Permite alternar entre "punto inicial" y "destino" y hacer tap en el mapa.
- * Sin dependencias de dominio/infraestructura: solo recibe y notifica puntos.
- */
 interface PlanPointPickerProps {
   start: PlannedPoint | null;
   end: PlannedPoint | null;
+  waypoints: PlannedPoint[];
   onStartChange: (point: PlannedPoint) => void;
   onEndChange: (point: PlannedPoint) => void;
-  height?: number;
+  onAddWaypoint: (point: PlannedPoint) => void;
 }
 
-export const PlanPointPicker: React.FC<PlanPointPickerProps> = ({
+const tabs = [
+  { id: 'start', title: 'Inicio', icon: MapPin, hint: 'Toca el mapa para fijar el inicio.' },
+  { id: 'end', title: 'Destino', icon: Flag, hint: 'Toca el mapa para fijar el destino.' },
+  {
+    id: 'via',
+    title: 'Puntos',
+    icon: Route,
+    hint: 'Toca para añadir puntos intermedios en orden.',
+  },
+] as const;
+
+export const PlanPointPicker = ({
   start,
   end,
+  waypoints,
   onStartChange,
   onEndChange,
-  height = 320,
-}) => {
-  const [activeTab, setActiveTab] = useState<'start' | 'end'>('start');
-  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>('dark');
-
-  const fitTo = useMemo(
-    () => [start, end].filter((point): point is PlannedPoint => point != null),
-    [end, start],
+  onAddWaypoint,
+}: PlanPointPickerProps) => {
+  const [tab, setTab] = useState<(typeof tabs)[number]>(
+    !start ? tabs[0] : !end ? tabs[1] : tabs[2],
   );
-
-  const handleCoordinate = (coord: { lat: number; lng: number }) => {
-    if (activeTab === 'start') {
-      onStartChange({ lat: coord.lat, lng: coord.lng, name: 'Punto inicial (provisional)' });
-      setActiveTab('end');
-    } else {
-      onEndChange({ lat: coord.lat, lng: coord.lng, name: 'Destino (provisional)' });
-    }
+  const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
+  const { height } = useWindowDimensions();
+  const trail = useMemo(
+    () => [start, ...waypoints, end].filter((pt): pt is PlannedPoint => !!pt),
+    [start, waypoints, end],
+  );
+  const selectPoint = (point: PlannedPoint) => {
+    if (tab.id === 'start') {
+      onStartChange({ ...point, name: 'Inicio provisional' });
+      setTab(end ? tabs[2] : tabs[1]);
+    } else if (tab.id === 'end') {
+      onEndChange({ ...point, name: 'Destino provisional' });
+      setTab(start ? tabs[2] : tabs[0]);
+    } else onAddWaypoint(point);
   };
-
   return (
-    <View>
+    <View style={styles.picker}>
       <View style={styles.tabs}>
-        <Pressable
-          onPress={() => setActiveTab('start')}
-          style={[styles.tab, activeTab === 'start' && styles.tabActive]}
-        >
-          <MapPin size={14} color={activeTab === 'start' ? AndeanTheme.colors.primaryDark : AndeanTheme.colors.inkSecondary} />
-          <Text style={[styles.tabText, activeTab === 'start' && styles.tabTextActive]}>
-            1. PUNTO INICIAL
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setActiveTab('end')}
-          style={[styles.tab, activeTab === 'end' && styles.tabActive]}
-        >
-          <Flag size={14} color={activeTab === 'end' ? AndeanTheme.colors.amber : AndeanTheme.colors.inkSecondary} />
-          <Text style={[styles.tabText, activeTab === 'end' && styles.tabTextActive]}>
-            2. DESTINO
-          </Text>
-        </Pressable>
+        {tabs.map((item) => {
+          const active = tab.id === item.id;
+          const placed = item.id === 'start' ? !!start : item.id === 'end' ? !!end : false;
+          const Icon = placed ? Check : item.icon;
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => setTab(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={item.title}
+              style={({ pressed }) => [
+                styles.tab,
+                active && styles.active,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Icon size={14} color={active ? T.colors.white : T.colors.inkSecondary} />
+              <Text style={[styles.label, active && styles.selected]}>{item.title}</Text>
+            </Pressable>
+          );
+        })}
       </View>
-
+      <Text accessibilityLiveRegion="polite" style={styles.hint}>
+        {tab.hint}
+      </Text>
       <View style={styles.mapBlock}>
         <TrekMap
           start={start}
           end={end}
-          fitTo={fitTo}
+          fitTo={trail}
+          trail={trail}
           followUser={false}
           mapTheme={mapTheme}
-          onPressCoordinate={handleCoordinate}
-          height={height}
+          onPressCoordinate={selectPoint}
+          height={Math.max(200, Math.min(300, Math.round(height * 0.29)))}
           accessibilityLabel="Mapa para elegir inicio y destino"
         >
-          <MapThemeSelector
-            value={mapTheme}
-            onChange={setMapTheme}
-            offlinePackActive={false}
-          />
+          <MapThemeSelector value={mapTheme} onChange={setMapTheme} offlinePackActive={false} />
         </TrekMap>
       </View>
-
       <View style={styles.statusCard}>
-        <View style={styles.statusRow}>
-          <MapPin size={14} color={AndeanTheme.colors.primaryDark} />
-          <Text style={styles.statusLabel}>Punto inicial (provisional)</Text>
-          <Text style={styles.statusValue}>
-            {start ? `${start.lat.toFixed(5)}, ${start.lng.toFixed(5)}` : 'Toca el mapa para fijarlo'}
-          </Text>
-        </View>
-        <View style={styles.statusRow}>
-          <Flag size={14} color={AndeanTheme.colors.amber} />
-          <Text style={styles.statusLabel}>Destino (provisional)</Text>
-          <Text style={styles.statusValue}>
-            {end ? `${end.lat.toFixed(5)}, ${end.lng.toFixed(5)}` : 'Toca el mapa para fijarlo'}
-          </Text>
-        </View>
+        {start && end && (
+          <View style={styles.statusRow} accessibilityLiveRegion="polite">
+            <Text style={styles.distance}>{planDistance(trail)} de trazado</Text>
+            <Text style={styles.distance}>{trail.length} puntos</Text>
+          </View>
+        )}
+        {[start, end].map((point, i) => (
+          <View style={styles.statusRow} key={tabs[i].id}>
+            <Text style={styles.label}>{tabs[i].title}</Text>
+            <Text style={styles.hint}>{point ? coordinateText(point) : 'Sin marcar'}</Text>
+          </View>
+        ))}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  mapBlock: {
-    borderRadius: AndeanTheme.borderRadius.lg,
-    overflow: 'hidden',
-  },
-  tabs: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  picker: { gap: T.spacing.sm },
+  mapBlock: { borderRadius: T.borderRadius.lg, overflow: 'hidden' },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: T.spacing.xs },
   tab: {
     flex: 1,
+    minWidth: 82,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: AndeanTheme.colors.field,
+    gap: T.spacing.xs,
+    minHeight: T.touchTarget,
+    paddingHorizontal: T.spacing.xs,
+    backgroundColor: T.colors.field,
     borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    paddingVertical: 10,
+    borderColor: T.colors.fieldBorder,
+    borderRadius: T.borderRadius.md,
   },
-  tabActive: {
-    borderColor: AndeanTheme.colors.successBorder,
-    backgroundColor: AndeanTheme.colors.successBg,
+  active: { backgroundColor: T.colors.cta, borderColor: T.colors.cta },
+  pressed: { opacity: 0.78 },
+  selected: { color: T.colors.white },
+  label: { fontSize: T.typography.sizes.sm, fontWeight: '700', color: T.colors.ink },
+  hint: {
+    fontSize: T.typography.sizes.sm,
+    color: T.colors.inkSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  tabText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6, color: AndeanTheme.colors.inkSecondary },
-  tabTextActive: { color: AndeanTheme.colors.primaryDark },
+  distance: { color: T.colors.successText, fontSize: 14, fontWeight: '700' },
   statusCard: {
-    marginTop: 10,
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    padding: 12,
-    gap: 8,
+    backgroundColor: T.colors.field,
+    borderRadius: T.borderRadius.md,
+    padding: T.spacing.md,
+    gap: T.spacing.sm,
   },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusLabel: { fontSize: 11, color: AndeanTheme.colors.ink, fontWeight: '700', flex: 1.2 },
-  statusValue: { fontSize: 11, color: AndeanTheme.colors.inkSecondary, flex: 2, textAlign: 'right' },
+  statusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: T.spacing.xs,
+  },
 });

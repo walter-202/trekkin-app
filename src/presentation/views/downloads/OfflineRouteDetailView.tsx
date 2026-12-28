@@ -1,3 +1,5 @@
+import { RouteOverview } from "../explore/RouteOverview";
+import { difficultyLabels } from "../explore/RouteCard";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -9,31 +11,30 @@ import {
 } from "react-native";
 import {
   ChevronLeft,
-  MapPin,
-  Flag,
-  Ruler,
-  Clock,
-  TrendingUp,
   WifiOff,
   HardDrive,
   CheckCircle2,
 } from "lucide-react-native";
 import type { OfflineRoute } from "../../../core/domain/offline";
-import { formatBytes, isUsableOfflineBasemap } from "../../../core/domain/offline";
+import {
+  formatBytes,
+  isUsableOfflineBasemap,
+} from "../../../core/domain/offline";
 import { GetOfflineRouteUseCase } from "../../../core/application/offline/GetOfflineRoute.usecase";
 import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
 import { AndeanTheme } from "../../theme";
-import { Banner } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { TrekMap } from "../../components/map/TrekMap";
 import { OfflineRouteMap } from "../../components/map/OfflineRouteMap";
 import { shouldUseOfflineTrailFallback } from "../../../core/domain/offlineMapFallback";
 
-const OFFLINE_MAP_READY_TIMEOUT_MS = 3000;
+const OFFLINE_MAP_READY_TIMEOUT_MS = 8000;
 
 interface OfflineRouteDetailViewProps {
   routeId: string;
   onBack: () => void;
+  onStart?: (pack: OfflineRoute) => void;
 }
 
 /**
@@ -42,6 +43,7 @@ interface OfflineRouteDetailViewProps {
  */
 export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
   routeId,
+  onStart,
   onBack,
 }) => {
   const [record, setRecord] = useState<OfflineRoute | null>(null);
@@ -50,6 +52,7 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
   const [offlinePackReady, setOfflinePackReady] = useState(false);
   const [mapError, setMapError] = useState<Error | null>(null);
   const [mapTimedOut, setMapTimedOut] = useState(false);
+  const [localStatus, setLocalStatus] = useState<"loading" | "offline" | "trace">("loading");
 
   useEffect(() => {
     let alive = true;
@@ -62,7 +65,8 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
         });
         if (alive) setRecord(stored);
       } catch (err: any) {
-        if (alive) setError(err?.message ?? "No se pudo abrir la ruta offline.");
+        if (alive)
+          setError(err?.message ?? "No se pudo abrir la ruta offline.");
       } finally {
         if (alive) setLoading(false);
       }
@@ -75,9 +79,13 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
   useEffect(() => {
     if (!record?.pmtilesPath) return;
     setOfflinePackReady(false);
+    setLocalStatus("loading");
     setMapError(null);
     setMapTimedOut(false);
-    const timeout = setTimeout(() => setMapTimedOut(true), OFFLINE_MAP_READY_TIMEOUT_MS);
+    const timeout = setTimeout(
+      () => setMapTimedOut(true),
+      OFFLINE_MAP_READY_TIMEOUT_MS,
+    );
     return () => clearTimeout(timeout);
   }, [record?.pmtilesPath]);
 
@@ -93,7 +101,12 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
   if (error || !record) {
     return (
       <View style={styles.container}>
-        <Pressable onPress={onBack} style={styles.backBtn}>
+        <Pressable
+          onPress={onBack}
+          accessibilityLabel="Volver a descargas"
+          accessibilityRole="button"
+          style={styles.backBtn}
+        >
           <ChevronLeft size={16} color={AndeanTheme.colors.text} />
           <Text style={styles.backText}>Descargas</Text>
         </Pressable>
@@ -116,23 +129,24 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
       timedOut: mapTimedOut,
     });
   const totalPackBytes = record.gpxBytes + record.pmtilesBytes;
-  const fallbackMessage = !hasUsableBasemap
-    ? "Mostrando el trazado GPX sin conexión. Esta descarga no incluye un paquete PMTiles válido para el mapa vectorial."
-    : "Mostrando el trazado GPX sin conexión. El mapa vectorial base (tiles) no está disponible sin red en esta versión (el visor WebView V1 depende de recursos CDN en línea); el soporte vectorial offline nativo está previsto para V2.";
-
   return (
     <ScreenShell
       body="none"
       header={
         <>
           <View style={styles.topBar}>
-            <Pressable onPress={onBack} style={styles.backBtn}>
+            <Pressable
+              onPress={onBack}
+              accessibilityLabel="Volver a descargas"
+              accessibilityRole="button"
+              style={styles.backBtn}
+            >
               <ChevronLeft size={16} color={AndeanTheme.colors.text} />
               <Text style={styles.backText}>Descargas</Text>
             </Pressable>
             <View style={styles.badge}>
               <View style={styles.badgeDot} />
-              <Text style={styles.badgeText}>OFFLINE</Text>
+              <Text style={styles.badgeText}>SIN CONEXIÓN</Text>
             </View>
           </View>
           <View style={styles.titleBlock}>
@@ -146,19 +160,32 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
         style={styles.sheetScroll}
         contentContainerStyle={styles.content}
       >
-        <Banner
-          tone="success"
-          message="Datos de ruta y trazado GPX disponibles sin conexión en este dispositivo."
-        />
+        {!showTrailFallback && (
+          <View style={styles.mapStatus}>
+            {offlinePackReady ? (
+              <CheckCircle2 size={18} color={AndeanTheme.colors.successText} />
+            ) : (
+              <ActivityIndicator
+                color={AndeanTheme.colors.successText}
+                size="small"
+              />
+            )}
+            <Text accessibilityLiveRegion="polite" style={styles.statusText}>
+              {offlinePackReady
+                ? "Mapa y recorrido disponibles sin internet."
+                : "Abriendo el mapa guardado…"}
+            </Text>
+          </View>
+        )}
 
         {showTrailFallback ? (
           <>
-            <Banner tone="error" message={fallbackMessage} />
-            <OfflineRouteMap
-              route={record}
-              height={240}
-              accessibilityLabel={`Trazado offline de ${record.title}`}
-            />
+            <OfflineRouteMap key={record.pmtilesPath} route={record} onStatus={setLocalStatus} />
+            <Text style={sheetStyles.muted}>
+              {localStatus === "trace"
+                ? "Sin cobertura confirmada. Centra el recorrido o revisa la descarga antes de salir."
+                : "Arrastra para explorar y toca el mapa para ver coordenadas."}
+            </Text>
           </>
         ) : (
           <TrekMap
@@ -172,50 +199,32 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
               setOfflinePackReady(false);
               setMapError(nextError);
             }}
-            height={240}
+            followUser={false}
+            height={272}
             accessibilityLabel={`Mapa de ${record.title}`}
           />
         )}
 
-        <View style={styles.grid}>
-          <View style={styles.metric}>
-            <MapPin size={14} color={AndeanTheme.colors.fieldIcon} />
-            <Text style={styles.metricLabel}>INICIO</Text>
-            <Text style={styles.metricValue}>{record.startPoint.name}</Text>
-          </View>
-          <View style={styles.metric}>
-            <Flag size={14} color={AndeanTheme.colors.amber} />
-            <Text style={styles.metricLabel}>FINAL</Text>
-            <Text style={styles.metricValue}>{record.endPoint.name}</Text>
-          </View>
-          <View style={styles.metric}>
-            <Ruler size={14} color={AndeanTheme.colors.fieldIcon} />
-            <Text style={styles.metricLabel}>DISTANCIA</Text>
-            <Text style={styles.metricValue}>{record.distanceKm.toFixed(1)} km</Text>
-          </View>
-          <View style={styles.metric}>
-            <Clock size={14} color={AndeanTheme.colors.fieldIcon} />
-            <Text style={styles.metricLabel}>DURACIÓN</Text>
-            <Text style={styles.metricValue}>
-              {Math.round(record.durationMinutes / 60)} h
-            </Text>
-          </View>
-          <View style={styles.metric}>
-            <TrendingUp size={14} color={AndeanTheme.colors.fieldIcon} />
-            <Text style={styles.metricLabel}>DESNIVEL</Text>
-            <Text style={styles.metricValue}>{record.elevationGainM ?? 0} m</Text>
-          </View>
-          <View style={styles.metric}>
-            <HardDrive size={14} color={AndeanTheme.colors.fieldIcon} />
-            <Text style={styles.metricLabel}>
-              DIFICULTAD · {record.difficulty.toUpperCase()}
-            </Text>
-            <Text style={styles.metricValue}>
-              {record.modality === "solo" ? "Solo" : "Acompañado"}
-            </Text>
-          </View>
+        {onStart && (showTrailFallback ? localStatus === "offline" : offlinePackReady) ? (
+          <Button
+            title="Iniciar recorrido sin conexión"
+            onPress={() => onStart(record)}
+          />
+        ) : !onStart ? (
+          <Text style={sheetStyles.muted}>
+            Para grabar el recorrido, inicia sesión antes de perder la señal.
+          </Text>
+        ) : null}
+        <View style={styles.routeInfo}>
+          <Text style={styles.metricLabel}>
+            Dificultad{" "}
+            {difficultyLabels[record.difficulty].toLocaleLowerCase("es")}
+          </Text>
+          <Text style={styles.metricValue}>
+            {record.startPoint.name} → {record.endPoint.name}
+          </Text>
         </View>
-
+        <RouteOverview route={record} />
         <Text style={styles.description}>{record.description}</Text>
 
         <Text style={sheetStyles.sectionTitle}>
@@ -249,7 +258,7 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
             )}
           </Text>
           <HardDrive size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.footerText}>Paquete local: PMTiles + GPX + manifiesto</Text>
+          <Text style={styles.footerText}>Mapa vectorial y recorrido GPX</Text>
           <CheckCircle2 size={12} color={AndeanTheme.colors.primaryDark} />
         </View>
       </ScrollView>
@@ -261,10 +270,13 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
   sheetScroll: { flex: 1 },
   content: {
-    paddingHorizontal: AndeanTheme.spacing.xl,
-    paddingTop: AndeanTheme.spacing.xl,
+    maxWidth: 740,
+    width: "100%",
+    alignSelf: "center",
+    paddingHorizontal: AndeanTheme.spacing.lg,
+    paddingTop: AndeanTheme.spacing.lg,
     paddingBottom: AndeanTheme.spacing.xxl,
-    gap: AndeanTheme.spacing.lg,
+    gap: AndeanTheme.spacing.md,
   },
   center: {
     flex: 1,
@@ -304,6 +316,7 @@ const styles = StyleSheet.create({
     color: AndeanTheme.colors.primaryLight,
   },
   backBtn: {
+    minHeight: AndeanTheme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
@@ -331,26 +344,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  metric: {
-    flexGrow: 1,
-    flexBasis: "30%",
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    padding: 10,
-    gap: 4,
+  mapStatus: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: AndeanTheme.spacing.sm,
+    padding: AndeanTheme.spacing.md,
+    borderRadius: AndeanTheme.borderRadius.md,
+    backgroundColor: AndeanTheme.colors.successBg,
   },
+  statusText: {
+    flex: 1,
+    fontSize: AndeanTheme.typography.sizes.sm,
+    fontWeight: "700",
+    color: AndeanTheme.colors.successText,
+  },
+  routeInfo: { gap: AndeanTheme.spacing.xs },
   metricLabel: {
-    color: AndeanTheme.colors.fieldLabel,
-    fontSize: 9,
-    fontWeight: "800",
+    color: AndeanTheme.colors.successText,
+    fontSize: AndeanTheme.typography.sizes.sm,
+    fontWeight: "700",
   },
   metricValue: {
     color: AndeanTheme.colors.ink,
-    fontSize: 12,
-    fontWeight: "800",
+    fontSize: AndeanTheme.typography.sizes.md,
+    fontWeight: "700",
   },
   checkpoint: {
     backgroundColor: AndeanTheme.colors.field,

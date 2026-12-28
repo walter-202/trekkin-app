@@ -1,3 +1,4 @@
+import { loadMapLibre } from "../../../infrastructure/map/mapLibre.web";
 import React, { createElement, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { AndeanTheme } from "../../theme";
@@ -6,10 +7,6 @@ import { buildTrekMapScene } from "./buildTrekMapScene";
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
-  MAPLIBRE_GL_CSS_URL,
-  MAPLIBRE_GL_JS_URL,
-  MAPLIBRE_GL_WORKER_URL,
-  PMTILES_JS_URL,
   buildOfflineVectorStyle,
 } from "../../../infrastructure/map/mapStyle";
 import {
@@ -65,107 +62,16 @@ const PUCK_CSS = `
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
-@keyframes trekkin-pulse {
+@media (prefers-reduced-motion: reduce) {
+    .user-halo { animation: none; }
+    .user-cone-wrap { transition: none; }
+  }
+  @keyframes trekkin-pulse {
   0% { transform: scale(1); opacity: 0.85; }
   70% { transform: scale(2.4); opacity: 0; }
   100% { transform: scale(2.4); opacity: 0; }
 }
 `;
-
-function loadMapLibre(): Promise<any> {
-  const g = globalThis as any;
-  if (g.maplibregl) return Promise.resolve(g.maplibregl);
-  if (g.__trekkinMapLibrePromise) return g.__trekkinMapLibrePromise;
-  g.__trekkinMapLibrePromise = new Promise((resolve, reject) => {
-    const doc = g.document;
-    if (!doc?.head) {
-      reject(new Error("MapLibre requiere un navegador"));
-      return;
-    }
-    if (!doc.getElementById("maplibre-gl-css")) {
-      const link = doc.createElement("link");
-      link.id = "maplibre-gl-css";
-      link.rel = "stylesheet";
-      link.href = MAPLIBRE_GL_CSS_URL;
-      doc.head.appendChild(link);
-    }
-    if (!doc.getElementById("trekkin-popup-css")) {
-      const style = doc.createElement("style");
-      style.id = "trekkin-popup-css";
-      style.textContent = CALLOUT_CSS;
-      doc.head.appendChild(style);
-    }
-    if (!doc.getElementById("trekkin-puck-css")) {
-      const style = doc.createElement("style");
-      style.id = "trekkin-puck-css";
-      style.textContent = PUCK_CSS;
-      doc.head.appendChild(style);
-    }
-    const onReady = () => {
-      cleanup();
-      if (g.maplibregl) {
-        resolve(g.maplibregl);
-      } else {
-        g.__trekkinMapLibrePromise = undefined;
-        reject(new Error("No se pudo inicializar MapLibre GL 6"));
-      }
-    };
-    const onFail = () => {
-      cleanup();
-      g.__trekkinMapLibrePromise = undefined;
-      reject(new Error("No se pudo cargar MapLibre GL 6"));
-    };
-    const cleanup = () => {
-      g.removeEventListener?.("trekkin-maplibre-ready", onReady);
-      g.removeEventListener?.("trekkin-maplibre-error", onFail);
-    };
-    g.addEventListener?.("trekkin-maplibre-ready", onReady, { once: true });
-    g.addEventListener?.("trekkin-maplibre-error", onFail, { once: true });
-    // MapLibre GL 6 es ESM únicamente; cargamos el módulo y un worker Blob same-origin.
-    const script = doc.createElement("script");
-    script.type = "module";
-    script.textContent = `
-      import * as maplibregl from ${JSON.stringify(MAPLIBRE_GL_JS_URL)};
-      try {
-        if (typeof maplibregl.setWorkerUrl === "function" && typeof Blob === "function") {
-          const workerBlob = new Blob(
-            ["import " + JSON.stringify(${JSON.stringify(MAPLIBRE_GL_WORKER_URL)}) + ";"],
-            { type: "text/javascript" }
-          );
-          maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
-        }
-        window.maplibregl = maplibregl;
-        window.dispatchEvent(new Event("trekkin-maplibre-ready"));
-      } catch (err) {
-        console.error(err);
-        window.dispatchEvent(new Event("trekkin-maplibre-error"));
-      }
-    `;
-    script.onerror = onFail;
-    doc.head.appendChild(script);
-  });
-  return g.__trekkinMapLibrePromise;
-}
-
-function loadPmtiles(): Promise<any> {
-  const g = globalThis as any;
-  if (g.pmtiles) return Promise.resolve(g.pmtiles);
-  if (g.__trekkinPmtilesPromise) return g.__trekkinPmtilesPromise;
-  g.__trekkinPmtilesPromise = new Promise((resolve, reject) => {
-    const doc = g.document;
-    if (!doc?.head) {
-      reject(new Error("PMTiles requiere un navegador"));
-      return;
-    }
-    const script = doc.createElement("script");
-    script.src = PMTILES_JS_URL;
-    script.async = true;
-    script.onload = () => resolve(g.pmtiles);
-    script.onerror = () => reject(new Error("No se pudo cargar PMTiles"));
-    doc.head.appendChild(script);
-  });
-  return g.__trekkinPmtilesPromise;
-}
 
 function packUrlOf(scene: TrekMapScene): string | null {
   if (scene.offlinePack?.kind !== "pmtiles") return null;
@@ -189,6 +95,7 @@ function isTransientMapError(
   event: { error?: unknown; tile?: unknown; sourceId?: unknown },
   hasOfflinePack: boolean,
 ): boolean {
+  if (hasOfflinePack) return false;
   if (event?.tile) return true;
   const msg = String(
     (event?.error as { message?: unknown } | undefined)?.message ??
@@ -219,23 +126,7 @@ function isTransientMapError(
   return false;
 }
 
-const emptyLine = {
-  type: "Feature" as const,
-  properties: {},
-  geometry: {
-    type: "LineString" as const,
-    coordinates: [] as [number, number][],
-  },
-};
-
-function lineData(coords: [number, number][]) {
-  if (coords.length < 2) return emptyLine;
-  return {
-    type: "Feature" as const,
-    properties: {},
-    geometry: { type: "LineString" as const, coordinates: coords },
-  };
-}
+const emptyFeatures = { type: "FeatureCollection", features: [] };
 
 function markerData(scene: TrekMapScene) {
   const nonUser = scene.markers.filter((m) => m.kind !== "user");
@@ -324,7 +215,7 @@ function updateUserPuck(
 
 function ensureLayers(map: any): void {
   if (!map.getSource("trekkin-trail")) {
-    map.addSource("trekkin-trail", { type: "geojson", data: emptyLine });
+    map.addSource("trekkin-trail", { type: "geojson", data: emptyFeatures });
     map.addLayer({
       id: "trekkin-trail-line",
       type: "line",
@@ -334,7 +225,7 @@ function ensureLayers(map: any): void {
     });
   }
   if (!map.getSource("trekkin-track")) {
-    map.addSource("trekkin-track", { type: "geojson", data: emptyLine });
+    map.addSource("trekkin-track", { type: "geojson", data: emptyFeatures });
     map.addLayer({
       id: "trekkin-track-line",
       type: "line",
@@ -346,7 +237,7 @@ function ensureLayers(map: any): void {
   if (!map.getSource("trekkin-markers")) {
     map.addSource("trekkin-markers", {
       type: "geojson",
-      data: { type: "FeatureCollection", features: [] },
+      data: emptyFeatures,
     });
     map.addLayer({
       id: "trekkin-markers-circle",
@@ -379,8 +270,8 @@ function paintScene(
   puckRef?: React.MutableRefObject<{ marker: any; coneWrap: any } | null>,
 ): void {
   ensureLayers(map);
-  map.getSource("trekkin-trail")?.setData(lineData(scene.trail));
-  map.getSource("trekkin-track")?.setData(lineData(scene.track));
+  map.getSource("trekkin-trail")?.setData(scene.trail);
+  map.getSource("trekkin-track")?.setData(scene.track);
   map.getSource("trekkin-markers")?.setData(markerData(scene));
   if (maplibregl && puckRef) {
     updateUserPuck(map, maplibregl, scene, puckRef);
@@ -431,7 +322,8 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   pressRef.current = { onPress, onPressCoordinate, interactive };
   const callbacksRef = useRef({ onMapReady, onMapError });
   callbacksRef.current = { onMapReady, onMapError };
-  const packUrlRef = useRef<string | null>(packUrlOf(scene));
+  const offlineKey = packUrlOf(scene);
+  const packUrlRef = useRef<string | null>(offlineKey);
   const activeStyleKeyRef = useRef<string>(styleKeyOf(scene));
   const mapLoadedRef = useRef(false);
   const switchingRef = useRef(false);
@@ -543,39 +435,36 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
 
     void (async () => {
       try {
-        const maplibregl = await loadMapLibre();
+        const maplibregl = await loadMapLibre(CALLOUT_CSS + PUCK_CSS);
         maplibreRef.current = maplibregl;
-        try {
-          const pmtilesLib = await loadPmtiles();
-          const g = globalThis as any;
-          if (pmtilesLib && !g.__trekkinPmtilesProtocol) {
-            const protocol = new pmtilesLib.Protocol();
-            maplibregl.addProtocol("pmtiles", protocol.tile);
-            g.__trekkinPmtilesProtocol = true;
-          }
-        } catch {
-          // Pack opcional: el mapa online y el GPX siguen pintando.
-        }
         if (cancelled || !hostRef.current) return;
         const initialPack = packUrlOf(sceneRef.current);
         packUrlRef.current = initialPack;
         activeStyleKeyRef.current = styleKeyOf(sceneRef.current);
         mapLoadedRef.current = false;
-        const map = new maplibregl.Map({
+        const map: any = new maplibregl.Map({
           container: hostRef.current,
-          style: initialPack
+          style: (initialPack
             ? buildOfflineVectorStyle(initialPack)
-            : onlineStyleOf(sceneRef.current),
+            : onlineStyleOf(sceneRef.current)) as import("maplibre-gl").MapOptions["style"],
           center: DEFAULT_CENTER,
           zoom: DEFAULT_ZOOM,
-          attributionControl: true,
+          attributionControl: {},
         });
         mapRef.current = map;
         map.on("load", () => {
           if (cancelled) return;
           mapLoadedRef.current = true;
           paintScene(map, sceneRef.current, maplibreRef.current, puckRef);
-          callbacksRef.current.onMapReady?.(Boolean(packUrlRef.current));
+          if (initialPack) {
+            // A loaded style by itself does not prove the archive contains visible tiles.
+            map.once("idle", () => {
+              if (cancelled) return;
+              const layers = map.getStyle().layers.filter((layer: {source?: string}) => layer.source === "openmaptiles").map((layer:{id:string})=>layer.id);
+              if (map.queryRenderedFeatures({layers}).length > 0) callbacksRef.current.onMapReady?.(true);
+              else callbacksRef.current.onMapError?.(new Error("El mapa guardado no cubre este recorrido."));
+            });
+          } else callbacksRef.current.onMapReady?.(false);
           if (styleKeyOf(sceneRef.current) !== activeStyleKeyRef.current) {
             applySceneWithPack(map, sceneRef.current);
           }
@@ -666,9 +555,9 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       mapRef.current?.remove?.();
       mapRef.current = null;
     };
-    // El mapa se crea una vez; las actualizaciones van por el efecto de scene.
+    // El pack debe tomar el control incluso si el mapa online nunca terminó de cargar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [offlineKey]);
 
   useEffect(() => {
     const map = mapRef.current;

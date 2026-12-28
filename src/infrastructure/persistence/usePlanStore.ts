@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PlannedPoint, RoutePlan } from '../../core/domain/plan';
-import type { Coordinates, RouteDifficulty, RouteModel } from '../../core/domain/types';
+import type { Coordinates, RouteModel } from '../../core/domain/types';
+import { CoordinatesSchema } from '../../core/domain/activity.schemas';
 import { appStorage } from './storage';
 import { routeService } from '../database/routeService';
 import { InitializePlanUseCase } from '../../core/application/plan/InitializePlan.usecase';
@@ -20,7 +21,7 @@ import { MarkReadyForGpsUseCase } from '../../core/application/plan/MarkReadyFor
  */
 const AUTOSAVE_KEY = 'trekking_plan_autosave';
 
-function saveLocalPlan(plan: RoutePlan): Promise<void> {
+function saveLocalPlan(plan: LocalPlan): Promise<void> {
   return appStorage.setItem(AUTOSAVE_KEY, JSON.stringify(plan));
 }
 
@@ -35,17 +36,28 @@ function loadLocalPlan(): Promise<RoutePlan | null> {
   });
 }
 
+type LocalPlan = RoutePlan & { pendingCreate?: boolean; hasEdits?: boolean };
+
+export function hasPendingPlanChanges(plan: LocalPlan): boolean {
+  return Boolean(
+    plan.pendingCreate || plan.hasEdits ||
+      (!plan.id && (plan.title || plan.startPoint || plan.endPoint || plan.waypoints.length))
+  );
+}
+
+type PlanEdits = Partial<Pick<RoutePlan, 'title' | 'difficulty' | 'waypoints' | 'startPoint' | 'endPoint'>>;
+
 interface PlanState {
-  plan: RoutePlan | null;
+  plan: LocalPlan | null;
   drafts: RouteModel[];
   isLoading: boolean;
   saving: boolean;
   error: string | null;
   lastSavedAt: number | null;
   initializePlan: (uid: string, creatorName: string, forceNew?: boolean) => Promise<void>;
-  newDraftPlan: (uid: string, creatorName: string) => Promise<void>;
+  newDraftPlan: (uid: string, creatorName: string) => Promise<boolean>;
   setPoints: (start: PlannedPoint, end: PlannedPoint) => Promise<boolean>;
-  setPlanMeta: (updates: { title?: string; difficulty?: RouteDifficulty; waypoints?: RoutePlan['waypoints'] }) => void;
+  setPlanMeta: (updates: PlanEdits) => void;
   undoLastWaypoint: () => void;
   clearWaypoints: () => void;
   moveWaypoint: (index: number, coord: Coordinates) => void;
@@ -71,16 +83,22 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const plan = await InitializePlanUseCase({ uid, creatorName, forceNew }, { loadLocalPlan });
-      set({ plan, isLoading: false });
+      set({ plan, isLoading: false, lastSavedAt: null });
     } catch (err: any) {
       set({ error: err?.message ?? 'Error al iniciar la planificación', isLoading: false });
     }
   },
 
   newDraftPlan: async (uid, creatorName) => {
-    const plan = await InitializePlanUseCase({ uid, creatorName, forceNew: true }, { loadLocalPlan });
-    await saveLocalPlan(plan);
-    set({ plan, error: null });
+    try {
+      const plan = await InitializePlanUseCase({ uid, creatorName, forceNew: true }, { loadLocalPlan });
+      await saveLocalPlan(plan);
+      set({ plan, error: null, lastSavedAt: null });
+      return true;
+    } catch {
+      set({ error: 'No se pudo guardar el nuevo borrador en el dispositivo. Revisa el espacio disponible.' });
+      return false;
+    }
   },
 
   setPoints: async (start, end) => {
@@ -99,59 +117,38 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
   setPlanMeta: (updates) => {
     const plan = get().plan;
-    if (!plan) return;
-    const next: RoutePlan = { ...plan, ...updates, updatedAt: Date.now() };
-    void saveLocalPlan(next);
-    set({ plan: next });
+    if (!plan || get().saving) return;
+    const changedStart = updates.startPoint && (
+      updates.startPoint.lat !== plan.startPoint?.lat || updates.startPoint.lng !== plan.startPoint?.lng
+    );
+    const next: LocalPlan = {
+      ...plan, ...updates, hasEdits: true,
+      ...(changedStart ? { startPointConfirmed: false, status: 'planning' as const } : {}),
+      updatedAt: Date.now(),
+    };
+    void saveLocalPlan(next).catch(() => {
+      if (get().plan === next) {
+        set({ error: 'No se guardaron los últimos cambios en el dispositivo. Guarda el borrador antes de salir.' });
+      }
+    });
+    set({ plan: next, error: null, lastSavedAt: null });
   },
 
   undoLastWaypoint: () => {
     const plan = get().plan;
-    if (!plan || plan.waypoints.length === 0) return;
-    const next: RoutePlan = {
-      ...plan,
-      waypoints: plan.waypoints.slice(0, -1),
-      updatedAt: Date.now(),
-    };
-    void saveLocalPlan(next);
-    set({ plan: next });
+    if (plan?.waypoints.length) get().setPlanMeta({ waypoints: plan.waypoints.slice(0, -1) });
   },
 
   clearWaypoints: () => {
-    const plan = get().plan;
-    if (!plan || plan.waypoints.length === 0) return;
-    const next: RoutePlan = {
-      ...plan,
-      waypoints: [],
-      updatedAt: Date.now(),
-    };
-    void saveLocalPlan(next);
-    set({ plan: next });
+    if (get().plan?.waypoints.length) get().setPlanMeta({ waypoints: [] });
   },
 
   moveWaypoint: (index, coord) => {
     const plan = get().plan;
-    if (!plan || index < 0 || index >= plan.waypoints.length) return;
-    if (
-      !Number.isFinite(coord.lat) ||
-      !Number.isFinite(coord.lng) ||
-      coord.lat < -90 ||
-      coord.lat > 90 ||
-      coord.lng < -180 ||
-      coord.lng > 180
-    ) {
-      return;
-    }
-    const nextWaypoints = plan.waypoints.map((wp, i) =>
-      i === index ? { ...wp, lat: coord.lat, lng: coord.lng } : wp,
-    );
-    const next: RoutePlan = {
-      ...plan,
-      waypoints: nextWaypoints,
-      updatedAt: Date.now(),
-    };
-    void saveLocalPlan(next);
-    set({ plan: next });
+    if (!plan?.waypoints[index] || !CoordinatesSchema.safeParse(coord).success) return;
+    get().setPlanMeta({
+      waypoints: plan.waypoints.map((wp, i) => i === index ? { ...wp, lat: coord.lat, lng: coord.lng } : wp),
+    });
   },
 
   saveDraft: async () => {
@@ -159,11 +156,23 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     if (!plan) return false;
     set({ saving: true, error: null });
     try {
+      let syncFailed = false;
       const saved = await SaveDraftUseCase(
         { plan, defaultTitle: 'Nueva ruta' },
-        { saveDraft: routeService.createDraft, saveLocalPlan }
+        {
+          saveDraft: routeService.createDraft,
+          // Preserve the generated id if the app closes before the first sync.
+          saveLocalPlan: (value) => saveLocalPlan({ ...value, pendingCreate: true }),
+          onRemoteError: () => { syncFailed = true; },
+        }
       );
-      set({ plan: saved, saving: false, lastSavedAt: Date.now() });
+      const local = { ...saved, pendingCreate: syncFailed, hasEdits: syncFailed };
+      await saveLocalPlan(local);
+      if (syncFailed) {
+        set({ plan: local, saving: false, error: 'Borrador local pendiente de sincronización. Vuelve a guardar para reintentar.' });
+        return false;
+      }
+      set({ plan: local, saving: false, lastSavedAt: Date.now() });
       return true;
     } catch (err: any) {
       set({ error: err?.message ?? 'Error al guardar el borrador', saving: false });
@@ -199,9 +208,11 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   updatePlan: async () => {
     const plan = get().plan;
     if (!plan) return false;
+    if (plan.pendingCreate) return get().saveDraft();
     set({ saving: true, error: null });
     try {
-      const updated = await UpdatePlanUseCase(plan, {
+      const snapshot: LocalPlan = { ...plan, hasEdits: false };
+      const updated = await UpdatePlanUseCase(snapshot, {
         updateDraft: routeService.updateRoute,
         saveLocalPlan,
       });

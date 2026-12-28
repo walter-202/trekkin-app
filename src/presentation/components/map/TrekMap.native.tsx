@@ -1,3 +1,5 @@
+import * as FileSystem from "expo-file-system/legacy";
+import { DEFAULT_MAP_THEME } from "../../../infrastructure/map/mapStyle";
 import React, { useEffect, useMemo, useRef } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
@@ -21,16 +23,19 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
     onPressCoordinate,
     onMapReady,
     onMapError,
-    mapTheme = "dark",
+    mapTheme = DEFAULT_MAP_THEME,
   } = props;
 
   // El documento (con su estilo online) se reconstruye si cambia el tema.
-  const html = useMemo(() => buildTrekMapHtml(mapTheme), [mapTheme]);
+  const scene = useMemo(() => buildTrekMapScene(props), [props]);
+  const initialPack = scene.offlinePack?.protocolUrl ?? null;
+  const html = useMemo(
+    () => buildTrekMapHtml(mapTheme, initialPack),
+    [mapTheme, initialPack],
+  );
 
   const webRef = useRef<WebView<object>>(null);
   const readyRef = useRef(false);
-  const scene = useMemo(() => buildTrekMapScene(props), [props]);
-
   const apply = (next = scene): void => {
     webRef.current?.injectJavaScript(
       `try{window.__TREKKIN_APPLY(${JSON.stringify(next)});}catch(e){} true;`,
@@ -48,10 +53,42 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   const onMessage = (event: WebViewMessageEvent): void => {
     try {
       const msg = JSON.parse(event.nativeEvent.data) as MapToHostEvent;
-      if (msg.type === "mapReady") {
-        readyRef.current = true;
-        apply();
-        onMapReady?.(Boolean(msg.payload?.offlinePackReady));
+      if (msg.type === "packRange") {
+        const { requestId, offset, length } = msg.payload;
+        const path = props.offlinePackPath;
+        if (!path?.startsWith("file://") || !Number.isSafeInteger(requestId))
+          return;
+        const webView = webRef.current;
+        const reply = (base64: string | null) => {
+          if (webView && webRef.current === webView) {
+            webView.injectJavaScript(
+              `window.__TREKKIN_RANGE?.(${requestId},${JSON.stringify(base64)});true;`,
+            );
+          }
+        };
+        if (
+          !Number.isSafeInteger(offset) ||
+          offset < 0 ||
+          !Number.isSafeInteger(length) ||
+          length <= 0 ||
+          length > 8 * 1024 * 1024
+        ) {
+          reply(null);
+          return;
+        }
+        void FileSystem.readAsStringAsync(path, {
+          encoding: FileSystem.EncodingType.Base64,
+          position: offset,
+          length,
+        }).then(reply, () => reply(null));
+        return;
+      }
+      if (msg.type === "requestScene" || msg.type === "mapReady") {
+        if (!readyRef.current) {
+          readyRef.current = true;
+          apply();
+        }
+        if (msg.type === "mapReady") onMapReady?.(Boolean(msg.payload?.offlinePackReady));
         return;
       }
       if (msg.type === "mapPress" && interactive) {
@@ -63,7 +100,11 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
         onMapError?.(new Error(msg.payload.message));
       }
     } catch (error) {
-      onMapError?.(error instanceof Error ? error : new Error("Respuesta inválida del mapa."));
+      onMapError?.(
+        error instanceof Error
+          ? error
+          : new Error("Respuesta inválida del mapa."),
+      );
     }
   };
 
@@ -79,14 +120,14 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       accessibilityLabel={accessibilityLabel || "Mapa interactivo de la ruta"}
     >
       <WebView<object>
+        key={initialPack ?? mapTheme}
         ref={webRef}
         source={{ html, baseUrl: "https://tiles.openfreemap.org" }}
         style={styles.webview}
         originWhitelist={["*"]}
         javaScriptEnabled
         domStorageEnabled
-        allowFileAccess={true}
-        allowFileAccessFromFileURLs={true}
+        allowFileAccess={false}
         scrollEnabled={false}
         nestedScrollEnabled
         overScrollMode="never"

@@ -17,7 +17,8 @@ export const Banner: React.FC<BannerProps> = ({ tone, message }) => {
   return (
     <View
       style={[styles.base, isError ? styles.error : styles.success]}
-      accessibilityRole="alert"
+      accessibilityRole={isError ? "alert" : undefined}
+      accessibilityLiveRegion={isError ? "assertive" : "polite"}
     >
       {isError ? (
         <AlertCircle size={16} color={AndeanTheme.colors.danger} />

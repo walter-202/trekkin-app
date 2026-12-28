@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import {
   User,
@@ -13,153 +13,87 @@ import { AndeanTheme } from "../../theme";
 import { RegisterSchema } from "../../../core/domain/auth.schemas";
 import { Field, Button, Banner } from "../../components/ui";
 
-interface RegisterFormProps {
-  onSuccess: () => void;
+import { type AuthFormProps, useAuthForm } from "./useAuthForm";
+
+function describeRegistrationError(error: unknown) {
+  return error instanceof Error && !error.message.includes("Firebase")
+    ? error.message
+    : "No se pudo crear la cuenta. Verifica tus datos e inténtalo de nuevo.";
 }
 
-type FieldKey =
-  | "displayName"
-  | "email"
-  | "username"
-  | "password"
-  | "confirmPassword"
-  | "acceptTerms";
-
-/** HU-01 — Dueño de su estado + validación Zod (6 campos C2) + submit. */
-export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess }) => {
+export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: string) => void }> = (props) => {
   const { register } = useAuth();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [acceptTerms, setAcceptTerms] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<FieldKey, string>>
-  >({});
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleSubmit = async () => {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    const validation = RegisterSchema.safeParse({
-      displayName: name.trim(),
-      email: email.trim(),
-      username: username.trim(),
-      password,
-      confirmPassword,
-      acceptTerms,
-    });
-    if (!validation.success) {
-      const mapped: Partial<Record<FieldKey, string>> = {};
-      for (const issue of validation.error.issues) {
-        const key = issue.path[0] as FieldKey;
-        if (key && !mapped[key]) mapped[key] = issue.message;
-      }
-      if (password !== confirmPassword && !mapped.confirmPassword) {
-        mapped.confirmPassword = "Las contraseñas no coinciden";
-      }
-      setFieldErrors(mapped);
-      return;
-    }
-    setFieldErrors({});
-    setIsLoading(true);
-    try {
-      // HU-01 C2-C4: pasa los 6 campos al contexto, que delega a RegisterUserUseCase (Zod).
-      // HU-01 C6: sin auto-sesión — onSuccess redirige a login (lo cablea AuthView).
-      await register({
-        displayName: name.trim(),
-        email: email.trim(),
-        username: username.trim(),
-        password,
-        confirmPassword,
-        acceptTerms,
-      });
-      setSuccessMessage(
-        "¡Cuenta creada exitosamente! Bienvenido a Trekkin App.",
-      );
-      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
-      redirectTimerRef.current = setTimeout(onSuccess, 1000);
-    } catch (err: any) {
-      setErrorMessage(
-        err?.message || "Error al crear la cuenta. Intenta nuevamente.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const { field, values, busy, handleSubmit, message, change, errors } =
+    useAuthForm(
+      RegisterSchema,
+      {
+        displayName: "",
+        username: "",
+        email: "",
+        password: "",
+        confirmPassword: "",
+        acceptTerms: false,
+      },
+      props,
+      async (data) => { await register(data); props.onRegistered(data.email); },
+      describeRegistrationError,
+    );
+  const { acceptTerms } = values;
 
   return (
     <View>
-      {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
-      {successMessage ? (
-        <Banner tone="success" message={successMessage} />
-      ) : null}
+      {message ? <Banner tone="error" message={message} /> : null}
       <Field
         label="Nombre Completo"
-        value={name}
-        onChangeText={setName}
+        {...field("displayName", "email")}
+        autoComplete="name"
         placeholder="Ej. Mateo Condori"
-        error={fieldErrors.displayName}
         icon={<User size={17} color={AndeanTheme.colors.fieldIcon} />}
         autoCapitalize="words"
       />
       <Field
         label="Correo Electrónico"
-        value={email}
-        onChangeText={setEmail}
+        {...field("email", "username")}
+        autoComplete="email"
         placeholder="andino@trekbolivia.bo"
-        error={fieldErrors.email}
         icon={<Mail size={17} color={AndeanTheme.colors.fieldIcon} />}
         keyboardType="email-address"
         autoCapitalize="none"
       />
       <Field
         label="Alias de Usuario"
-        value={username}
-        onChangeText={setUsername}
-        placeholder="@caminante_bolivia"
-        error={fieldErrors.username}
+        {...field("username", "password")}
+        autoComplete="username"
+        placeholder="caminante_bolivia"
         icon={<AtSign size={17} color={AndeanTheme.colors.fieldIcon} />}
         autoCapitalize="none"
       />
       <Field
         label="Contraseña"
-        value={password}
-        onChangeText={setPassword}
+        {...field("password", "confirmPassword")}
+        autoComplete="new-password"
         placeholder="Mínimo 8 caracteres"
-        error={fieldErrors.password}
         icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
         secureTextEntry
         autoCapitalize="none"
       />
       <Field
         label="Verificar Contraseña"
-        value={confirmPassword}
-        onChangeText={setConfirmPassword}
+        {...field("confirmPassword")}
+        autoComplete="new-password"
         placeholder="Repite tu contraseña"
-        error={fieldErrors.confirmPassword}
         icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
         secureTextEntry
         autoCapitalize="none"
       />
       <View style={styles.termsGroup}>
         <Pressable
-          onPress={() => setAcceptTerms(!acceptTerms)}
-          style={[
+          disabled={busy}
+          onPress={() => change("acceptTerms", !acceptTerms)}
+          style={({ pressed }) => [
             styles.termsCard,
-            fieldErrors.acceptTerms ? styles.termsCardError : null,
+            (pressed || acceptTerms) && styles.checkedCard,
+            errors.acceptTerms ? styles.termsCardError : null,
           ]}
           accessibilityRole="checkbox"
           accessibilityLabel="Aceptar términos y normas de seguridad en montaña"
@@ -172,7 +106,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess }) => {
           </View>
           <View style={styles.termsCopy}>
             <View style={styles.termsHeader}>
-              <ShieldCheck size={13} color={AndeanTheme.colors.primaryDark} />
+              <ShieldCheck size={13} color={AndeanTheme.colors.successText} />
               <Text style={styles.termsTitle}>
                 Normas de Seguridad en Montaña
               </Text>
@@ -183,14 +117,16 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess }) => {
             </Text>
           </View>
         </Pressable>
-        {fieldErrors.acceptTerms ? (
+        {errors.acceptTerms ? (
           <View style={styles.termsErrorRow}>
             <AlertCircle size={11} color={AndeanTheme.colors.errorText} />
-            <Text style={styles.termsError}>{fieldErrors.acceptTerms}</Text>
+            <Text accessibilityRole="alert" style={styles.termsError}>
+              {errors.acceptTerms}
+            </Text>
           </View>
         ) : null}
       </View>
-      <Button title="CREAR CUENTA" onPress={handleSubmit} loading={isLoading} />
+      <Button title="CREAR CUENTA" onPress={handleSubmit} loading={busy} />
     </View>
   );
 };
@@ -207,10 +143,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     borderRadius: 16,
-    padding: 16,
+    padding: AndeanTheme.spacing.md,
   },
+  checkedCard: { backgroundColor: AndeanTheme.colors.successBg, borderColor: AndeanTheme.colors.successText },
   termsCardError: {
-    borderColor: AndeanTheme.colors.errorBorder,
+    borderColor: AndeanTheme.colors.errorText,
     backgroundColor: AndeanTheme.colors.errorBg,
   },
   checkbox: {
@@ -225,8 +162,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   checkboxChecked: {
-    backgroundColor: AndeanTheme.colors.primaryDark,
-    borderColor: AndeanTheme.colors.primaryDark,
+    backgroundColor: AndeanTheme.colors.successText,
+    borderColor: AndeanTheme.colors.successText,
   },
   checkMark: {
     color: AndeanTheme.colors.white,
@@ -244,11 +181,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   termsTitle: {
+    flexShrink: 1,
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 1,
     textTransform: "uppercase",
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
   },
   termsText: {
     fontSize: 13,

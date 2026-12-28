@@ -1,5 +1,3 @@
-import { auth } from '../firebase/config';
-
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -9,50 +7,22 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
-/**
- * Standardized Firestore error handler mandated by Firebase skill.
- * Serializes contextual information into JSON for automated diagnostics.
- */
+/** Keep codes for cache and retry policies, but never expose account data or raw SDK errors. */
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
+  _path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid || null,
-      email: auth.currentUser?.email || null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider: any) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-
-  console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code = String((error as { code?: unknown } | null)?.code ?? "unknown");
+  const reading = operationType === OperationType.GET || operationType === OperationType.LIST;
+  const message = code === "permission-denied"
+    ? "No tienes permiso para realizar esta operación."
+    : code === "not-found"
+      ? "El registro ya no está disponible."
+      : ["deadline-exceeded", "unavailable", "network-request-failed"].includes(code)
+        ? "Sin conexión. Comprueba tu red y vuelve a intentar."
+        : reading
+          ? "No se pudieron consultar los datos. Vuelve a intentar."
+          : "No se pudieron guardar los cambios. Vuelve a intentar.";
+  throw Object.assign(new Error(message), { code });
 }

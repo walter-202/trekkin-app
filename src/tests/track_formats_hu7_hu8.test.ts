@@ -5,6 +5,7 @@
 
 import {
   parseGPX,
+  splitTrackSegments,
   buildGPX,
   buildGPX11,
   toGeoJSON,
@@ -223,6 +224,36 @@ recordTest(
   "T8: buildGPX11 es alias canónico de buildGPX (GPX 1.1)",
   t8Passed,
   "Mismo XML que buildGPX",
+);
+
+const segmented = parseGPX(`<gpx version="1.1"><trk>
+  <trkseg><trkpt lat="0" lon="0"><ele>100</ele></trkpt>
+  <trkpt lat="0.001" lon="0"><ele>110</ele></trkpt></trkseg>
+  <trkseg></trkseg>
+  <trkseg><trkpt lon="2" lat="2" /></trkseg>
+  <trkseg><trkpt lon="4" lat="4"><ele>800</ele></trkpt>
+  <trkpt lat="4.001" lon="4"><ele>792</ele></trkpt></trkseg>
+</trk></gpx>`);
+const multiXml = buildGPX11({ name: "Salida con pausas", points: segmented.points });
+const multiParsed = parseGPX(multiXml);
+const lengths = splitTrackSegments(multiParsed.points).map((segment) => segment.length);
+recordTest(
+  "T9: GPX conserva segmentos y puntos aislados sin sumar distancia de pausa",
+  lengths.join(",") === "2,1,2" &&
+    (multiXml.match(/<trkseg>/g)?.length ?? 0) === 3 &&
+    multiParsed.totalDistanceKm === 0.22 &&
+    multiParsed.elevationGainM === 10 && multiParsed.elevationLossM === 8 &&
+    !multiParsed.points[0].segmentStart && !!multiParsed.points[2].segmentStart,
+  `Tramos: ${lengths.join(" / ")} · ${multiParsed.totalDistanceKm} km`,
+);
+const legacy = parseGPX('<gpx><trk><trkpt lat="0" lon="0"/><trkpt lat="1" lon="1"/></trk></gpx>');
+recordTest(
+  "T10: GPX antes de los marcadores de pausa mantiene un solo tramo",
+  splitTrackSegments(legacy.points).length === 1 &&
+    legacy.points.length === 2 &&
+    legacy.points.every((point) => !("segmentStart" in point)) &&
+    splitTrackSegments([]).length === 0,
+  `Puntos originales: ${legacy.points.length}`,
 );
 
 // Reporte en consola

@@ -27,10 +27,12 @@ mock("../infrastructure/persistence/storage", { appStorage: storage });
 mock("../infrastructure/database/routeService", { routeService: {} });
 let failCreateRemote = false;
 let createCalls = 0;
+let onCreate: (() => void) | undefined;
 mock("../infrastructure/database/activityService", {
   activityService: {
     createActivity: () => {
       createCalls += 1;
+      onCreate?.();
       if (failCreateRemote) {
         return Promise.reject(new Error("temporary network failure"));
       }
@@ -55,7 +57,16 @@ async function main() {
   await store
     .getState()
     .startFreeRecording({ lat: 0, lng: 0 }, "owner", "Hiker");
-  const now = Date.now();
+  const originalId = store.getState().live!.id;
+  assert.equal(await store.getState().startRoute("owner", "Hiker", "second"), false);
+  assert.match(store.getState().error!, /recorrido en curso/);
+  assert.equal(store.getState().live?.id, originalId);
+  assert.equal(await store.getState().pauseActivity(), true);
+  assert.equal(await store.getState().startFreeRecording({ lat: 1, lng: 1 }, "owner", "Hiker"), false);
+  assert.equal(store.getState().live?.id, originalId);
+  assert.equal(store.getState().live?.phase, "paused");
+  assert.equal(await store.getState().resumeActivity(), true);
+  let now = Date.now();
   const point = (index: number): GpsPosition => ({
     latitude: index * 0.0001,
     longitude: 0,
@@ -71,6 +82,10 @@ async function main() {
     "Concurrent callbacks must all survive",
   );
   diskFull = true;
+  store.setState({ backgroundWatchActive: true });
+  assert.equal(await store.getState().pauseActivity(), false);
+  assert.equal(store.getState().live?.phase, "in_progress");
+  assert.equal(store.getState().backgroundWatchActive, true, "Failed pause keeps GPS active");
   await store.getState().recordPoint(point(4));
   assert.equal(
     store.getState().live!.recordedPoints.length,
@@ -145,7 +160,12 @@ async function main() {
   await store
     .getState()
     .startFreeRecording({ lat: 0, lng: 0 }, "owner", "Hiker");
+  now = Date.now(); // Start the fixtures inside the new recording window.
   for (let i = 0; i < 305; i += 1) {
+    if (i === 151) {
+      assert.equal(await store.getState().pauseActivity(), true);
+      assert.equal(await store.getState().resumeActivity(), true);
+    }
     await store.getState().recordPoint(point(i));
   }
   assert.equal(store.getState().live!.recordedPoints.length, 305);
@@ -156,6 +176,9 @@ async function main() {
     "AsyncStorage fallback must never truncate points when SQLite is unavailable",
   );
   assert.equal(store.getState().mapTrack.length, 305);
+  assert.equal(store.getState().mapTrack[151].segmentStart, true);
+  const autosave = JSON.parse(disk.get("trekking_activity_autosave")!) as LiveActivity;
+  assert.deepEqual(autosave.recordedPoints.filter((p) => p.segmentStart), [autosave.recordedPoints[151]]);
   await store.getState().clearLive();
 
   const legacyPoints = Array.from({ length: 305 }, (_, i) => ({
@@ -226,6 +249,32 @@ async function main() {
   // Forced pass must bypass backoff.
   await store.getState().processSyncQueue({ uid: "owner", force: true });
   assert.equal(createCalls, callsAfterFailure + 1);
+  // The retry button is scoped to one user and one activity. Simulate a new
+  // archive entry being added while the network request is outstanding.
+  const other = { ...retryableAct, id: "foreign", userId: "other" };
+  const sibling = { ...retryableAct, id: "sibling" };
+  const recent = { ...sibling, id: "just-finished" };
+  const before = [retryableAct, other, sibling];
+  disk.set("trekking_activity_unsynced", JSON.stringify(before));
+  store.setState({ lastResult: retryableAct, activities: before });
+  const retry = (activityId: string) =>
+    store.getState().processSyncQueue({ uid: "owner", activityId, force: true });
+  await retry(other.id);
+  assert.equal(createCalls, callsAfterFailure + 1, "No writes for another owner");
+  onCreate = () => {
+    disk.set("trekking_activity_unsynced", JSON.stringify([...before, recent]));
+    disk.set("trekking_activity_sync_retry", JSON.stringify({
+      [recent.id]: { attempts: 2, nextRetryAt: 1000, permanent: false },
+    }));
+  };
+  await retry(retryableAct.id);
+  assert.equal(createCalls, callsAfterFailure + 2, "Retry processes only the selected activity");
+  const after = JSON.parse(disk.get("trekking_activity_unsynced")!) as TrekkinActivity[];
+  assert.deepEqual(after.map((a) => a.id), [...before, recent].map((a) => a.id));
+  assert.equal(after[0].gpx?.status, "failed");
+  assert.equal(store.getState().lastResult?.gpx?.status, "failed");
+  assert.equal(store.getState().syncRetryState[recent.id]?.attempts, 2);
+  assert.ok(store.getState().unsynced.every((a) => a.userId === "owner"));
   failCreateRemote = false;
 
   console.log(

@@ -1,145 +1,136 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { CheckCircle2, MapPin, Flag, Gauge, Route as RouteIcon, Play } from 'lucide-react-native';
+import { CheckCircle2, MapPin, Flag, Play, Pencil, Bookmark } from 'lucide-react-native';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
-import { Button } from '../../components/ui';
-import { AndeanTheme } from '../../theme';
+import { useActivityStore } from '../../../infrastructure/persistence/useActivityStore';
+import { Banner, Button } from '../../components/ui';
+import { AndeanTheme as T } from '../../theme';
+import { coordinateText, difficultyLabels, planDistance } from '../../components/plan/planSummary';
 
-/**
- * HU-07 T10 — Resumen "lista para grabar con GPS".
- * Confirma que la planificación está completa y deja la ruta lista para
- * la grabación (handoff a HU-08).
- */
 interface ReadyForGpsViewProps {
   onDone: () => void;
-  onStartRecording?: () => void;
+  onEdit: () => void;
+  starting?: boolean;
+  onStartRecording: () => void;
 }
-
-const DIFFICULTY_LABEL: Record<string, string> = {
-  facil: 'Fácil',
-  moderado: 'Moderado',
-  dificil: 'Difícil',
-  experto: 'Experto',
-};
 
 export const ReadyForGpsView: React.FC<ReadyForGpsViewProps> = ({
   onDone,
+  onEdit,
+  starting = false,
   onStartRecording,
 }) => {
   const plan = usePlanStore((s) => s.plan);
-
-  if (!plan) return null;
-
+  const startError = useActivityStore((s) => s.error);
+  if (!plan?.startPoint || !plan.endPoint) return null;
+  const points = [plan.startPoint, ...plan.waypoints, plan.endPoint];
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.hero}>
-        <View style={styles.checkCircle}>
-          <CheckCircle2 size={28} color={AndeanTheme.colors.white} />
-        </View>
-        <Text style={styles.heroTitle}>¡Ruta lista para grabar!</Text>
-        <Text style={styles.heroText}>
-          Tu planificación quedó preparada para iniciar la grabación GPS de la ruta (HU-08).
-        </Text>
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.heading}>
+        <CheckCircle2 size={20} color={T.colors.successText} />
+        <Text style={styles.status}>Inicio confirmado</Text>
       </View>
-
-      <View style={styles.summaryCard}>
-        <Text style={styles.summaryTitle}>{plan.title || 'Borrador sin título'}</Text>
-        <Text style={styles.summaryStatus}>ESTADO: LISTA PARA GRABAR</Text>
-
-        <View style={styles.row}>
-          <MapPin size={14} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.rowLabel}>Punto inicial (confirmado)</Text>
-          <Text style={styles.rowValue}>
-            {plan.startPoint ? `${plan.startPoint.lat.toFixed(5)}, ${plan.startPoint.lng.toFixed(5)}` : '—'}
-          </Text>
+      <Text accessibilityRole="header" style={styles.title}>
+        {plan.title}
+      </Text>
+      <View style={styles.card}>
+        <View style={styles.metrics}>
+          {[
+            [planDistance(points), 'Trazado'],
+            [difficultyLabels[plan.difficulty], 'Dificultad'],
+            [String(points.length), 'Puntos'],
+          ].map(([value, label]) => (
+            <View key={label} style={styles.metric}>
+              <Text style={styles.metricValue}>{value}</Text>
+              <Text style={styles.label}>{label}</Text>
+            </View>
+          ))}
         </View>
-        <View style={styles.row}>
-          <Flag size={14} color={AndeanTheme.colors.amber} />
-          <Text style={styles.rowLabel}>Destino</Text>
-          <Text style={styles.rowValue}>
-            {plan.endPoint ? `${plan.endPoint.lat.toFixed(5)}, ${plan.endPoint.lng.toFixed(5)}` : '—'}
-          </Text>
-        </View>
-        <View style={styles.row}>
-          <Gauge size={14} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.rowLabel}>Dificultad estimada</Text>
-          <Text style={styles.rowValue}>{DIFFICULTY_LABEL[plan.difficulty] ?? plan.difficulty}</Text>
-        </View>
-
-        <View style={styles.readyFlag}>
-          <RouteIcon size={14} color={AndeanTheme.colors.primaryDark} />
-          <Text style={styles.readyFlagText}>START_POINT CONFIRMADO · READY_FOR_GPS</Text>
-        </View>
+        {(
+          [
+            ['Inicio', MapPin, plan.startPoint],
+            ['Destino', Flag, plan.endPoint],
+          ] as const
+        ).map(([label, Icon, point]) => (
+          <View key={label} style={styles.row}>
+            <Icon size={17} color={label === 'Inicio' ? T.colors.cta : T.colors.warningText} />
+            <Text style={styles.label}>{label}</Text>
+            <Text style={styles.coordinate}>{coordinateText(point)}</Text>
+          </View>
+        ))}
       </View>
-
-      {onStartRecording ? (
-        <View style={styles.btnGroup}>
-          <Button
-            title="INICIAR RUTA CON GPS"
-            onPress={onStartRecording}
-            icon={
-              <Play size={16} color={AndeanTheme.colors.white} fill={AndeanTheme.colors.white} />
-            }
-            accessibilityLabel="Iniciar ruta con GPS"
-          />
-          <Button
-            title="GUARDAR Y SALIR"
-            variant="outline-muted"
-            onPress={onDone}
-            accessibilityLabel="Guardar y salir"
-          />
-        </View>
-      ) : (
-        <Button title="FINALIZAR" onPress={onDone} />
-      )}
+      <Text style={styles.help}>
+        Inicia el GPS al llegar al punto de partida. Si sales más tarde, encontrarás la ruta en tus
+        borradores.
+      </Text>
+      {startError && <Banner tone="error" message={startError} />}
+      <Button
+        title="Iniciar ruta con GPS"
+        loading={starting}
+        onPress={onStartRecording}
+        icon={<Play size={16} color={T.colors.white} fill={T.colors.white} />}
+      />
+      <Button
+        title="Guardar y salir"
+        variant="outline-green"
+        disabled={starting}
+        onPress={onDone}
+        icon={<Bookmark size={16} color={T.colors.cta} />}
+      />
+      <Button
+        title="Editar planificación"
+        variant="outline-muted"
+        disabled={starting}
+        onPress={onEdit}
+        icon={<Pencil size={16} color={T.colors.inkSecondary} />}
+      />
     </ScrollView>
   );
 };
-
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 14 },
-  hero: { alignItems: 'center', gap: 8, paddingVertical: 12 },
-  checkCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: AndeanTheme.colors.cta,
-    alignItems: 'center',
-    justifyContent: 'center',
+  content: {
+    padding: T.spacing.lg,
+    paddingTop: T.spacing.xl,
+    paddingBottom: T.spacing.xxl,
+    gap: T.spacing.md,
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
   },
-  heroTitle: { color: AndeanTheme.colors.ink, fontSize: 18, fontWeight: '900' },
-  heroText: { color: AndeanTheme.colors.inkSecondary, fontSize: 12, textAlign: 'center', lineHeight: 17, maxWidth: 300 },
-  summaryCard: {
-    backgroundColor: AndeanTheme.colors.sheet,
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  status: { fontSize: 14, color: T.colors.successText, fontWeight: '700' },
+  title: { fontSize: T.typography.sizes.xl, color: T.colors.ink, fontWeight: '800' },
+  card: {
+    borderRadius: T.borderRadius.lg,
     borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
+    borderColor: T.colors.fieldBorder,
+    overflow: 'hidden',
+    paddingBottom: 12,
+    gap: 12,
   },
-  summaryTitle: { color: AndeanTheme.colors.ink, fontSize: 16, fontWeight: '900' },
-  summaryStatus: {
-    color: AndeanTheme.colors.fieldHint,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginBottom: 4,
+  metrics: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    backgroundColor: T.colors.successBg,
+    paddingVertical: 14,
+    gap: 6,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowLabel: { color: AndeanTheme.colors.inkSecondary, fontSize: 11, flex: 1 },
-  rowValue: { color: AndeanTheme.colors.ink, fontSize: 11, fontWeight: '700' },
-  readyFlag: {
+  metric: { flexGrow: 1, alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  metricValue: { color: T.colors.cta, fontWeight: '800', fontSize: 16 },
+  label: { color: T.colors.inkSecondary, fontSize: 13 },
+  coordinate: {
+    color: T.colors.ink,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+    fontWeight: '600',
+    marginLeft: 'auto',
+  },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    paddingHorizontal: 12,
     gap: 8,
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    padding: 10,
-    marginTop: 4,
   },
-  readyFlagText: { color: AndeanTheme.colors.inkSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
-  btnGroup: { gap: 10 },
+  help: { fontSize: 14, lineHeight: 20, color: T.colors.inkSecondary },
 });

@@ -149,11 +149,12 @@ export const sheetStyles = StyleSheet.create({
     gap: 8,
   },
   chip: {
+    minHeight: AndeanTheme.touchTarget, justifyContent: "center",
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     backgroundColor: AndeanTheme.colors.field,
     borderRadius: 9999,
-    paddingHorizontal: 14,
+    paddingHorizontal: AndeanTheme.spacing.md,
     paddingVertical: 7,
   },
   chipActive: {
@@ -167,7 +168,7 @@ export const sheetStyles = StyleSheet.create({
     textTransform: "capitalize",
   },
   chipTextActive: {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontWeight: "800",
   },
   muted: {
@@ -201,9 +202,10 @@ const styles = StyleSheet.create({
     backgroundColor: AndeanTheme.colors.background,
   },
   darkZone: {
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 28,
+    alignSelf: "center", width: "100%", maxWidth: 780,
+    paddingHorizontal: AndeanTheme.spacing.lg,
+    paddingTop: AndeanTheme.spacing.sm,
+    paddingBottom: AndeanTheme.spacing.lg,
   },
   sheetHost: {
     flex: 1,
@@ -218,6 +220,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 36,
   },
   sheetContent: {
+    width: "100%", alignSelf: "center", maxWidth: 780,
     paddingHorizontal: 24,
     paddingTop: 24,
     paddingBottom: 48,

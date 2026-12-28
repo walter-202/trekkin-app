@@ -90,3 +90,9 @@ assert.deepEqual(CheckRouteDownloadAvailabilityUseCase({
 }, true), { available: false, reason: "artifacts_unavailable" });
 
 console.log("HU-03 route detail: compact preview, bounded legacy fallback and authenticated paired download gate passed");
+
+import { formatElevation } from "../presentation/utils/format";
+assert.equal(formatElevation(), "Sin dato");
+assert.equal(formatElevation(Number.NaN), "Sin dato");
+assert.equal(formatElevation(0), "0 m");
+assert.equal(formatElevation(320), "320 m");

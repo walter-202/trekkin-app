@@ -9,6 +9,7 @@
  * - T12: listar y consultar rutas descargadas sin conexión.
  */
 
+import { startDownloadedActivity } from '../core/application/activity/StartActivity.usecase';
 import type { RouteModel } from '../core/domain/types';
 import { OfflineRouteSchema } from '../core/domain/offline.schemas';
 import {
@@ -231,6 +232,26 @@ export async function runOfflineAcceptanceTests(): Promise<TestResult[]> {
     one.title === 'Valle de la Luna — Circuito' &&
       one.distanceKm === offlineAgain.distanceKm,
     `detalle offline: ${one.title}`,
+  );
+
+  const args = { routeId: one.routeId, userId: 'hiker', userName: 'Caminante' };
+  const ready = startDownloadedActivity(args, one);
+  recordTest(
+    'T12: Preparar GPS directamente desde la descarga sin consultar el catálogo',
+    ready.route.fromDownload === true && ready.route.routeId === one.routeId &&
+      ready.route.waypoints === one.trail && ready.phase === 'ready' &&
+      ready.recordedPoints.length === 0 && ready.userId === args.userId,
+    'el GPX planificado y la grabación del usuario permanecen separados',
+  );
+  const invalid = [{ ...one, trail: [] }, { ...one, routeId: 'otra' },
+    { ...one, trail: [one.startPoint, { lat: 91, lng: 0 }] }];
+  recordTest(
+    'T12: Rechazar paquetes sin traza, de otra ruta o con coordenadas imposibles',
+    invalid.every(pack => {
+      try { startDownloadedActivity(args, pack); return false; }
+      catch { return true; }
+    }),
+    'se conserva la descarga para que el usuario pueda sustituirla',
   );
 
   let missingThrows = false;
