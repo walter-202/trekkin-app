@@ -88,8 +88,10 @@ function RouteDetail({
   const desktop = width / fontScale >= 1100;
   const [backHovered, setBackHovered] = useState(false);
 
-  const { route, record, setRecord, storageError, notice, error, retry } =
-    useRouteDetail(routeId, initialRoute);
+  const { route: detail, record, setRecord, storageError, notice, error, retry } =
+    useRouteDetail(routeId);
+  // The catalog omits checkpoints and geometry. Use it only for the transition header.
+  const route = detail ?? (!error && initialRoute?.id === routeId ? initialRoute : null);
   const [theme, setTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
   const [modal, setModal] = useState<"share" | "download" | null>(null);
   const trail = useMemo(
@@ -98,18 +100,18 @@ function RouteDetail({
   );
   const login = onRequireAuth ?? exitGuest;
   const canDownload = useMemo(
-    () => route && hasDownloadPackage(route),
-    [route],
+    () => detail && hasDownloadPackage(detail),
+    [detail],
   );
   const stale =
     record && route && isOfflinePackOutdated(record, route).outdated;
 
   useEffect(() => {
-    if (isAuthenticated && autoOpenShare && route) {
+    if (isAuthenticated && autoOpenShare && detail) {
       setModal("share");
       onShareAutoOpened?.();
     }
-  }, [autoOpenShare, isAuthenticated, route, onShareAutoOpened]);
+  }, [autoOpenShare, isAuthenticated, detail, onShareAutoOpened]);
 
   function share() {
     if (isAuthenticated) setModal("share");
@@ -117,9 +119,9 @@ function RouteDetail({
     else login();
   }
   function download() {
-    if (!route || !canDownload) return;
+    if (!detail || !canDownload) return;
     const availability = CheckRouteDownloadAvailabilityUseCase(
-      route,
+      detail,
       isAuthenticated,
     );
     if (availability.available) setModal("download");
@@ -424,7 +426,14 @@ function RouteDetail({
         </View>
 
         <View style={s.sheet}>
-          {skipEnterAnimation ? (
+          {!detail ? (
+            <View style={[s.bodyInner, s.stateCenter]}>
+              <ActivityIndicator color={colors.cta} />
+              <Text accessibilityLiveRegion="polite" style={s.copy}>
+                Cargando ruta…
+              </Text>
+            </View>
+          ) : skipEnterAnimation ? (
             <View style={s.bodyInner}>{bodyContent}</View>
           ) : (
             <FadeSlideIn duration={220} offset={10} style={s.bodyInner}>
@@ -437,10 +446,10 @@ function RouteDetail({
       {isAuthenticated && modal === "share" && (
         <ShareModal route={route} onClose={() => setModal(null)} />
       )}
-      {isAuthenticated && modal === "download" && canDownload && (
+      {isAuthenticated && modal === "download" && detail && canDownload && (
         <DownloadRouteModal
           visible
-          route={route}
+          route={detail}
           onClose={() => setModal(null)}
           onCompleted={setRecord}
         />

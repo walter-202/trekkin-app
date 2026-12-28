@@ -24,14 +24,25 @@ def run(port: int, executable: str | None, output: Path) -> None:
         raise ValueError("Usa una cuenta ficticia @example.test del emulador.")
 
     with TemporaryDirectory() as profile, sync_playwright() as pw:
+        held = []
+        hold_detail = False
+
+        def route_local(route):
+            url = urlsplit(route.request.url)
+            if url.hostname not in {"localhost", "127.0.0.1"}:
+                route.abort()
+            elif hold_detail and url.path.endswith("/google.firestore.v1.Firestore/Listen/channel"):
+                held.append(route)
+            else:
+                route.continue_()
+
         def launch(offline: bool):
             ctx = pw.chromium.launch_persistent_context(
                 profile, headless=True, executable_path=executable, offline=offline,
                 args=["--enable-unsafe-swiftshader"], locale="es-BO",
                 viewport={"width": 390, "height": 844}, device_scale_factor=2,
             )
-            ctx.route("**/*", lambda r: r.continue_() if urlsplit(r.request.url).hostname
-                      in {"localhost", "127.0.0.1"} else r.abort())
+            ctx.route("**/*", route_local)
             ctx.grant_permissions(["geolocation"], origin=origin)
             ctx.set_geolocation(position(0))
             return ctx
@@ -55,7 +66,22 @@ def run(port: int, executable: str | None, output: Path) -> None:
             label("Contraseña").fill(password)
             message("INICIAR SESIÓN").click()
             expect(label("Ver mi perfil")).to_be_visible(timeout=20000)
-            label("Ver detalle de " + ROUTE).click()
+            label("Ver detalle de " + ROUTE).wait_for()
+            # Hold only the local Firestore detail request. The catalog is deliberately
+            # missing checkpoints, even though it contains valid links to both artifacts.
+            hold_detail = True
+            with page.expect_request(lambda req: "/google.firestore.v1.Firestore/Listen/channel" in req.url):
+                label("Ver detalle de " + ROUTE).click()
+            try:
+                expect(page.get_by_role("heading", name=ROUTE, exact=True)).to_be_visible()
+                expect(message("Cargando ruta…")).to_be_visible()
+                expect(label("Descargar ruta para uso offline")).to_have_count(0)
+                expect(message("No hay puntos registrados para esta ruta.")).to_have_count(0)
+            finally:
+                hold_detail = False
+                for request in held:
+                    request.continue_()
+            expect(message("Puerta Principal UNANDES")).to_be_visible()
             label("Descargar ruta para uso offline").click()
             label("Confirmar descarga de la ruta").click()
             message("¡Ruta descargada!").wait_for()
@@ -102,6 +128,8 @@ def run(port: int, executable: str | None, output: Path) -> None:
             message("Mapa y recorrido disponibles sin internet.").wait_for()
             capture("02d-arrastre")
             page.get_by_text("Mapa vectorial y recorrido GPX", exact=True).first.scroll_into_view_if_needed()
+            expect(page.get_by_label("Punto ", exact=False)).to_have_count(3)
+            expect(message("Puerta Principal UNANDES")).to_be_visible()
             capture("02b-itinerario")
             label("Iniciar recorrido sin conexión").click()
             label("Iniciar actividad").click()
