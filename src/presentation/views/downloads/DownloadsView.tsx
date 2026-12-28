@@ -1,10 +1,10 @@
 import { TrailThumbnail } from "../explore/RouteArtwork";
 import { formatDurationMinutes } from "../../utils/format";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActionSurface, Banner, Button, EmptyState } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
   FlatList,
   StyleSheet,
   ActivityIndicator,
@@ -33,7 +33,6 @@ import {
 import { routeDetailCache } from "../../../infrastructure/persistence/routeDetailCache";
 import { routeService } from "../../../infrastructure/database/routeService";
 import { AndeanTheme } from "../../theme";
-import { Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { DownloadRouteModal } from "../explore/DownloadRouteModal";
 import { OfflineRouteDetailView } from "./OfflineRouteDetailView";
@@ -182,7 +181,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
       header={
         <>
           <View style={styles.topBar}>
-            <Pressable
+            <ActionSurface
               onPress={onBack}
               style={{
                 minHeight: AndeanTheme.touchTarget,
@@ -194,7 +193,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               accessibilityLabel="Volver al inicio"
             >
               <Text style={styles.link}>Inicio</Text>
-            </Pressable>
+            </ActionSurface>
             <View style={styles.badge}>
               <View style={styles.badgeDot} />
               <Text style={styles.badgeText}>Descargas</Text>
@@ -242,22 +241,15 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           }
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
-              <View style={styles.emptyIconBox}>
-                <WifiOff size={34} color={AndeanTheme.colors.cta} />
-              </View>
-              <Text style={styles.emptyTitle} accessibilityRole="header">
-                {supportsOfflineFiles
-                  ? "Aún no hay descargas"
-                  : "Descargas en Android y iOS"}
-              </Text>
-              <Text style={styles.emptyText}>
-                {supportsOfflineFiles
-                  ? "Abre una ruta en el catálogo. Si tiene un mapa disponible, inicia sesión y pulsa «Descargar» antes de salir."
-                  : "En la web necesitas internet para ver el mapa. Antes de salir, abre la ruta en tu teléfono y comprueba si permite descargarla."}
-              </Text>
-              <View style={styles.emptyCta}>
+              <EmptyState
+                icon={WifiOff}
+                title={supportsOfflineFiles ? "Aún no hay descargas" : "Descargas en Android y iOS"}
+                description={supportsOfflineFiles
+                  ? "Elige una ruta con mapa y pulsa «Descargar» antes de salir. Podrás consultarla sin conexión."
+                  : "Para llevar el mapa sin conexión, abre la ruta en la app móvil y comprueba si permite descargarla."}
+              >
                 <Button title="Explorar rutas" onPress={onBack} />
-              </View>
+              </EmptyState>
             </View>
           }
           renderItem={({ item }) => {
@@ -335,7 +327,7 @@ const DownloadCard: React.FC<{
   const totalPackBytes = record.gpxBytes + record.pmtilesBytes;
   return (
     <View style={[styles.card, hovered && styles.cardHover]}>
-      <Pressable
+      <ActionSurface feedbackMode="card"
         onHoverIn={() => setHovered(true)}
         onHoverOut={() => setHovered(false)}
         onPress={onPress}
@@ -389,7 +381,7 @@ const DownloadCard: React.FC<{
         <Text style={styles.cardRoute}>
           {record.startPoint.name} → {record.endPoint.name}
         </Text>
-      </Pressable>
+      </ActionSurface>
 
       {onUpdate ? (
         <View style={styles.updateBadgeRow}>
@@ -407,7 +399,7 @@ const DownloadCard: React.FC<{
             ¿Eliminar &ldquo;{record.title}&rdquo; de este dispositivo?
           </Text>
           <View style={styles.confirmActions}>
-            <Pressable
+            <ActionSurface
               onPress={onCancelDelete}
               disabled={deleting}
               hitSlop={8}
@@ -419,8 +411,8 @@ const DownloadCard: React.FC<{
               accessibilityLabel={`Cancelar eliminación de ${record.title}`}
             >
               <Text style={styles.cancelBtnText}>Cancelar</Text>
-            </Pressable>
-            <Pressable
+            </ActionSurface>
+            <ActionSurface
               onPress={onConfirmDelete}
               disabled={deleting}
               hitSlop={8}
@@ -440,12 +432,12 @@ const DownloadCard: React.FC<{
               ) : (
                 <Text style={styles.confirmDeleteBtnText}>Eliminar</Text>
               )}
-            </Pressable>
+            </ActionSurface>
           </View>
         </View>
       ) : (
         <View style={styles.cardActions}>
-          <Pressable
+          <ActionSurface
             style={styles.open}
             onPress={onPress}
             accessibilityRole="button"
@@ -453,9 +445,9 @@ const DownloadCard: React.FC<{
           >
             <Text style={styles.openLink}>Abrir ruta</Text>
             <ArrowUpRight size={15} color={AndeanTheme.colors.cta} />
-          </Pressable>
+          </ActionSurface>
           {onUpdate ? (
-            <Pressable
+            <ActionSurface
               onPress={onUpdate}
               hitSlop={8}
               style={({ pressed }) => [
@@ -467,9 +459,9 @@ const DownloadCard: React.FC<{
             >
               <RefreshCw size={14} color={AndeanTheme.colors.primaryDark} />
               <Text style={styles.updateBtnText}>Actualizar</Text>
-            </Pressable>
+            </ActionSurface>
           ) : null}
-          <Pressable
+          <ActionSurface
             onPress={onRequestDelete}
             hitSlop={8}
             style={({ pressed }) => [
@@ -481,7 +473,7 @@ const DownloadCard: React.FC<{
           >
             <Trash2 size={14} color={AndeanTheme.colors.errorText} />
             <Text style={styles.deleteBtnText}>Eliminar</Text>
-          </Pressable>
+          </ActionSurface>
         </View>
       )}
     </View>
@@ -564,35 +556,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: AndeanTheme.spacing.lg,
     alignItems: "center",
   },
-  emptyIconBox: {
-    width: 68,
-    height: 68,
-    borderRadius: AndeanTheme.borderRadius.full,
-    backgroundColor: AndeanTheme.colors.successBg,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.successBorder,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyTitle: {
-    fontSize: AndeanTheme.typography.sizes.lg,
-    fontWeight: "800",
-    color: AndeanTheme.colors.ink,
-    textAlign: "center",
-  },
-  emptyText: {
-    maxWidth: 420,
-    fontSize: AndeanTheme.typography.sizes.md,
-    color: AndeanTheme.colors.inkSecondary,
-    lineHeight: 22,
-    textAlign: "center",
-  },
-  emptyCta: {
-    width: "100%",
-    maxWidth: 260,
-    marginTop: AndeanTheme.spacing.xs,
-  },
-  errorWrap: { marginBottom: 4 },
+  errorWrap: { marginBottom: AndeanTheme.spacing.xs },
   card: {
     flexGrow: 1,
     backgroundColor: AndeanTheme.colors.sheet,

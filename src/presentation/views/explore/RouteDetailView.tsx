@@ -3,7 +3,6 @@ import { supportsOfflineFiles } from "../../../infrastructure/persistence/tileCa
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -34,10 +33,12 @@ import {
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
 import {
+  ActionSurface,
   Banner,
   Button,
   FadeSlideIn,
   ROUTE_TRANSITION_IDS,
+  routeBackId,
 } from "../../components/ui";
 import { RouteMap } from "../../components/map/RouteMap";
 import { MapThemeSelector } from "../../components/map/MapThemeSelector";
@@ -86,7 +87,6 @@ function RouteDetail({
   const { width, fontScale } = useWindowDimensions();
   const wide = width / fontScale >= 840;
   const desktop = width / fontScale >= 1100;
-  const [backHovered, setBackHovered] = useState(false);
 
   const { route: detail, record, setRecord, storageError, notice, error, retry } =
     useRouteDetail(routeId);
@@ -129,21 +129,20 @@ function RouteDetail({
   }
 
   const back = (
-    <Pressable
+    <ActionSurface dark
+      nativeID={routeBackId}
       onPress={onBack}
-      onHoverIn={() => setBackHovered(true)}
-      onHoverOut={() => setBackHovered(false)}
       accessibilityLabel="Volver al catálogo"
       accessibilityRole="button"
-      style={({ pressed }) => [
+      style={({ pressed, hovered }) => [
         s.back,
-        backHovered && s.backHover,
+        hovered && s.backHover,
         pressed && s.pressed,
       ]}
     >
       <ChevronLeft size={19} color={colors.primaryLight} />
       <Text style={s.link}>Catálogo</Text>
-    </Pressable>
+    </ActionSurface>
   );
 
   if (!route)

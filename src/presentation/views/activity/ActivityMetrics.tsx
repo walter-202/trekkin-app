@@ -35,10 +35,10 @@ export function ActivityMetrics({ distance, seconds, remaining, offRoute, points
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", backgroundColor: T.colors.backgroundSecondary, borderRadius: T.borderRadius.lg, paddingVertical: 14 },
+  row: { flexDirection: "row", backgroundColor: T.colors.backgroundSecondary, borderRadius: T.borderRadius.lg, paddingVertical: T.spacing.lg },
   metric: { flex: 1, paddingHorizontal: 3, alignItems: "center", justifyContent: "center", gap: 3 },
   divider: { borderLeftWidth: 1, borderColor: T.colors.borderLight },
-  value: { color: T.colors.white, fontSize: 17, fontWeight: "800", fontVariant: ["tabular-nums"], textAlign: "center", letterSpacing: -0.4 },
-  label: { color: T.colors.textSecondary, fontSize: 12, fontWeight: "600" },
+  value: { color: T.colors.white, fontSize: 20, fontWeight: "800", fontVariant: ["tabular-nums"], textAlign: "center", letterSpacing: -0.4 },
+  label: { color: T.colors.textSecondary, fontSize: T.typography.sizes.sm, fontWeight: "600" },
   warning: { color: T.colors.warningSoft, fontSize: 13 },
 });

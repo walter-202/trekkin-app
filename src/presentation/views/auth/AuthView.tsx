@@ -1,11 +1,10 @@
 import React, { useRef, useState } from "react";
+import { ActionSurface, Banner, Button, Dialog, FadeSlideIn } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
   ScrollView,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   StyleSheet,
   useWindowDimensions,
@@ -16,7 +15,6 @@ import { AndeanTheme as theme } from "../../theme";
 import { Contour } from "./Contour";
 import { LoginForm } from "./LoginForm";
 import { RegisterForm } from "./RegisterForm";
-import { Banner, Button, FadeSlideIn, useReducedMotion } from "../../components/ui";
 
 interface AuthViewProps {
   onBack: () => void;
@@ -31,12 +29,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const wide = width >= 820;
-  const reduced = useReducedMotion();
   const [initialEmail, setInitialEmail] = useState("");
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [accountCreated, setAccountCreated] = useState(false);
-  const [backHover, setBackHover] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollToTop = () => scroll.current?.scrollTo({ y: 0, animated: false });
   const switchMode = (register: boolean, created = false) => {
@@ -58,21 +54,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
     <View style={[styles.header, wide && styles.side]}>
       <Contour />
       <View style={styles.bar}>
-        <Pressable
+        <ActionSurface dark
           disabled={busy}
           onPress={cancel}
-          onHoverIn={() => setBackHover(true)}
-          onHoverOut={() => setBackHover(false)}
-          style={({ pressed }) => [
+          style={({ pressed, hovered }) => [
             styles.back,
-            backHover && styles.backHover,
+            hovered && styles.backHover,
             pressed && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Volver"
         >
           <ChevronLeft size={22} color={colors.text} />
-        </Pressable>
+        </ActionSurface>
         <View style={styles.brand}>
           <Mountain size={19} color={colors.primaryLight} />
           <Text style={styles.brandText}>TREKKIN BOLIVIA</Text>
@@ -129,7 +123,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             />
           )}
           {registering ? (
-            <Pressable
+            <ActionSurface
               style={({ pressed }) => [
                 styles.link,
                 pressed && styles.highlight,
@@ -141,7 +135,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             >
               <Text style={styles.question}>¿Ya tienes cuenta?</Text>
               <Text style={styles.linkText}>Iniciar Sesión</Text>
-            </Pressable>
+            </ActionSurface>
           ) : (
             <View style={styles.secondary}>
               <Button
@@ -153,7 +147,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               />
             </View>
           )}
-          <Pressable
+          <ActionSurface
             onPress={cancel}
             disabled={busy}
             accessibilityRole="link"
@@ -165,15 +159,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
           >
             <Compass size={17} color={colors.successText} />
             <Text style={styles.linkText}>Explorar como invitado</Text>
-          </Pressable>
+          </ActionSurface>
         </FadeSlideIn>
       </View>
     </View>
   );
 
   return (
-    <Modal
-      animationType={reduced ? "none" : "fade"}
+    <Dialog
       onRequestClose={cancel}
       accessibilityLabel={registering ? "Crear cuenta" : "Iniciar sesión"}
     >
@@ -201,7 +194,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </Modal>
+    </Dialog>
   );
 };
 

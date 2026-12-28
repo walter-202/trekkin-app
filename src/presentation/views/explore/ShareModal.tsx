@@ -2,12 +2,11 @@ import { RouteImage } from "./RouteArtwork";
 import { formatDurationMinutes } from "../../utils/format";
 import { difficultyLabels } from "./RouteCard";
 import React, { useEffect, useState } from "react";
+import { ActionSurface, Dialog, FadeSlideIn } from "../../components/ui";
 import {
-  Modal,
   ScrollView,
   View,
   Text,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
   Platform,
@@ -30,7 +29,6 @@ import {
 } from "../../../core/application/share";
 import { shareService } from "../../../infrastructure/share/shareService";
 import { AndeanTheme } from "../../theme";
-import { FadeSlideIn, useReducedMotion } from "../../components/ui";
 
 /**
  * HU-05 — Modal de compartir una ruta publicada (colocalizado en explore,
@@ -60,7 +58,6 @@ function formatShareSummary(route: RouteModel): string {
 export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   const { width } = useWindowDimensions();
   const centered = width >= 640;
-  const reduced = useReducedMotion();
   const [payload, setPayload] = useState<SharePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -124,10 +121,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   };
 
   return (
-    <Modal
+    <Dialog
       visible
       transparent
-      animationType={reduced ? "none" : centered ? "fade" : "slide"}
+      animationType={centered ? "fade" : "slide"}
       onRequestClose={onClose}
     >
       <View style={[styles.overlay, centered && styles.overlayCentered]}>
@@ -143,7 +140,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
           >
           <View style={styles.header}>
             <Text style={styles.title}>Compartir ruta</Text>
-            <Pressable
+            <ActionSurface
               onPress={onClose}
               style={styles.closeBtn}
               accessibilityRole="button"
@@ -151,7 +148,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
               hitSlop={8}
             >
               <X size={18} color={AndeanTheme.colors.inkSecondary} />
-            </Pressable>
+            </ActionSurface>
           </View>
 
           {error && (
@@ -160,7 +157,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
             </Text>
           )}
           {error && !payload && !loading && (
-            <Pressable
+            <ActionSurface
               accessibilityRole="button"
               onPress={() => setAttempt((n) => n + 1)}
               style={({ pressed }) => [
@@ -169,7 +166,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
               ]}
             >
               <Text style={styles.actionBtnText}>Reintentar</Text>
-            </Pressable>
+            </ActionSurface>
           )}
           {loading ? (
             <View style={styles.center}>
@@ -202,7 +199,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
                 </Text>
               </View>
 
-              <Pressable
+              <ActionSurface
                 onPress={handleCopy}
                 style={({ pressed }) => [
                   styles.actionBtn,
@@ -247,10 +244,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
                     </Text>
                   </>
                 )}
-              </Pressable>
+              </ActionSurface>
 
               {Platform.OS !== "web" ? (
-                <Pressable
+                <ActionSurface
                   onPress={handleShareSheet}
                   style={({ pressed }) => [
                     styles.actionBtn,
@@ -262,7 +259,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
                 >
                   <ShareIcon size={16} color={AndeanTheme.colors.white} />
                   <Text style={styles.actionBtnPrimaryText}>Compartir…</Text>
-                </Pressable>
+                </ActionSurface>
               ) : null}
 
               {shared ? (
@@ -287,7 +284,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
           </ScrollView>
         </FadeSlideIn>
       </View>
-    </Modal>
+    </Dialog>
   );
 };
 

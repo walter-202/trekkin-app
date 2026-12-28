@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { ActionSurface, ProgressMeter } from '../../components/ui';
+import { View, Text, StyleSheet } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
 import { useAuth } from '../../../infrastructure/auth/AuthContext';
 import {
@@ -188,14 +189,14 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Pressable
+        <ActionSurface dark
           onPress={goBack}
           style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Volver"
         >
           <ArrowLeft size={18} color={AndeanTheme.colors.text} />
-        </Pressable>
+        </ActionSurface>
         <View style={styles.heading}>
           <Text
             accessibilityRole="header"
@@ -205,11 +206,7 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange
             {STEP_TITLES[step]}
           </Text>
           {progress > 0 && (
-            <View style={styles.track}>
-              {[1, 2, 3, 4].map((n) => (
-                <View key={n} style={[styles.segment, n <= progress && styles.complete]} />
-              ))}
-            </View>
+            <ProgressMeter label="Planificación de ruta" value={progress} steps={4} />
           )}
         </View>
         {progress > 0 && <Text style={styles.progress}>Paso {progress} de 4</Text>}
@@ -304,9 +301,6 @@ const styles = StyleSheet.create({
   heading: { flex: 1, gap: 6 },
   headerTitle: { color: AndeanTheme.colors.text, fontSize: 18, fontWeight: '800' },
   progress: { fontSize: 13, fontWeight: '600', color: AndeanTheme.colors.primaryLight },
-  track: { flexDirection: 'row', gap: 4, maxWidth: 184 },
-  segment: { flex: 1, height: 3, borderRadius: 2, backgroundColor: AndeanTheme.colors.borderLight },
-  complete: { backgroundColor: AndeanTheme.colors.primaryLight },
   pressed: { backgroundColor: AndeanTheme.colors.borderLight },
   sheet: {
     overflow: 'hidden',

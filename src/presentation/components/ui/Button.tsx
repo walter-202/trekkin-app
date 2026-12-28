@@ -1,18 +1,8 @@
-import React, { useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Animated,
-  Easing,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-} from "react-native";
+import React from "react";
+import { ActivityIndicator, View, StyleSheet, Text } from "react-native";
 import { ArrowRight } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
-import { useReducedMotion } from "./useReducedMotion";
-
-const USE_NATIVE_DRIVER = Platform.OS !== "web";
+import { ActionSurface } from "./ActionSurface";
 
 /**
  * CTA andino reusable (hoja clara): primaria esmeralda + variantes outline.
@@ -38,87 +28,40 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   accessibilityLabel,
 }) => {
-  const [focused, setFocused] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const reduced = useReducedMotion();
-  const pressScale = useRef(new Animated.Value(1)).current;
-  const arrowNudge = useRef(new Animated.Value(0)).current;
   const isDisabled = disabled || loading;
   const isPrimary = variant === "primary";
-
-  const animatePress = (toValue: number) => {
-    if (reduced || isDisabled) return;
-    Animated.spring(pressScale, {
-      toValue,
-      speed: 44,
-      bounciness: 3,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  };
-
-  const animateArrow = (toValue: number) => {
-    if (reduced || isDisabled || !isPrimary || icon) return;
-    Animated.timing(arrowNudge, {
-      toValue,
-      duration: 150,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  };
-
   return (
-    <Animated.View style={{ transform: [{ scale: pressScale }] }}>
-      <Pressable
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onHoverIn={() => {
-          setHovered(true);
-          animateArrow(3);
-        }}
-        onHoverOut={() => {
-          setHovered(false);
-          animateArrow(0);
-        }}
-        onPressIn={() => animatePress(0.985)}
-        onPressOut={() => animatePress(1)}
-        onPress={onPress}
-        disabled={isDisabled}
-        style={({ pressed }) => [
-          styles.base,
-          styles[variant],
-          hovered && !isDisabled && (isPrimary ? styles.hoverPrimary : styles.hoverOutline),
-          focused && styles.focused,
-          pressed && (isPrimary ? styles.pressedPrimary : styles.pressed),
-          isDisabled && styles.disabled,
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel ?? title}
-        accessibilityState={{ disabled: isDisabled, busy: loading }}
-      >
-        {loading ? (
-          <ActivityIndicator
-            color={
-              isPrimary
-                ? AndeanTheme.colors.white
-                : AndeanTheme.colors.primaryDark
-            }
-            size="small"
-          />
-        ) : (
-          <>
-            {icon}
-            <Text style={[styles.text, styles[`${variant}Text` as const]]}>
-              {title}
-            </Text>
-            {isPrimary && !icon ? (
-              <Animated.View style={{ transform: [{ translateX: arrowNudge }] }}>
-                <ArrowRight size={17} color={AndeanTheme.colors.white} />
-              </Animated.View>
-            ) : null}
-          </>
+    <ActionSurface
+      onPress={onPress}
+      disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      style={({ pressed, hovered }) => [
+        styles.base,
+        styles[variant],
+        hovered && (isPrimary ? styles.hoverPrimary : styles.hoverOutline),
+        pressed && (isPrimary ? styles.pressedPrimary : styles.pressed),
+        disabled && !loading && styles.disabled,
+      ]}
+    >
+      <View style={[styles.content, loading && styles.hidden]}>
+        {icon}
+        <Text style={[styles.text, styles[`${variant}Text` as const]]}>
+          {title}
+        </Text>
+        {isPrimary && !icon && (
+          <ArrowRight size={17} color={AndeanTheme.colors.white} />
         )}
-      </Pressable>
-    </Animated.View>
+      </View>
+      {loading && (
+        <ActivityIndicator
+          style={StyleSheet.absoluteFill}
+          color={isPrimary ? AndeanTheme.colors.white : AndeanTheme.colors.cta}
+          size="small"
+        />
+      )}
+    </ActionSurface>
   );
 };
 
@@ -129,7 +72,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: AndeanTheme.spacing.sm,
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderWidth: 2,
@@ -169,7 +111,14 @@ const styles = StyleSheet.create({
   pressedPrimary: {
     backgroundColor: AndeanTheme.colors.ctaPressed,
   },
-  focused: { borderColor: AndeanTheme.colors.primary },
+  content: {
+    maxWidth: "100%",
+    flexDirection: "row",
+    gap: AndeanTheme.spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  hidden: { opacity: 0 },
   disabled: {
     opacity: 0.5,
   },

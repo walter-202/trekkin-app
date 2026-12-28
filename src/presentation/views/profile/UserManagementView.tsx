@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Banner, Button, EmptyState } from "../../components/ui";
 import {
   View,
   Text,
@@ -20,7 +21,6 @@ import type { UserProfile } from "../../../core/domain/types";
 import { userProfileService } from "../../../infrastructure/database/userProfileService";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
-import { Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { UserCard } from "./UserCard";
 import { UserDetailView } from "./UserDetailView";
@@ -269,14 +269,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
               <Text style={sheetStyles.muted}>Cargando usuarios…</Text>
             </View>
           ) : error ? undefined : (
-            <View style={styles.empty}>
-              <SearchX size={29} color={AndeanTheme.colors.fieldIcon} />
-              <Text style={styles.emptyTitle} accessibilityLiveRegion="polite">
-                {hasMore ? "Sin coincidencias en esta página" : filtering ? "No encontramos usuarios" : "Aún no hay cuentas"}
-              </Text>
+            <EmptyState icon={SearchX}
+              title={hasMore ? "Sin coincidencias en esta página" : filtering ? "No encontramos usuarios" : "Aún no hay cuentas"}
+              description={filtering && !hasMore ? "Prueba con otro nombre o amplía los filtros." : undefined}>
               {filtering && !hasMore ? (
                 <>
-                  <Text style={styles.emptyCopy}>Prueba con otro nombre o amplía los filtros.</Text>
                   <Button title="Limpiar filtros" accessibilityLabel="Limpiar filtros de usuarios"
                     onPress={clearFilters} variant="outline-green" />
                 </>
@@ -305,7 +302,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                   </Pressable>
                 )
               ) : null}
-            </View>
+            </EmptyState>
           )
         }
         ListFooterComponent={
@@ -378,7 +375,7 @@ function UserFilter<T extends string>({ name, options, value, onSelect }: {
 const { colors, spacing, borderRadius, touchTarget, typography: { sizes } } = AndeanTheme;
 const styles = StyleSheet.create({
   search: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.field, borderRadius: borderRadius.md, borderWidth: 2, borderColor: colors.fieldBorder, paddingLeft: spacing.md, paddingRight: spacing.xs },
-  input: { minHeight: touchTarget, minWidth: 0, outlineWidth: 0 },
+  input: { minHeight: touchTarget, minWidth: 0, outlineStyle: "solid", outlineWidth: 0 },
   focus: { borderColor: colors.focus },
   clear: { minHeight: touchTarget, minWidth: touchTarget, justifyContent: "center", alignItems: "center" },
   filters: { gap: spacing.md },
@@ -390,8 +387,6 @@ const styles = StyleSheet.create({
   chosen: { backgroundColor: colors.cta },
   chosenText: { color: colors.white },
   pressed: { opacity: 0.75 },
-  emptyTitle: { fontWeight: "800", color: colors.ink, fontSize: sizes.lg, textAlign: "center" },
-  emptyCopy: { fontSize: sizes.sm, textAlign: "center", color: colors.inkSecondary, marginBottom: spacing.sm },
   guard: {
     flex: 1,
     backgroundColor: AndeanTheme.colors.background,
@@ -470,7 +465,6 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     flexGrow: 1,
   },
-  empty: { paddingVertical: spacing.lg, gap: spacing.sm, alignItems: "center" },
   footer: { alignItems: "center", paddingVertical: 16 },
   loadingMore: { alignItems: "center", gap: 6 },
   errorRow: { gap: 8 },

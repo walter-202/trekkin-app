@@ -1,18 +1,11 @@
-export const ROUTE_TRANSITION_IDS = {
-  header: "vt-app-header",
-  hero: "vt-route-hero",
-  title: "vt-route-title",
-  badge: "vt-route-badge",
-} as const;
+import { type SharedViewTransitionOptions } from "./transitionContract";
+export * from "./transitionContract";
 
-export interface SharedViewTransitionOptions {
-  reducedMotion?: boolean;
-  direction?: "forward" | "back";
-  prepare?: () => void;
-  onFinished?: () => void;
+export function focusRouteTarget(_id: string) {
+  // Native accessibility follows the active view tree.
 }
 
-/** Native platforms use React Native Animated transitions inside views. */
+/** Native platforms use Reanimated for in-view motion. */
 export function supportsNativeViewTransition(): boolean {
   return false;
 }
@@ -21,7 +14,6 @@ export function runSharedViewTransition(
   update: () => void,
   options?: SharedViewTransitionOptions,
 ): boolean {
-  options?.prepare?.();
   update();
   options?.onFinished?.();
   return false;

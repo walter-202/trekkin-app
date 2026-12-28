@@ -1,15 +1,14 @@
 import { useActivityMap } from "./useActivityMap";
 import { ForegroundLocationSettings } from "./ForegroundLocationSettings";
 import React, { useEffect, useRef, useState } from "react";
+import { ActionSurface, Button, Dialog } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
   StyleSheet,
   ScrollView,
   ActivityIndicator,
   Image,
-  Modal,
 } from "react-native";
 import {
   Navigation,
@@ -41,7 +40,6 @@ import { formatDurationMinutes } from "../../utils/format";
 import type { PlannedPoint } from "../../../core/domain/plan";
 import type { Coordinates, RouteModel } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
-import { Button } from "../../components/ui";
 
 /**
  * HU-06 — Vista de preparación de la actividad.
@@ -297,7 +295,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
               Para consultar el mapa si te quedas sin señal en la montaña, te sugerimos descargarlo antes de iniciar.
             </Text>
           </View>
-          <Pressable
+          <ActionSurface
             onPress={() => setDownloadModalOpen(true)}
             style={styles.downloadActionBtn}
             accessibilityRole="button"
@@ -305,7 +303,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
           >
             <Download size={14} color={AndeanTheme.colors.white} />
             <Text style={styles.downloadActionText}>DESCARGAR</Text>
-          </Pressable>
+          </ActionSurface>
         </View>
       )}
 
@@ -426,10 +424,9 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
 
       {error ? <Text accessibilityRole="alert" style={styles.locationError}>{error}</Text> : null}
       {/* Modal de confirmación si está lejos del inicio */}
-      <Modal
+      <Dialog
         visible={showFarConfirm}
         transparent
-        animationType="fade"
         onRequestClose={() => setShowFarConfirm(false)}
       >
         <View style={styles.modalOverlay}>
@@ -444,14 +441,14 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
               Si empiezas ahora, tu actividad incluirá el tramo de aproximación a la ruta.
             </Text>
             <View style={styles.modalActions}>
-              <Pressable
+              <ActionSurface
                 onPress={() => setShowFarConfirm(false)}
                 style={[styles.modalBtn, styles.modalCancel]}
                 accessibilityRole="button"
               >
                 <Text style={styles.modalCancelText}>CANCELAR Y ACERCARME</Text>
-              </Pressable>
-              <Pressable
+              </ActionSurface>
+              <ActionSurface
                 onPress={() => {
                   setShowFarConfirm(false);
                   void begin();
@@ -460,11 +457,11 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
                 accessibilityRole="button"
               >
                 <Text style={styles.modalConfirmText}>INICIAR DE TODOS MODOS</Text>
-              </Pressable>
+              </ActionSurface>
             </View>
           </View>
         </View>
-      </Modal>
+      </Dialog>
 
       {/* Modal de descarga offline HU-04 */}
       {downloadModalOpen && downloadRoute ? (

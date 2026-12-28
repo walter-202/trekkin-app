@@ -1,34 +1,17 @@
-function syncCommit(fn: () => void): void {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const reactDom = require("react-dom") as {
-      flushSync?: (callback: () => void) => void;
-    };
-    if (typeof reactDom?.flushSync === "function") {
-      reactDom.flushSync(fn);
-      return;
-    }
-  } catch {
-    // Fall back to regular state update when react-dom is unavailable.
-  }
-  fn();
-}
+import { flushSync } from "react-dom";
+import {
+  ROUTE_TRANSITION_IDS,
+  type SharedViewTransitionOptions,
+} from "./transitionContract";
+export * from "./transitionContract";
 
-export const ROUTE_TRANSITION_IDS = {
-  header: "vt-app-header",
-  hero: "vt-route-hero",
-  title: "vt-route-title",
-  badge: "vt-route-badge",
-} as const;
-
-export interface SharedViewTransitionOptions {
-  reducedMotion?: boolean;
-  direction?: "forward" | "back";
-  prepare?: () => void;
-  onFinished?: () => void;
+export function focusRouteTarget(id: string) {
+  const element = document.getElementById(id);
+  element?.focus({ preventScroll: true });
 }
 
 interface BrowserViewTransition {
+  ready: Promise<void>;
   finished: Promise<void>;
   skipTransition?: () => void;
 }
@@ -43,8 +26,7 @@ const FORWARD_CLASS = "trekkin-vt-forward";
 const BACK_CLASS = "trekkin-vt-back";
 
 let styleInjected = false;
-let activeTransition: BrowserViewTransition | null = null;
-let transitionSeq = 0;
+let cancelActive: (() => void) | undefined;
 
 function ensureTransitionStyles(): void {
   if (styleInjected || typeof document === "undefined") return;
@@ -82,7 +64,7 @@ html.${ACTIVE_CLASS} [data-testid="${ROUTE_TRANSITION_IDS.badge}"] {
 }
 
 ::view-transition-group(trekkin-route-hero) {
-  animation-duration: 380ms;
+  animation-duration: 280ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
   border-radius: 16px;
@@ -93,12 +75,12 @@ html.${ACTIVE_CLASS} [data-testid="${ROUTE_TRANSITION_IDS.badge}"] {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  animation-duration: 380ms;
+  animation-duration: 280ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 ::view-transition-group(trekkin-route-title) {
-  animation-duration: 360ms;
+  animation-duration: 260ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 8;
 }
@@ -109,12 +91,12 @@ html.${ACTIVE_CLASS} [data-testid="${ROUTE_TRANSITION_IDS.badge}"] {
   max-width: 100%;
   object-fit: contain;
   object-position: left center;
-  animation-duration: 320ms;
+  animation-duration: 240ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 ::view-transition-group(trekkin-route-badge) {
-  animation-duration: 360ms;
+  animation-duration: 260ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 9;
 }
@@ -123,7 +105,7 @@ html.${ACTIVE_CLASS} [data-testid="${ROUTE_TRANSITION_IDS.badge}"] {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  animation-duration: 320ms;
+  animation-duration: 240ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -132,12 +114,12 @@ html.${ACTIVE_CLASS} [data-testid="${ROUTE_TRANSITION_IDS.badge}"] {
   to { opacity: 0; transform: scale(0.985); }
 }
 @keyframes trekkin-vt-rise-in {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes trekkin-vt-drop-out {
   from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(12px); }
+  to { opacity: 0; transform: translateY(6px); }
 }
 @keyframes trekkin-vt-settle-in {
   from { opacity: 0; transform: scale(0.988); }
@@ -145,17 +127,17 @@ html.${ACTIVE_CLASS} [data-testid="${ROUTE_TRANSITION_IDS.badge}"] {
 }
 
 html.${FORWARD_CLASS}::view-transition-old(root) {
-  animation: 220ms cubic-bezier(0.4, 0, 1, 1) both trekkin-vt-fade-out-scale;
+  animation: 150ms cubic-bezier(0.4, 0, 1, 1) both trekkin-vt-fade-out-scale;
 }
 html.${FORWARD_CLASS}::view-transition-new(root) {
-  animation: 340ms cubic-bezier(0.22, 1, 0.36, 1) both trekkin-vt-rise-in;
+  animation: 250ms cubic-bezier(0.22, 1, 0.36, 1) both trekkin-vt-rise-in;
 }
 
 html.${BACK_CLASS}::view-transition-old(root) {
-  animation: 210ms cubic-bezier(0.4, 0, 1, 1) both trekkin-vt-drop-out;
+  animation: 140ms cubic-bezier(0.4, 0, 1, 1) both trekkin-vt-drop-out;
 }
 html.${BACK_CLASS}::view-transition-new(root) {
-  animation: 320ms cubic-bezier(0.22, 1, 0.36, 1) both trekkin-vt-settle-in;
+  animation: 240ms cubic-bezier(0.22, 1, 0.36, 1) both trekkin-vt-settle-in;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -172,7 +154,10 @@ html.${BACK_CLASS}::view-transition-new(root) {
 
 export function supportsNativeViewTransition(): boolean {
   if (typeof document === "undefined") return false;
-  return typeof (document as ViewTransitionDocument).startViewTransition === "function";
+  return (
+    typeof (document as ViewTransitionDocument).startViewTransition ===
+    "function"
+  );
 }
 
 export function runSharedViewTransition(
@@ -186,69 +171,63 @@ export function runSharedViewTransition(
     onFinished,
   } = options ?? {};
 
-  const doc = typeof document !== "undefined" ? (document as ViewTransitionDocument) : null;
+  const doc =
+    typeof document !== "undefined"
+      ? (document as ViewTransitionDocument)
+      : null;
+  cancelActive?.();
   if (reducedMotion || !doc || typeof doc.startViewTransition !== "function") {
-    prepare?.();
     update();
     onFinished?.();
     return false;
   }
 
   ensureTransitionStyles();
-
-  const token = ++transitionSeq;
-  if (activeTransition) {
-    try {
-      activeTransition.skipTransition?.();
-    } catch {
-      // Ignore already-finished transition errors.
-    }
-    activeTransition = null;
-  }
-
   const root = doc.documentElement;
-  root.classList.remove(FORWARD_CLASS, BACK_CLASS);
-  root.classList.add(
-    ACTIVE_CLASS,
-    direction === "back" ? BACK_CLASS : FORWARD_CLASS,
-  );
+  const directionClass = direction === "back" ? BACK_CLASS : FORWARD_CLASS;
+  let transition: BrowserViewTransition | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let completed = false;
+  let committed = false;
 
-  // Tag the source element synchronously BEFORE the browser captures the old snapshot.
-  if (prepare) {
-    syncCommit(() => {
-      prepare();
-    });
+  function commit() {
+    if (committed || completed) return;
+    committed = true;
+    flushSync(update);
   }
 
-  let transition: BrowserViewTransition;
-  try {
-    transition = doc.startViewTransition(() => {
-      syncCommit(() => {
-        update();
-      });
-    });
-  } catch {
-    root.classList.remove(ACTIVE_CLASS, FORWARD_CLASS, BACK_CLASS);
-    update();
+  function finish() {
+    if (completed) return;
+    completed = true;
+    clearTimeout(deadline);
+    root.classList.remove(ACTIVE_CLASS, directionClass);
+    cancelActive = undefined;
     onFinished?.();
+  }
+
+  function skip() {
+    transition?.skipTransition?.();
+    finish();
+  }
+
+  root.classList.add(ACTIVE_CLASS, directionClass);
+  if (prepare) flushSync(prepare);
+  try {
+    transition = doc.startViewTransition(commit);
+  } catch (error) {
+    finish();
+    if (committed) throw error;
+    update();
     return false;
   }
 
-  activeTransition = transition;
-  const cleanup = () => {
-    if (transitionSeq === token) {
-      activeTransition = null;
-      root.classList.remove(ACTIVE_CLASS, FORWARD_CLASS, BACK_CLASS);
-      onFinished?.();
-    }
-  };
-  const safetyTimer = setTimeout(cleanup, 900);
-  void transition.finished
-    .catch(() => {})
-    .finally(() => {
-      clearTimeout(safetyTimer);
-      cleanup();
-    });
-
+  cancelActive = skip;
+  // A skipped animation can reject ready even though navigation succeeded.
+  void transition.ready.catch(() => {});
+  void transition.finished.then(finish, finish);
+  deadline = setTimeout(() => {
+    commit();
+    skip();
+  }, 900);
   return true;
 }

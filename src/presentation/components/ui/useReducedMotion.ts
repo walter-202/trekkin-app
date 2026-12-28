@@ -1,58 +1,61 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 
-type MatchMediaQuery = {
-  matches: boolean;
-  addEventListener?: (type: "change", listener: (e: { matches: boolean }) => void) => void;
-  removeEventListener?: (type: "change", listener: (e: { matches: boolean }) => void) => void;
-};
+// All controls share one OS subscription. No per-card queries or stale async reads.
+const query =
+  Platform.OS === "web" && typeof globalThis.matchMedia === "function"
+    ? globalThis.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+const subscribers = new Set<() => void>();
+let reduced = query?.matches ?? true;
+let unsubscribe: (() => void) | undefined;
 
-function readWebReducedMotion(): boolean | null {
-  if (Platform.OS !== "web") return null;
-  const matchMedia = (globalThis as { matchMedia?: (query: string) => MatchMediaQuery }).matchMedia;
-  if (typeof matchMedia !== "function") return false;
-  try {
-    return Boolean(matchMedia("(prefers-reduced-motion: reduce)").matches);
-  } catch {
-    return false;
+function connect() {
+  let current = true;
+  const update = (next: boolean) => {
+    if (!current || reduced === next) return;
+    reduced = next;
+    subscribers.forEach((notify) => notify());
+  };
+  if (query) {
+    const read = () => update(query.matches);
+    read();
+    query.addEventListener("change", read);
+    return () => query.removeEventListener("change", read);
   }
+  let changed = false;
+  const listener = AccessibilityInfo.addEventListener(
+    "reduceMotionChanged",
+    (value) => {
+      changed = true;
+      update(value);
+    },
+  );
+  void AccessibilityInfo.isReduceMotionEnabled()
+    .then((value) => {
+      if (!changed) update(value);
+    })
+    .catch(() => {
+      if (!changed) update(true);
+    });
+  return () => {
+    current = false;
+    listener.remove();
+  };
 }
 
-export function useReducedMotion() {
-  const [reduced, setReduced] = useState<boolean>(() => readWebReducedMotion() ?? false);
-
-  useEffect(() => {
-    let current = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((value) => {
-        if (current) setReduced(value);
-      })
-      .catch(() => {});
-
-    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
-
-    let mediaQuery: MatchMediaQuery | null = null;
-    const onMediaChange = (event: { matches: boolean }) => {
-      if (current) setReduced(Boolean(event.matches));
-    };
-    if (Platform.OS === "web") {
-      const matchMedia = (globalThis as { matchMedia?: (query: string) => MatchMediaQuery }).matchMedia;
-      if (typeof matchMedia === "function") {
-        try {
-          mediaQuery = matchMedia("(prefers-reduced-motion: reduce)");
-          mediaQuery.addEventListener?.("change", onMediaChange);
-        } catch {
-          mediaQuery = null;
-        }
-      }
+function subscribe(notify: () => void) {
+  subscribers.add(notify);
+  if (subscribers.size === 1) unsubscribe = connect();
+  return () => {
+    subscribers.delete(notify);
+    if (!subscribers.size) {
+      unsubscribe?.();
+      unsubscribe = undefined;
     }
-
-    return () => {
-      current = false;
-      listener?.remove();
-      mediaQuery?.removeEventListener?.("change", onMediaChange);
-    };
-  }, []);
-
-  return reduced;
+  };
+}
+const snapshot = () => query?.matches ?? reduced;
+export function useReducedMotion() {
+  return useSyncExternalStore(subscribe, snapshot, () => true);
 }

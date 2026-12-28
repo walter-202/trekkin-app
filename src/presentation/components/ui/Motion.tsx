@@ -1,14 +1,10 @@
-import React, { useEffect, useRef } from "react";
-import {
-  Animated,
-  Easing,
-  Platform,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import React from "react";
+import type { StyleProp, ViewStyle } from "react-native";
+import Animated, { cubicBezier } from "react-native-reanimated";
+import { AndeanTheme as theme } from "../../theme";
 import { useReducedMotion } from "./useReducedMotion";
 
-const USE_NATIVE_DRIVER = Platform.OS !== "web";
+const easeOut = cubicBezier(0.23, 1, 0.32, 1);
 
 interface FadeSlideInProps {
   children: React.ReactNode;
@@ -18,62 +14,34 @@ interface FadeSlideInProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/**
- * Restrained action-triggered entrance (e.g. mode switches, expanding panels,
- * route detail open). Renders immediately without motion when reduced motion is enabled.
- */
-export const FadeSlideIn: React.FC<FadeSlideInProps> = ({
+/** Never swap the subtree when the system motion preference changes. */
+export function FadeSlideIn({
   children,
   delay = 0,
-  duration = 220,
+  duration = theme.motion.reveal,
   offset = 8,
   style,
-}) => {
+}: FadeSlideInProps) {
   const reduced = useReducedMotion();
-  const progress = useRef(new Animated.Value(reduced ? 1 : 0)).current;
-
-  useEffect(() => {
-    if (reduced) {
-      progress.setValue(1);
-      return;
-    }
-    progress.setValue(0);
-    const anim = Animated.timing(progress, {
-      toValue: 1,
-      duration,
-      delay,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: USE_NATIVE_DRIVER,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [delay, duration, progress, reduced]);
-
-  if (reduced) {
-    return <Animated.View style={style}>{children}</Animated.View>;
-  }
-
+  const entrance = React.useMemo(
+    () => ({
+      animationName: {
+        from: { opacity: 0, transform: [{ translateY: offset }] },
+        to: { opacity: 1, transform: [{ translateY: 0 }] },
+      },
+      animationDuration: duration,
+      animationDelay: delay,
+      animationTimingFunction: easeOut,
+      animationFillMode: "backwards" as const,
+    }),
+    [delay, duration, offset],
+  );
   return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: progress,
-          transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [offset, 0],
-              }),
-            },
-          ],
-        },
-      ]}
-    >
+    <Animated.View style={[style, !reduced && entrance]}>
       {children}
     </Animated.View>
   );
-};
+}
 
 interface RotatingIconProps {
   rotated: boolean;
@@ -81,44 +49,22 @@ interface RotatingIconProps {
   duration?: number;
 }
 
-/** Smooth 180-degree rotation for disclosure chevrons and expandable controls. */
-export const RotatingIcon: React.FC<RotatingIconProps> = ({
+export function RotatingIcon({
   rotated,
   children,
-  duration = 180,
-}) => {
+  duration = theme.motion.feedback,
+}: RotatingIconProps) {
   const reduced = useReducedMotion();
-  const progress = useRef(new Animated.Value(rotated ? 1 : 0)).current;
-
-  useEffect(() => {
-    if (reduced) {
-      progress.setValue(rotated ? 1 : 0);
-      return;
-    }
-    const anim = Animated.timing(progress, {
-      toValue: rotated ? 1 : 0,
-      duration,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: USE_NATIVE_DRIVER,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [duration, progress, reduced, rotated]);
-
   return (
     <Animated.View
       style={{
-        transform: [
-          {
-            rotate: progress.interpolate({
-              inputRange: [0, 1],
-              outputRange: ["0deg", "180deg"],
-            }),
-          },
-        ],
+        transform: [{ rotate: rotated ? "180deg" : "0deg" }],
+        transitionProperty: "transform",
+        transitionDuration: reduced ? 0 : duration,
+        transitionTimingFunction: easeOut,
       }}
     >
       {children}
     </Animated.View>
   );
-};
+}

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
 import { Plus, MapPinned, Route, Clock, ChevronRight } from 'lucide-react-native';
 import { useAuth } from '../../../infrastructure/auth/AuthContext';
 import {
@@ -7,7 +7,7 @@ import {
   usePlanStore,
 } from '../../../infrastructure/persistence/usePlanStore';
 import { AndeanTheme } from '../../theme';
-import { Banner, Button } from '../../components/ui';
+import { Banner, Button, ActionSurface, EmptyState } from '../../components/ui';
 import { sheetStyles } from '../../components/layout';
 import { difficultyLabels, planDistance } from '../../components/plan/planSummary';
 
@@ -74,21 +74,15 @@ export const DraftsView: React.FC<DraftsViewProps> = ({ onCreate, onOpen }) => {
         </View>
       ) : owned.length === 0 ? (
         recoverable || error ? null : (
-          <View style={styles.emptyCard}>
-            <MapPinned size={36} color={AndeanTheme.colors.successText} />
-            <Text style={styles.emptyTitle}>Todavía no tienes borradores</Text>
-            <Text style={styles.emptyText}>
-              Tus rutas privadas aparecerán aquí para que puedas editarlas o iniciar la grabación
-              GPS.
-            </Text>
-          </View>
+          <EmptyState icon={MapPinned} title="Todavía no tienes borradores"
+            description="Aquí podrás retomar tus rutas privadas, editarlas o iniciar la grabación GPS." />
         )
       ) : (
         available.map((draft) => (
-          <Pressable
+          <ActionSurface feedbackMode="card"
             key={draft.id}
             onPress={() => onOpen(draft.id)}
-            style={({ pressed }) => [styles.draftCard, pressed && styles.pressed]}
+            style={({ pressed, hovered }) => [styles.draftCard, (pressed || hovered) && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={`Abrir borrador ${draft.title || 'sin título'}`}
           >
@@ -119,7 +113,7 @@ export const DraftsView: React.FC<DraftsViewProps> = ({ onCreate, onOpen }) => {
                   : 'Editar'}
               </Text>
             </View>
-          </Pressable>
+          </ActionSurface>
         ))
       )}
     </ScrollView>
@@ -139,22 +133,6 @@ const styles = StyleSheet.create({
   pageTitle: { fontSize: 22, fontWeight: '800', color: AndeanTheme.colors.ink },
   help: { fontSize: 14, lineHeight: 20, color: AndeanTheme.colors.inkSecondary },
   center: { alignItems: 'center', gap: 8, paddingVertical: 32 },
-  emptyCard: {
-    backgroundColor: AndeanTheme.colors.successBg,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.successBorder,
-    borderRadius: 16,
-    padding: 26,
-    alignItems: 'center',
-    gap: 8,
-  },
-  emptyTitle: { color: AndeanTheme.colors.ink, fontSize: 16, fontWeight: '800' },
-  emptyText: {
-    color: AndeanTheme.colors.inkSecondary,
-    fontSize: 12,
-    textAlign: 'center',
-    lineHeight: 17,
-  },
   draftCard: {
     backgroundColor: AndeanTheme.colors.sheet,
     borderWidth: 1,
@@ -162,7 +140,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
   },
-  pressed: { opacity: 0.8 },
+  pressed: { backgroundColor: AndeanTheme.colors.successBg, borderColor: AndeanTheme.colors.focus },
   draftHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   draftIcon: {
     width: 34,

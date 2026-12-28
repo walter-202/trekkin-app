@@ -1,5 +1,19 @@
 # trekkin-app — Historias de Usuario (Figura Oficial del Equipo)
 
+## Interfaz, movimiento y accesibilidad · 2026-12-28
+
+Se revisaron los recorridos de las 23 vistas de producto desde la base `2118213`. La [prueba de transiciones](../scripts/qa/README.md#transiciones-y-foco-del-catálogo) mide cada vuelta mediante teclado.
+
+| Alcance | Cambio y comprobación |
+| --- | --- |
+| HU-03, HU-13 | `ExploreView` conserva el catálogo mientras muestra el detalle. En Chromium el salto al volver a la última ruta pasó de 978 px a 0 px. Foto, título, dificultad y cabecera coinciden entre las dos vistas. Chromium y WebKit completaron cinco escenarios cada uno. Se recuperó el foco en los diez, con una diferencia máxima de 2 px en la lista compacta de WebKit. |
+| HU-01, HU-02, HU-10 | `Field` relaciona cada error de validación con su campo. Se comprobó el foco en el primer error, además de registro, edición de perfil, contraseña y gestión de usuarios en emuladores. |
+| HU-04, HU-05, HU-07, HU-11 | `Dialog` respeta la preferencia del sistema, `ProgressMeter` representa las cuatro etapas de planificación y el avance de descarga. Se probaron el borrador y su recuperación, el enlace compartido y el mapa sin conexión. |
+| HU-06, HU-08, HU-09, HU-12 | Métricas ampliadas, diagnóstico GPS desplegable y controles de pausa, parada y finalización. Se adjuntó un archivo de prueba a una parada. Se exportó GPX sin red y se comprobó una subida a Storage local tras reconectar en Chromium y WebKit. |
+| Transversal | `ActionSurface` comparte respuesta de pulsación, puntero y foco. `EmptyState` comparte la ilustración y la acción de recuperación en cinco vistas. Se probaron controles a 320, 390 y 1280 px y ocho diálogos usan la preferencia de movimiento. |
+
+Se usaron cuentas ficticias, posiciones simuladas y emuladores locales. WebKit necesitó sondeo largo en la copia de QA. Se conservan los porcentajes de aceptación de cada historia hasta comprobar las aplicaciones en dispositivos y completar la revisión humana.
+
 ## Versión 1.0.1 · Android e iOS · 2026-12-28
 
 - **HU-04 y HU-11.** El visor local de respaldo en `OfflineRouteMap.tsx` admite zoom, arrastre, lectura de coordenadas y centrado. Se verificaron 40 encuadres de cinco mapas PMTiles. `offlineFiles.web.ts` permite leer por bloques las descargas nuevas aunque WebKit impida leer Blob sin conexión. Se comprobó el mapa de Obrajes en WebKit con y sin WebGL.

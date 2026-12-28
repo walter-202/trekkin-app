@@ -1,9 +1,9 @@
-import React, { useState } from "react";
+import { ActionSurface } from "./ActionSurface";
+import React, { useId, useState } from "react";
 import {
   View,
   Text,
   TextInput,
-  Pressable,
   StyleSheet,
   type TextInputProps,
 } from "react-native";
@@ -41,6 +41,7 @@ export const Field: React.FC<FieldProps> = ({
 }) => {
   const [visible, setVisible] = useState(false);
   const [focused, setFocused] = useState(false);
+  const errorId = useId();
   const Toggle = visible ? EyeOff : Eye;
 
   return (
@@ -49,8 +50,8 @@ export const Field: React.FC<FieldProps> = ({
       <View
         style={[
           styles.container,
-          error && styles.invalid,
           focused && styles.focus,
+          error && styles.invalid,
         ]}
       >
         {icon}
@@ -65,9 +66,12 @@ export const Field: React.FC<FieldProps> = ({
           autoCorrect={false}
           accessibilityLabel={accessibilityLabel ?? label}
           accessibilityHint={error ?? undefined}
+          aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
         />
         {secureTextEntry ? (
-          <Pressable
+          <ActionSurface
+            disabled={input.editable === false}
             onPress={() => setVisible((v) => !v)}
             style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
             accessibilityRole="button"
@@ -79,13 +83,14 @@ export const Field: React.FC<FieldProps> = ({
               size={19}
               color={visible ? theme.colors.cta : theme.colors.fieldIcon}
             />
-          </Pressable>
+          </ActionSurface>
         ) : null}
       </View>
       {error ? (
         <View style={styles.errorRow}>
           <AlertCircle size={14} color={theme.colors.errorText} />
           <Text
+            nativeID={errorId}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
             style={styles.error}
@@ -124,9 +129,10 @@ const styles = StyleSheet.create({
     paddingRight: spacing.xs,
     minHeight: theme.touchTarget + spacing.sm,
   },
-  focus: { borderColor: colors.focus },
+  focus: { borderColor: colors.focus, backgroundColor: colors.sheet },
   invalid: { borderColor: colors.errorText, backgroundColor: colors.errorBg },
   input: {
+    outlineStyle: "solid",
     outlineWidth: 0,
     flex: 1,
     minWidth: 0,

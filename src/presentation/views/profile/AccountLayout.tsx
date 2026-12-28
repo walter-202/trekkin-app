@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React from "react";
+import { ActionSurface, FadeSlideIn } from "../../components/ui";
 import {
   View,
   ScrollView,
   Text,
   StyleSheet,
-  Pressable,
   KeyboardAvoidingView,
   Platform,
   useWindowDimensions,
@@ -12,7 +12,6 @@ import {
 import { ChevronLeft, ShieldCheck, LockKeyhole } from "lucide-react-native";
 import { Contour } from "../auth/Contour";
 import { AndeanTheme as theme } from "../../theme";
-import { FadeSlideIn } from "../../components/ui";
 
 interface Props {
   name: string;
@@ -38,7 +37,6 @@ export function AccountLayout({
   const { width } = useWindowDimensions();
   const compact = width < 360;
   const wide = width >= 860;
-  const [backHover, setBackHover] = useState(false);
 
   const identityHeader = (
     <View style={[styles.header, wide && styles.side]}>
@@ -46,21 +44,19 @@ export function AccountLayout({
       <View style={[styles.column, compact && styles.compact, wide && styles.sideInner]}>
         <View style={styles.row}>
           {onBack && (
-            <Pressable
+            <ActionSurface dark
               disabled={busy}
               onPress={onBack}
-              onHoverIn={() => setBackHover(true)}
-              onHoverOut={() => setBackHover(false)}
               accessibilityRole="button"
               accessibilityLabel={editing ? "Descartar y volver" : "Volver"}
-              style={({ pressed }) => [
+              style={({ pressed, hovered }) => [
                 styles.back,
-                backHover && styles.backHover,
+                hovered && styles.backHover,
                 pressed && styles.pressed,
               ]}
             >
               <ChevronLeft size={21} color={colors.primaryLight} />
-            </Pressable>
+            </ActionSurface>
           )}
           <Text accessibilityRole="header" style={styles.title}>
             {editing ? "Editar perfil" : "Mi perfil"}

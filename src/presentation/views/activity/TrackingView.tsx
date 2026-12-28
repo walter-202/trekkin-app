@@ -2,17 +2,18 @@ import { ActivityMetrics } from "./ActivityMetrics";
 import { ConfirmActionModal } from "../profile/ConfirmActionModal";
 import { useActivityMap } from "./useActivityMap";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ActionSurface, Dialog, FadeSlideIn, RotatingIcon } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
   StyleSheet,
   ScrollView,
   useWindowDimensions,
-  Modal,
   ActivityIndicator,
 } from "react-native";
 import {
+  ChevronDown,
+  LocateFixed,
   Pause,
   Play,
   Flag,
@@ -259,6 +260,11 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     if (result) onFinish(result);
   };
 
+  const paused = live.phase === "paused";
+  const signalColor = paused || gpsWarning || !lastPoint
+    ? AndeanTheme.colors.warningText
+    : AndeanTheme.colors.successText;
+  const SignalIcon = paused ? Pause : gpsWarning ? AlertTriangle : LocateFixed;
   const visitedCount = live.completedCheckpoints.length;
   const listedCheckpoints = [...live.route.checkpoints, ...(live.newCheckpoints ?? [])];
   const totalCheckpoints = listedCheckpoints.length;
@@ -273,7 +279,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               y reintenta.
             </Text>
             <ForegroundLocationSettings />
-            <Pressable
+            <ActionSurface
               onPress={async () => {
                 await useActivityStore.getState().startWatch(watchOptions);
               }}
@@ -282,7 +288,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               accessibilityLabel="Reintentar activación del GPS"
             >
               <Text style={styles.warningRetryText}>REINTENTAR GPS</Text>
-            </Pressable>
+            </ActionSurface>
           </View>
         )}
 
@@ -382,13 +388,14 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
         />
 
         <View style={styles.diagBox}>
-          <Pressable
+          <ActionSurface
             accessibilityRole="button"
             accessibilityState={{ expanded: showGpsDetails }}
             onPress={() => setShowGpsDetails((open) => !open)}
             style={({ pressed }) => [styles.detailsToggle, pressed && styles.pressed]}
           >
-            <Text style={styles.gpsTitle}>
+            <SignalIcon size={17} color={signalColor} />
+            <Text style={[styles.gpsTitle, { color: signalColor }]}>
               {live.phase === "paused"
                 ? "GPS en pausa"
                 : starting && !watching
@@ -401,7 +408,12 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               {" · "}
               {showGpsDetails ? "Ocultar detalles" : "Ver detalles"}
             </Text>
-            {showGpsDetails && (
+            <RotatingIcon rotated={showGpsDetails}>
+              <ChevronDown size={18} color={signalColor} />
+            </RotatingIcon>
+          </ActionSurface>
+          {showGpsDetails && (
+            <FadeSlideIn offset={4} duration={AndeanTheme.motion.feedback}>
               <Text style={styles.diagText}>
                 Lecturas GPS · {gpsStats.received} recibidas, {gpsStats.accepted} aceptadas.
                 {"\n"}
@@ -414,8 +426,8 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                 {"\n"}
                 Puntos guardados · {mapTrack.length}
               </Text>
-            )}
-          </Pressable>
+            </FadeSlideIn>
+          )}
           {watching && live.phase === "in_progress" && (
             <BackgroundRecording options={watchOptions} />
           )}
@@ -437,7 +449,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           </View>
         )}
 
-        <Pressable
+        <ActionSurface
           onPress={() => lastPoint && setCheckpointPosition(lastPoint)}
           disabled={!canMark}
           accessibilityState={{ disabled: !canMark }}
@@ -453,7 +465,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                 ? "Reanuda para agregar paradas"
                 : "Esperando ubicación GPS"}
           </Text>
-        </Pressable>
+        </ActionSurface>
 
         {(mode === "guide" || totalCheckpoints > 0) && (
           <View style={styles.checkpointsCard}>
@@ -493,7 +505,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                         {visited ? "Visitada" : "Pendiente"}
                       </Text>
                     ) : (
-                      <Pressable
+                      <ActionSurface
                         accessibilityRole="button"
                         accessibilityLabel={`Marcar ${cp.name} como visitada`}
                         disabled={finishing}
@@ -501,7 +513,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                         style={({pressed}) => [styles.visit, pressed && styles.pressed]}
                       >
                         <Text style={styles.visitText}>Marcar</Text>
-                      </Pressable>
+                      </ActionSurface>
                     )}
                   </View>
                 );
@@ -526,7 +538,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
       </ScrollView>
       <View style={styles.actions}>
         {live.phase === "in_progress" ? (
-          <Pressable
+          <ActionSurface
             onPress={handlePause}
             style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             accessibilityRole="button"
@@ -534,10 +546,10 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           >
             <Pause size={16} color={AndeanTheme.colors.inkSecondary} />
             <Text style={styles.secondaryText}>PAUSAR</Text>
-          </Pressable>
+          </ActionSurface>
         ) : (
           live.phase === "paused" && (
-            <Pressable
+            <ActionSurface
               onPress={handleResume}
               style={({ pressed }) => [styles.resumeBtn, pressed && styles.pressed]}
               accessibilityRole="button"
@@ -545,11 +557,11 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
             >
               <Play size={16} color={AndeanTheme.colors.white} />
               <Text style={styles.resumeText}>REANUDAR</Text>
-            </Pressable>
+            </ActionSurface>
           )
         )}
 
-        <Pressable
+        <ActionSurface
           onPress={() => setShowConfirm(true)}
           disabled={finishing}
           style={({ pressed }) => [
@@ -568,13 +580,12 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               <Text style={styles.finishText}>FINALIZAR</Text>
             </>
           )}
-        </Pressable>
+        </ActionSurface>
       </View>
 
-      <Modal
+      <Dialog
         visible={showConfirm}
         transparent
-        animationType="fade"
         onRequestClose={() => setShowConfirm(false)}
       >
         <View style={styles.modalOverlay}>
@@ -585,24 +596,24 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               Se detendrá el registro GPS y se guardará el recorrido en tu historial.
             </Text>
             <View style={styles.modalActions}>
-              <Pressable
+              <ActionSurface
                 onPress={() => setShowConfirm(false)}
                 style={({ pressed }) => [styles.modalCancel, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
                 <Text style={styles.modalCancelText}>CANCELAR</Text>
-              </Pressable>
-              <Pressable
+              </ActionSurface>
+              <ActionSurface
                 onPress={handleFinalize}
                 style={({ pressed }) => [styles.modalConfirm, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
                 <Text style={styles.modalConfirmText}>FINALIZAR</Text>
-              </Pressable>
+              </ActionSurface>
             </View>
           </View>
         </View>
-      </Modal>
+      </Dialog>
 
       <ConfirmActionModal
         visible={visit !== null}
@@ -644,9 +655,9 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   warningBanner: {
-    backgroundColor: "rgba(250,204,21,0.12)",
+    backgroundColor: AndeanTheme.colors.warningBg,
     borderWidth: 1,
-    borderColor: "rgba(250,204,21,0.35)",
+    borderColor: AndeanTheme.colors.warningBorder,
     borderRadius: 12,
     padding: 10,
   },
@@ -673,7 +684,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0.8,
   },
-  detailsToggle: { minHeight: AndeanTheme.touchTarget, justifyContent: "center" },
+  detailsToggle: { minHeight: AndeanTheme.touchTarget, flexDirection: "row", alignItems: "center", gap: AndeanTheme.spacing.sm },
   diagBox: {
     minHeight: AndeanTheme.touchTarget,
     justifyContent: "center",
@@ -685,7 +696,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 2,
   },
-  gpsTitle: { color: AndeanTheme.colors.successText, fontSize: 13, fontWeight: "700" },
+  gpsTitle: { flex: 1, fontSize: AndeanTheme.typography.sizes.sm, fontWeight: "700" },
   diagText: {
     color: AndeanTheme.colors.inkSecondary,
     fontSize: 13,

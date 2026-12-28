@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -16,7 +15,7 @@ import {
   X,
 } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
-import { FadeSlideIn, RotatingIcon } from "../../components/ui";
+import { ActionSurface, FadeSlideIn, RotatingIcon } from "../../components/ui";
 import { difficultyLabels } from "./RouteCard";
 import type { CatalogFilters } from "./useRouteCatalog";
 
@@ -52,23 +51,19 @@ function Choices<T extends string>({
   selected: T;
   choose: (value: T) => void;
 }) {
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   return (
     <View style={styles.choices}>
       {(Object.keys(labels) as T[]).map((key) => {
         const active = key === selected;
-        const hovered = hoveredKey === key;
         return (
-          <Pressable
+          <ActionSurface
             key={key}
-            onHoverIn={() => setHoveredKey(key)}
-            onHoverOut={() => setHoveredKey((cur) => (cur === key ? null : cur))}
             onPress={() => choose(key)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             accessibilityLabel={prefix + " " + labels[key]}
-            style={({ pressed }) => [
+            style={({ pressed, hovered }) => [
               styles.chip,
               hovered && !active && styles.chipHover,
               active && styles.active,
@@ -78,7 +73,7 @@ function Choices<T extends string>({
             <Text style={[styles.chipText, active && styles.selected]}>
               {labels[key]}
             </Text>
-          </Pressable>
+          </ActionSurface>
         );
       })}
     </View>
@@ -110,7 +105,6 @@ export function CatalogControls({
   hasMore,
 }: FilterProps) {
   const [focused, setFocused] = useState(false);
-  const [hoveredBtn, setHoveredBtn] = useState<string | null>(null);
   const { width, fontScale } = useWindowDimensions();
   const wide = width / fontScale >= 820;
   const { texto, dificultad, distanceRange, durationRange } = value;
@@ -141,14 +135,14 @@ export function CatalogControls({
             accessibilityLabel="Buscar rutas"
           />
           {texto.length > 0 && (
-            <Pressable
+            <ActionSurface
               accessibilityLabel="Borrar texto de búsqueda"
               accessibilityRole="button"
               onPress={() => onChange({ texto: "" })}
               style={styles.square}
             >
               <X size={17} color={colors.fieldLabel} />
-            </Pressable>
+            </ActionSurface>
           )}
         </View>
         <View style={wide ? styles.wideChoices : styles.mobileChoices}>
@@ -163,16 +157,14 @@ export function CatalogControls({
         </View>
       </View>
       <View style={styles.toolbar}>
-        <Pressable
-          onHoverIn={() => setHoveredBtn("filters")}
-          onHoverOut={() => setHoveredBtn(null)}
+        <ActionSurface
           onPress={onExpand}
           accessibilityLabel="Mostrar u ocultar filtros avanzados de distancia y duración"
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          style={({ pressed }) => [
+          style={({ pressed, hovered }) => [
             styles.control,
-            (hoveredBtn === "filters" || expanded) && styles.controlActive,
+            (hovered || expanded) && styles.controlActive,
             pressed && styles.pressed,
           ]}
         >
@@ -183,23 +175,21 @@ export function CatalogControls({
           <RotatingIcon rotated={expanded}>
             <ChevronDown size={15} color={colors.cta} />
           </RotatingIcon>
-        </Pressable>
+        </ActionSurface>
         {filtered && (
-          <Pressable
-            onHoverIn={() => setHoveredBtn("clear")}
-            onHoverOut={() => setHoveredBtn(null)}
+          <ActionSurface
             onPress={onClear}
             accessibilityRole="button"
             accessibilityLabel="Limpiar filtros de búsqueda"
-            style={({ pressed }) => [
+            style={({ pressed, hovered }) => [
               styles.control,
-              hoveredBtn === "clear" && styles.controlActive,
+              hovered && styles.controlActive,
               pressed && styles.pressed,
             ]}
           >
             <X size={15} color={colors.cta} />
             <Text style={styles.action}>Limpiar</Text>
-          </Pressable>
+          </ActionSurface>
         )}
         {count !== undefined && (
           <Text style={styles.count} accessibilityLiveRegion="polite">
@@ -207,18 +197,16 @@ export function CatalogControls({
             {hasMore ? " en esta lista" : ""}
           </Text>
         )}
-        <Pressable
-          onHoverIn={() => setHoveredBtn("view")}
-          onHoverOut={() => setHoveredBtn(null)}
+        <ActionSurface
           accessibilityRole="button"
           accessibilityLabel={
             compact ? "Ver con fotos" : "Ver en lista compacta"
           }
           onPress={onToggle}
-          style={({ pressed }) => [
+          style={({ pressed, hovered }) => [
             styles.square,
             styles.toggle,
-            hoveredBtn === "view" && styles.toggleHover,
+            hovered && styles.toggleHover,
             pressed && styles.pressed,
           ]}
         >
@@ -227,7 +215,7 @@ export function CatalogControls({
           ) : (
             <List size={20} color={colors.cta} />
           )}
-        </Pressable>
+        </ActionSurface>
       </View>
       {expanded && (
         <FadeSlideIn duration={190} offset={6}>
@@ -262,7 +250,7 @@ const styles = StyleSheet.create({
   wide: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   wideSearch: { flex: 1 },
   wideChoices: { flex: 1.3 },
-  mobileChoices: { paddingTop: spacing.xs },
+  mobileChoices: { paddingTop: spacing.sm },
   square: {
     width: touchTarget,
     height: touchTarget,
@@ -305,7 +293,7 @@ const styles = StyleSheet.create({
     minHeight: touchTarget,
     minWidth: touchTarget,
     maxWidth: "100%",
-    borderRadius: borderRadius.full,
+    borderRadius: borderRadius.md,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.sm,
@@ -318,7 +306,7 @@ const styles = StyleSheet.create({
     borderColor: colors.fieldBorderStrong,
   },
   active: { backgroundColor: colors.cta, borderColor: colors.cta },
-  pressed: { opacity: 0.72 },
+  pressed: { opacity: 0.78 },
   chipText: {
     fontSize: sizes.sm,
     fontWeight: "600",

@@ -2,7 +2,8 @@ import { ActivityMetrics } from "./ActivityMetrics";
 import { ExportGpxButton } from "./ExportGpxButton";
 import { useActivityMap } from "./useActivityMap";
 import React, { useEffect, useState } from "react";
-import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
+import { ActionSurface, Banner } from "../../components/ui";
+import { View, Text, StyleSheet, ScrollView } from "react-native";
 import {
   ChevronLeft,
   History,
@@ -29,7 +30,6 @@ import { ShareModal } from "../explore/ShareModal";
 import { ConfirmActionModal } from "../profile/ConfirmActionModal";
 import type { RouteModel, TrekkinActivity } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
-import { Banner } from "../../components/ui";
 
 const MAX_PLAN_WAYPOINTS = 5000;
 
@@ -241,7 +241,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
       ) : null}
 
       {canUpdatePlan ? (
-        <Pressable
+        <ActionSurface
           onPress={() => {
             if (saved.recordedPoints.length > MAX_PLAN_WAYPOINTS) {
               setPlanFeedback({
@@ -273,11 +273,11 @@ export const ResultView: React.FC<ResultViewProps> = ({
                 ? "RUTA ACTUALIZADA (EN REVISIÓN)"
                 : "ACTUALIZAR RUTA PLANIFICADA"}
           </Text>
-        </Pressable>
+        </ActionSurface>
       ) : null}
 
       {linkedRoute?.status === "published" ? (
-        <Pressable
+        <ActionSurface
           onPress={() => setShareOpen(true)}
           style={({ pressed }) => [
             styles.secondaryBtn,
@@ -288,7 +288,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
         >
           <Share2 size={16} color={AndeanTheme.colors.primaryDark} />
           <Text style={styles.shareBtnText}>COMPARTIR</Text>
-        </Pressable>
+        </ActionSurface>
       ) : (
         <View style={styles.shareNotice}>
           <Text style={styles.shareNoticeText}>
@@ -303,7 +303,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
 
       <ExportGpxButton activity={saved} />
 
-      <Pressable
+      <ActionSurface
         onPress={onViewTrack}
         style={({ pressed }) => [
           styles.secondaryBtn,
@@ -314,10 +314,10 @@ export const ResultView: React.FC<ResultViewProps> = ({
       >
         <MapIcon size={16} color={AndeanTheme.colors.inkSecondary} />
         <Text style={styles.secondaryText}>VER RECORRIDO</Text>
-      </Pressable>
+      </ActionSurface>
 
       {onGoHistory ? (
-        <Pressable
+        <ActionSurface
           onPress={onGoHistory}
           style={({ pressed }) => [
             styles.secondaryBtn,
@@ -328,17 +328,17 @@ export const ResultView: React.FC<ResultViewProps> = ({
         >
           <History size={16} color={AndeanTheme.colors.inkSecondary} />
           <Text style={styles.secondaryText}>IR AL HISTORIAL</Text>
-        </Pressable>
+        </ActionSurface>
       ) : null}
 
-      <Pressable
+      <ActionSurface
         onPress={onClose}
         style={styles.linkBtn}
         accessibilityRole="button"
       >
         <ChevronLeft size={14} color={AndeanTheme.colors.inkSecondary} />
         <Text style={styles.linkText}>Volver al inicio</Text>
-      </Pressable>
+      </ActionSurface>
 
       <ConfirmActionModal
         visible={confirmPlanUpdate}

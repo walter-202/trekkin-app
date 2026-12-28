@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
+import { ActionSurface, Button, EmptyState } from "../../components/ui";
 import {
   View,
   Text,
@@ -22,7 +23,6 @@ import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
 import { formatDuration, formatKm, formatDate } from "../../utils/format";
 import { AndeanTheme } from "../../theme";
-import { Button } from "../../components/ui";
 import { sheetStyles } from "../../components/layout";
 
 /**
@@ -47,7 +47,6 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 }) => {
   const { width, fontScale } = useWindowDimensions();
   const columns = width / fontScale >= 820 ? 2 : 1;
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const { currentUser } = useAuth();
   const uid = currentUser?.uid;
   const records = useActivityStore((s) => s.activities);
@@ -87,21 +86,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         </ScrollView>
       ) : activities.length === 0 ? (
         <ScrollView contentContainerStyle={styles.center}>
-          <View style={styles.emptyIcon}>
-            <History size={36} color={AndeanTheme.colors.cta} />
-          </View>
-          <Text accessibilityRole="header" style={styles.emptyTitle}>
-            Tu primera caminata
-          </Text>
-          <Text style={styles.emptyText}>
-            Al finalizar una ruta podrás ver aquí el mapa, las paradas y el
-            tiempo que caminaste.
-          </Text>
-          {onExplore && (
-            <View style={styles.emptyCta}>
-              <Button title="Explorar rutas" onPress={onExplore} />
-            </View>
-          )}
+          <EmptyState icon={History} title="Tu primera caminata"
+            description="Cuando termines una ruta, aquí verás el mapa, las paradas y el tiempo que caminaste.">
+            {onExplore && <Button title="Explorar rutas" onPress={onExplore} />}
+          </EmptyState>
         </ScrollView>
       ) : (
         <FlatList
@@ -127,18 +115,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           }
           renderItem={({ item }) => {
             const completed = item.status === "completed";
-            const hovered = hoveredId === item.id;
             return (
               <View style={columns > 1 ? styles.half : undefined}>
-                <Pressable
-                  onHoverIn={() => setHoveredId(item.id)}
-                  onHoverOut={() =>
-                    setHoveredId((cur) => (cur === item.id ? null : cur))
-                  }
+                <ActionSurface
+                  feedbackMode="card"
                   onPress={() => onSelect(item.id)}
-                  style={({ pressed }) => [
+                  style={({ pressed, hovered, focused }) => [
                     styles.card,
-                    hovered && styles.cardHover,
+                    (hovered || focused) && styles.cardHover,
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
@@ -208,13 +192,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   </View>
                   <ChevronRight
                     size={17}
-                    color={
-                      hovered
-                        ? AndeanTheme.colors.cta
-                        : AndeanTheme.colors.fieldIcon
-                    }
+                    color={AndeanTheme.colors.cta}
                   />
-                </Pressable>
+                </ActionSurface>
               </View>
             );
           }}
@@ -249,30 +229,6 @@ const styles = StyleSheet.create({
   },
   columns: { columnGap: "2%" },
   half: { width: "49%" },
-  emptyIcon: {
-    borderRadius: 42,
-    padding: 21,
-    backgroundColor: AndeanTheme.colors.successBg,
-    marginBottom: 8,
-  },
-  emptyTitle: {
-    color: AndeanTheme.colors.ink,
-    fontWeight: "800",
-    fontSize: 22,
-    textAlign: "center",
-  },
-  emptyText: {
-    color: AndeanTheme.colors.inkSecondary,
-    lineHeight: 22,
-    fontSize: 15,
-    maxWidth: 360,
-    textAlign: "center",
-    marginBottom: 14,
-  },
-  emptyCta: {
-    width: "100%",
-    maxWidth: 260,
-  },
   summary: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -6,14 +6,13 @@ import {
   useWindowDimensions,
   View,
   Text,
-  Pressable,
+  type Pressable,
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import * as Linking from "expo-linking";
 import { AppNavigation, Brand, RecordingShortcut } from "./presentation/components/nav/AppNavigation";
-import { SectionBody } from "./presentation/components/nav/SectionBody";
 import { Menu, LogIn } from "lucide-react-native";
 import { AuthProvider, useAuth } from "./infrastructure/auth/AuthContext";
 import { AuthView } from "./presentation/views/auth/AuthView";
@@ -29,7 +28,7 @@ import { useRecordingLifecycle } from "./presentation/views/activity/useRecordin
 import { ActivityView } from "./presentation/views/activity/ActivityView";
 import { HistoryHubView } from "./presentation/views/activity/HistoryHubView";
 import { Drawer, type DrawerRoute } from "./presentation/components/nav/Drawer";
-import { Banner, ROUTE_TRANSITION_IDS } from "./presentation/components/ui";
+import { ActionSurface, Banner, ROUTE_TRANSITION_IDS } from "./presentation/components/ui";
 import { AndeanTheme } from "./presentation/theme";
 import { clearRouteLink, watchRouteLinks } from "./infrastructure/share/routeLinks";
 import { parseShareLink } from "./core/domain/share.schemas";
@@ -92,7 +91,6 @@ function Gate() {
   const [catalogKey, setCatalogKey] = useState(0);
   const [startError, setStartError] = useState<string | null>(null);
   const [nested, setNested] = useState(false);
-  const [hoveredBtn, setHoveredBtn] = useState<"menu" | "account" | null>(null);
   const { width, height, fontScale } = useWindowDimensions();
   const wide = width / fontScale >= 920;
   const showShortcuts = !authIntent && !pendingRouteId && !nested &&
@@ -335,14 +333,12 @@ function Gate() {
         testID={ROUTE_TRANSITION_IDS.header}
         style={[styles.topBar, wide && styles.wideBar]}
       >
-        <Pressable
+        <ActionSurface dark
           ref={menuButton}
-          onHoverIn={() => setHoveredBtn("menu")}
-          onHoverOut={() => setHoveredBtn((cur) => (cur === "menu" ? null : cur))}
           onPress={() => setDrawerOpen(true)}
-          style={({ pressed }) => [
+          style={({ pressed, hovered }) => [
             styles.burgerBtn,
-            hoveredBtn === "menu" && styles.hovered,
+            hovered && styles.hovered,
             pressed && styles.pressed,
           ]}
           accessibilityState={{ expanded: drawerOpen }}
@@ -351,7 +347,7 @@ function Gate() {
           hitSlop={8}
         >
           <Menu size={20} color={AndeanTheme.colors.text} />
-        </Pressable>
+        </ActionSurface>
 
         <Brand />
         {wide && (
@@ -359,13 +355,11 @@ function Gate() {
         )}
 
         {currentUser ? (
-          <Pressable
-            onHoverIn={() => setHoveredBtn("account")}
-            onHoverOut={() => setHoveredBtn((cur) => (cur === "account" ? null : cur))}
+          <ActionSurface dark
             onPress={() => handleNavigate("perfil")}
-            style={({ pressed }) => [
+            style={({ pressed, hovered }) => [
               styles.accountBtn,
-              hoveredBtn === "account" && styles.hovered,
+              hovered && styles.hovered,
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -377,15 +371,13 @@ function Gate() {
             {width / fontScale > 365 && <Text style={styles.accountText} numberOfLines={1}>
               {(currentUser.displayName ?? "").trim().split(" ")[0]}
             </Text>}
-          </Pressable>
+          </ActionSurface>
         ) : (
-          <Pressable
-            onHoverIn={() => setHoveredBtn("account")}
-            onHoverOut={() => setHoveredBtn((cur) => (cur === "account" ? null : cur))}
+          <ActionSurface dark
             onPress={requestLogin}
-            style={({ pressed }) => [
+            style={({ pressed, hovered }) => [
               styles.accountBtn,
-              hoveredBtn === "account" && styles.hovered,
+              hovered && styles.hovered,
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -393,14 +385,14 @@ function Gate() {
           >
             <LogIn size={16} color={AndeanTheme.colors.primaryLight} />
             <Text style={styles.accountText}>Entrar</Text>
-          </Pressable>
+          </ActionSurface>
         )}
       </View>
 
       {/* Contenido principal */}
       {screen !== "activity" && screen !== "free-record" && !(screen === "record" && nested) &&
         <RecordingShortcut uid={uid} onReturn={() => handleNavigate("actividad")} />}
-      <SectionBody section={screen}>
+      <View style={styles.content}>
         {startError ? <Banner tone="error" message={startError} /> : null}
         {pendingStart ? (
           <Text style={styles.loadingText} accessibilityLiveRegion="polite">
@@ -408,7 +400,7 @@ function Gate() {
           </Text>
         ) : null}
         {mainContent}
-      </SectionBody>
+      </View>
       {!wide && showShortcuts && height >= 610 && fontScale <= 1.3 && (
         <AppNavigation guest={!currentUser} active={menuFor[screen]} onNavigate={handleNavigate} />
       )}
@@ -454,6 +446,7 @@ export default function App() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
   gate: { flex: 1 },
+  content: { flex: 1 },
   center: {
     flex: 1,
     backgroundColor: AndeanTheme.colors.background,

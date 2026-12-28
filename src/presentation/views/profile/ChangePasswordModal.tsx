@@ -1,9 +1,8 @@
 import React, { useRef } from "react";
+import { ActionSurface, Banner, Button, Dialog, Field } from "../../components/ui";
 import {
-  Modal,
   View,
   Text,
-  Pressable,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -14,8 +13,6 @@ import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useAuthForm } from "../auth/useAuthForm";
 import { ChangePasswordSchema } from "../../../core/domain/auth.schemas";
 import { AndeanTheme } from "../../theme";
-import { Banner, Button, Field } from "../../components/ui";
-import { useReducedMotion } from "../../components/ui/useReducedMotion";
 
 interface ChangePasswordModalProps {
   visible: boolean;
@@ -29,7 +26,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   onSuccess,
 }) => {
   const { changePassword } = useAuth();
-  const reduceMotion = useReducedMotion();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const { field, handleSubmit: handleSave, busy: saving, message: errorMsg } = useAuthForm(
     ChangePasswordSchema, { currentPassword: "", newPassword: "", confirmPassword: "" },
@@ -43,10 +39,9 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const handleClose = () => { if (!saving) onClose(); };
 
   return (
-    <Modal
+    <Dialog
       visible={visible}
       transparent
-      animationType={reduceMotion ? "none" : "fade"}
       onRequestClose={handleClose}
     >
       <KeyboardAvoidingView
@@ -59,7 +54,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               <Text style={styles.eyebrow}>SEGURIDAD DE CUENTA</Text>
               <Text accessibilityRole="header" style={styles.title}>Cambiar contraseña</Text>
             </View>
-            <Pressable
+            <ActionSurface
               onPress={handleClose}
               disabled={saving}
               style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
@@ -68,7 +63,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               accessibilityLabel="Cerrar modal de cambio de contraseña"
             >
               <X size={18} color={AndeanTheme.colors.fieldHint} />
-            </Pressable>
+            </ActionSurface>
           </View>
 
           <ScrollView
@@ -126,7 +121,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </Dialog>
   );
 };
 

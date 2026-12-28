@@ -1,5 +1,5 @@
 import { Ridge } from "./RouteArtwork";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -15,7 +15,11 @@ import type { RouteModel } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
 import {
   Banner,
+  EmptyState,
   Button,
+  focusRouteTarget,
+  routeBackId,
+  routeCardId,
   runSharedViewTransition,
   supportsNativeViewTransition,
   useReducedMotion,
@@ -52,17 +56,15 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 }) => {
   const { isAuthenticated, isGuest, exitGuest } = useAuth();
   const reduced = useReducedMotion();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const lastRoute = useRef<string | null>(null);
   const [selectedRoute, setSelectedRoute] = useState<RouteModel | null>(null);
+  const selectedId = selectedRoute?.id;
   const [transitioningId, setTransitioningId] = useState<string | null>(null);
   const [enteredViaVt, setEnteredViaVt] = useState(false);
   const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
   const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    onDetailChange?.(!!selectedId);
-    return () => onDetailChange?.(false);
-  }, [selectedId, onDetailChange]);
+  useEffect(() => () => onDetailChange?.(false), [onDetailChange]);
   const columns =
     width / fontScale >= 1100 && !compact
       ? 3
@@ -82,6 +84,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     phase,
   } = useRouteCatalog();
 
+  useLayoutEffect(() => {
+    if (selectedId) {
+      lastRoute.current = selectedId;
+      focusRouteTarget(routeBackId);
+    } else if (lastRoute.current) {
+      focusRouteTarget(routeCardId(lastRoute.current));
+      lastRoute.current = null;
+    }
+  }, [selectedId]);
+
   function resetFilters() {
     setExpanded(false);
     clear();
@@ -89,11 +101,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   function openRoute(routeId: string) {
     const matched = results.find((item) => item.id === routeId) ?? null;
+    if (!matched) return;
     const willUseNativeVt = !reduced && supportsNativeViewTransition();
     runSharedViewTransition(
       () => {
         setEnteredViaVt(willUseNativeVt);
-        setSelectedId(routeId);
+        onDetailChange?.(true);
         setSelectedRoute(matched);
       },
       {
@@ -110,7 +123,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     runSharedViewTransition(
       () => {
         setEnteredViaVt(false);
-        setSelectedId(null);
+        onDetailChange?.(false);
         setSelectedRoute(null);
       },
       {
@@ -124,174 +137,183 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     );
   }
 
-  if (selectedId) {
-    return (
-      <RouteDetailView
-        routeId={selectedId}
-        initialRoute={selectedRoute ?? undefined}
-        skipEnterAnimation={enteredViaVt}
-        onBack={closeRoute}
-        onRequireAuth={onRequireAuth}
-        onStartActivity={onStartActivity}
-        onShareRequireAuth={onRequireAuthForShare}
-        autoOpenShare={autoOpenShareRouteId === selectedId}
-        onShareAutoOpened={onShareAutoOpened}
-      />
-    );
-  }
+  const detail = selectedId ? (
+    <RouteDetailView
+      routeId={selectedId}
+      initialRoute={selectedRoute ?? undefined}
+      skipEnterAnimation={enteredViaVt}
+      onBack={closeRoute}
+      onRequireAuth={onRequireAuth}
+      onStartActivity={onStartActivity}
+      onShareRequireAuth={onRequireAuthForShare}
+      autoOpenShare={autoOpenShareRouteId === selectedId}
+      onShareAutoOpened={onShareAutoOpened}
+    />
+  ) : null;
 
   const noMatches = phase === "ready" && !results.length && !hasMore;
   return (
-    <View style={styles.screen}>
-      <View style={styles.heading}>
-        {!onBack && (
-          <View pointerEvents="none" style={styles.ridge}>
-            <Ridge />
-          </View>
-        )}
-        <Text style={styles.title} accessibilityRole="header">
-          Explorar rutas
-        </Text>
-        {onBack && (
-          <Pressable
-            onPress={onBack}
-            style={styles.back}
-            accessibilityRole="button"
-            accessibilityLabel="Volver al inicio"
-          >
-            <Text style={styles.link}>Inicio</Text>
-          </Pressable>
-        )}
-      </View>
-      <View style={styles.sheet}>
-        <FlatList
-          key={columns}
-          numColumns={columns}
-          columnWrapperStyle={columns > 1 ? styles.columns : undefined}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          data={results}
-          keyExtractor={(item) => item.id}
-          ListHeaderComponent={
-            <CatalogControls
-              expanded={expanded}
-              onExpand={() => setExpanded((open) => !open)}
-              compact={compact}
-              onToggle={() => setCompact((value) => !value)}
-              value={filters}
-              onChange={setFilter}
-              filtered={filtered}
-              onClear={resetFilters}
-              count={
-                phase === "ready" || results.length ? results.length : undefined
-              }
-              hasMore={hasMore}
-            />
-          }
-          renderItem={({ item }) => (
-            <View
-              style={
-                columns === 3
-                  ? styles.third
-                  : columns === 2
-                    ? styles.half
-                    : undefined
-              }
-            >
-              <RouteCard
-                compact={compact}
-                route={item}
-                transitionActive={transitioningId === item.id}
-                onPress={openRoute}
-              />
+    <>
+      {detail}
+      {/* Keep scroll, filters and loaded images for the reverse transition. */}
+      <View
+        style={[styles.screen, selectedId && styles.hidden]}
+        aria-hidden={!!selectedId}
+        importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
+      >
+        <View style={styles.heading}>
+          {!onBack && (
+            <View pointerEvents="none" style={styles.ridge}>
+              <Ridge />
             </View>
           )}
-          onEndReached={loadMore}
-          onEndReachedThreshold={0.4}
-          ListEmptyComponent={
-            phase === "offline" ? (
-              <View style={styles.empty} accessibilityLiveRegion="polite">
-                <WifiOff size={32} color={colors.successText} />
-                <Text style={styles.emptyTitle}>Catálogo sin conexión</Text>
-                <Text style={styles.hint}>
-                  Puedes abrir las rutas guardadas en este dispositivo.
-                </Text>
-                <Button title="Ver descargas" onPress={onOpenDownloads} />
-                <Button title="Reintentar" variant="outline-green" onPress={retry} />
-              </View>
-            ) : noMatches ? (
-              <View style={styles.empty} accessibilityLiveRegion="polite">
-                {!catalogEmpty ? (
-                  <SearchX size={32} color={colors.successText} />
-                ) : (
-                  <Mountain size={32} color={colors.successText} />
-                )}
-                <Text style={styles.emptyTitle}>
-                  {!catalogEmpty
-                    ? "Sin coincidencias"
-                    : "No hay rutas disponibles"}
-                </Text>
-                <Text style={styles.hint}>
-                  {!catalogEmpty
-                    ? "Prueba con otra región o limpia los filtros para ver todas las rutas."
-                    : "Comprueba tu conexión o vuelve más tarde para consultar las rutas publicadas."}
-                </Text>
-                {!catalogEmpty ? (
-                  <Button title="Ver todas las rutas" onPress={resetFilters} />
-                ) : (
-                  <Button title="Volver a cargar" onPress={retry} />
-                )}
-              </View>
-            ) : undefined
-          }
-          ListFooterComponent={
-            <View style={styles.footer}>
-              {phase === "loading" && (
-                <View style={styles.busy} accessibilityLiveRegion="polite">
-                  <ActivityIndicator color={colors.successText} />
-                  <Text style={styles.hint}>
-                    {hasMore
-                      ? "Cargando más rutas…"
-                      : "Cargando rutas publicadas…"}
-                  </Text>
-                </View>
-              )}
-              {phase === "error" && (
-                <View>
-                  <Banner
-                    tone="error"
-                    message={
-                      hasMore
-                        ? "No se pudieron cargar más rutas. Revisa tu conexión."
-                        : "No se pudo abrir el catálogo. Revisa tu conexión e inténtalo de nuevo."
-                    }
-                  />
-                  <Button title="Reintentar" onPress={retry} />
-                </View>
-              )}
-              {hasMore && phase === "ready" && (
-                <Button
-                  title="Cargar más rutas"
-                  variant="outline-green"
-                  onPress={loadMore}
+          <Text style={styles.title} accessibilityRole="header">
+            Explorar rutas
+          </Text>
+          {onBack && (
+            <Pressable
+              onPress={onBack}
+              style={styles.back}
+              accessibilityRole="button"
+              accessibilityLabel="Volver al inicio"
+            >
+              <Text style={styles.link}>Inicio</Text>
+            </Pressable>
+          )}
+        </View>
+        <View style={styles.sheet}>
+          <FlatList
+            key={columns}
+            numColumns={columns}
+            columnWrapperStyle={columns > 1 ? styles.columns : undefined}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            data={results}
+            keyExtractor={(item) => item.id}
+            ListHeaderComponent={
+              <CatalogControls
+                expanded={expanded}
+                onExpand={() => setExpanded((open) => !open)}
+                compact={compact}
+                onToggle={() => setCompact((value) => !value)}
+                value={filters}
+                onChange={setFilter}
+                filtered={filtered}
+                onClear={resetFilters}
+                count={
+                  phase === "ready" || results.length
+                    ? results.length
+                    : undefined
+                }
+                hasMore={hasMore}
+              />
+            }
+            renderItem={({ item }) => (
+              <View
+                style={
+                  columns === 3
+                    ? styles.third
+                    : columns === 2
+                      ? styles.half
+                      : undefined
+                }
+              >
+                <RouteCard
+                  compact={compact}
+                  route={item}
+                  transitionActive={!selectedId && transitioningId === item.id}
+                  onPress={openRoute}
                 />
-              )}
-              {!!results.length &&
-                !isAuthenticated &&
-                (onRequireAuth || isGuest) && (
+              </View>
+            )}
+            onEndReached={selectedId ? undefined : loadMore}
+            onEndReachedThreshold={0.4}
+            ListEmptyComponent={
+              phase === "offline" ? (
+                <EmptyState
+                  icon={WifiOff}
+                  title="Catálogo sin conexión"
+                  description="Puedes abrir las rutas guardadas en este dispositivo."
+                >
+                  <Button title="Ver descargas" onPress={onOpenDownloads} />
                   <Button
-                    title="Iniciar sesión / Crear cuenta"
+                    title="Reintentar"
                     variant="outline-green"
-                    onPress={onRequireAuth ?? exitGuest}
-                    accessibilityLabel="Iniciar sesión o crear cuenta"
+                    onPress={retry}
+                  />
+                </EmptyState>
+              ) : noMatches ? (
+                <EmptyState
+                  icon={catalogEmpty ? Mountain : SearchX}
+                  title={
+                    catalogEmpty
+                      ? "No hay rutas disponibles"
+                      : "Sin coincidencias"
+                  }
+                  description={
+                    catalogEmpty
+                      ? "Comprueba tu conexión o vuelve más tarde."
+                      : "Prueba con otra región o limpia los filtros para ver todas las rutas."
+                  }
+                >
+                  <Button
+                    title={
+                      catalogEmpty ? "Volver a cargar" : "Ver todas las rutas"
+                    }
+                    onPress={catalogEmpty ? retry : resetFilters}
+                  />
+                </EmptyState>
+              ) : undefined
+            }
+            ListFooterComponent={
+              <View style={styles.footer}>
+                {phase === "loading" && (
+                  <View style={styles.busy} accessibilityLiveRegion="polite">
+                    <ActivityIndicator color={colors.successText} />
+                    <Text style={styles.hint}>
+                      {hasMore
+                        ? "Cargando más rutas…"
+                        : "Cargando rutas publicadas…"}
+                    </Text>
+                  </View>
+                )}
+                {phase === "error" && (
+                  <View>
+                    <Banner
+                      tone="error"
+                      message={
+                        hasMore
+                          ? "No se pudieron cargar más rutas. Revisa tu conexión."
+                          : "No se pudo abrir el catálogo. Revisa tu conexión e inténtalo de nuevo."
+                      }
+                    />
+                    <Button title="Reintentar" onPress={retry} />
+                  </View>
+                )}
+                {hasMore && phase === "ready" && (
+                  <Button
+                    title="Cargar más rutas"
+                    variant="outline-green"
+                    onPress={loadMore}
                   />
                 )}
-            </View>
-          }
-        />
+                {!!results.length &&
+                  !isAuthenticated &&
+                  (onRequireAuth || isGuest) && (
+                    <Button
+                      title="Iniciar sesión / Crear cuenta"
+                      variant="outline-green"
+                      onPress={onRequireAuth ?? exitGuest}
+                      accessibilityLabel="Iniciar sesión o crear cuenta"
+                    />
+                  )}
+              </View>
+            }
+          />
+        </View>
       </View>
-    </View>
+    </>
   );
 };
 
@@ -303,6 +325,7 @@ const {
   touchTarget,
 } = AndeanTheme;
 const styles = StyleSheet.create({
+  hidden: { display: "none" },
   screen: { flex: 1, backgroundColor: colors.background },
   heading: {
     flexDirection: "row",
@@ -352,13 +375,6 @@ const styles = StyleSheet.create({
   columns: { columnGap: "2%" },
   third: { width: "32%" },
   half: { width: "49%" },
-  empty: { gap: spacing.md, alignItems: "center", padding: spacing.lg },
-  emptyTitle: {
-    fontSize: sizes.lg,
-    fontWeight: "800",
-    color: colors.ink,
-    textAlign: "center",
-  },
   hint: { fontSize: sizes.md, color: colors.inkSecondary, textAlign: "center" },
   footer: {
     gap: spacing.md,

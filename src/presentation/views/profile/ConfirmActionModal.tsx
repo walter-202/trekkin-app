@@ -1,16 +1,14 @@
+import { ActionSurface, Dialog } from "../../components/ui";
 import React from "react";
 import {
-  Modal,
   View,
   Text,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
   ScrollView,
 } from "react-native";
 import { ShieldAlert } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
-import { useReducedMotion } from "../../components/ui/useReducedMotion";
 
 /**
  * HU-10 C3-C10/T4 — Modal de confirmación reusable para acciones de cuenta
@@ -38,13 +36,11 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   onCancel,
 }) => {
   const danger = tone === "danger";
-  const reduceMotion = useReducedMotion();
 
   return (
-    <Modal
+    <Dialog
       visible={visible}
       transparent
-      animationType={reduceMotion ? "none" : "fade"}
       onRequestClose={() => { if (!loading) onCancel(); }}
     >
       <View style={styles.overlay} accessibilityViewIsModal>
@@ -62,7 +58,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
           <View style={styles.actions}>
-            <Pressable
+            <ActionSurface
               onPress={onCancel}
               disabled={loading}
               style={({ pressed }) => [
@@ -73,8 +69,8 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
               accessibilityLabel="Cancelar operación"
             >
               <Text style={styles.cancelText}>Cancelar</Text>
-            </Pressable>
-            <Pressable
+            </ActionSurface>
+            <ActionSurface
               onPress={onConfirm}
               disabled={loading}
               style={({ pressed }) => [
@@ -92,11 +88,11 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
               ) : (
                 <Text style={styles.confirmText}>{confirmLabel}</Text>
               )}
-            </Pressable>
+            </ActionSurface>
           </View>
         </ScrollView>
       </View>
-    </Modal>
+    </Dialog>
   );
 };
 

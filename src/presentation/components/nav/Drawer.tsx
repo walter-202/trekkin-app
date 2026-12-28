@@ -1,11 +1,17 @@
-import React, { useEffect, useRef, useState } from "react";
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { ActionSurface } from "../ui/ActionSurface";
+import React, { useEffect, useState } from "react";
 import { Brand } from "./AppNavigation";
 import { useReducedMotion } from "../ui/useReducedMotion";
 import {
-  Animated,
-  Easing,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,7 +45,6 @@ const {
 } = theme;
 
 const PANEL_WIDTH = 324;
-const USE_NATIVE_DRIVER = Platform.OS !== "web";
 
 const destinations = {
   inicio: [
@@ -115,43 +120,31 @@ export const Drawer: React.FC<DrawerProps> = ({
   const compact = useWindowDimensions().height < 700;
   const reduceMotion = useReducedMotion();
   const [mounted, setMounted] = useState(open);
-  const [hoveredRoute, setHoveredRoute] = useState<DrawerRoute | null>(null);
-  const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const progress = useSharedValue(open ? 1 : 0);
+  const scrim = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const slide = useAnimatedStyle(() => ({
+    transform: [{ translateX: -PANEL_WIDTH * (1 - progress.value) }],
+  }));
 
   useEffect(() => {
-    if (open) {
-      setMounted(true);
-      if (reduceMotion) {
-        progress.setValue(1);
-        return;
-      }
-      progress.setValue(0);
-      const anim = Animated.timing(progress, {
-        toValue: 1,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      });
-      anim.start();
-      return () => anim.stop();
-    }
-    if (!mounted) return;
     if (reduceMotion) {
-      progress.setValue(0);
-      setMounted(false);
+      progress.value = open ? 1 : 0;
+      setMounted(open);
       return;
     }
-    const anim = Animated.timing(progress, {
-      toValue: 0,
-      duration: 180,
-      easing: Easing.in(Easing.cubic),
-      useNativeDriver: USE_NATIVE_DRIVER,
-    });
-    anim.start(({ finished }) => {
-      if (finished) setMounted(false);
-    });
-    return () => anim.stop();
-  }, [mounted, open, progress, reduceMotion]);
+    if (open) setMounted(true);
+    progress.value = withTiming(
+      open ? 1 : 0,
+      {
+        duration: open ? theme.motion.enter : theme.motion.exit,
+        easing: Easing.bezier(0.32, 0.72, 0, 1),
+      },
+      (finished) => {
+        if (finished && !open) scheduleOnRN(setMounted, false);
+      },
+    );
+    return () => cancelAnimation(progress);
+  }, [open, progress, reduceMotion]);
 
   const routes: DrawerRoute[] = [
     "inicio",
@@ -166,7 +159,7 @@ export const Drawer: React.FC<DrawerProps> = ({
 
   return (
     <Modal
-      visible={mounted}
+      visible={open || mounted}
       transparent
       animationType="none"
       onRequestClose={onClose}
@@ -179,36 +172,29 @@ export const Drawer: React.FC<DrawerProps> = ({
       >
         <Animated.View
           pointerEvents="none"
-          style={[StyleSheet.absoluteFill, styles.scrim, { opacity: progress }]}
+          style={[StyleSheet.absoluteFill, styles.scrim, scrim]}
         />
         <Animated.View
-          style={[
-            styles.panelWrap,
-            {
-              transform: [
-                {
-                  translateX: progress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [-PANEL_WIDTH, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
+          style={[styles.panelWrap, slide]}
+          pointerEvents={open ? "auto" : "none"}
         >
           <SafeAreaView style={styles.panel}>
             <View style={styles.header}>
               <View style={styles.copy}>
                 <Brand />
               </View>
-              <Pressable
+              <ActionSurface
+                dark
                 onPress={onClose}
-                style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.close,
+                  pressed && styles.pressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Cerrar menú"
               >
                 <X size={20} color={colors.text} />
-              </Pressable>
+              </ActionSurface>
             </View>
             <ScrollView
               contentContainerStyle={styles.items}
@@ -243,28 +229,20 @@ export const Drawer: React.FC<DrawerProps> = ({
               {routes.map((route) => {
                 const [Icon, title, detail, label] = destinations[route];
                 const selected = route === active;
-                const hovered = hoveredRoute === route;
                 const locked =
                   !currentUser &&
                   !["inicio", "descargas", "login"].includes(route);
-                const tint =
-                  selected || route === "login"
-                    ? colors.primaryLight
-                    : hovered
-                      ? colors.text
-                      : colors.textSecondary;
+                const highlighted = selected || route === "login";
                 return (
-                  <Pressable
+                  <ActionSurface
+                    dark
+                    feedbackMode="color"
                     key={route}
-                    onHoverIn={() => setHoveredRoute(route)}
-                    onHoverOut={() =>
-                      setHoveredRoute((cur) => (cur === route ? null : cur))
-                    }
                     onPress={() => {
                       onClose();
                       onNavigate(route);
                     }}
-                    style={({ pressed }) => [
+                    style={({ pressed, hovered }) => [
                       styles.item,
                       hovered && !selected && styles.hovered,
                       selected && styles.selected,
@@ -278,17 +256,34 @@ export const Drawer: React.FC<DrawerProps> = ({
                     }
                     accessibilityState={{ selected }}
                   >
-                    <Icon size={20} color={tint} />
-                    <View style={styles.copy}>
-                      <Text style={[styles.title, selected && styles.highlight]}>
-                        {title}
-                      </Text>
-                      {!compact ? <Text style={styles.sub}>{detail}</Text> : null}
-                    </View>
-                    {locked ? (
-                      <Lock color={colors.textSecondary} size={15} />
-                    ) : null}
-                  </Pressable>
+                    {({ hovered }) => (
+                      <>
+                        <Icon
+                          size={20}
+                          color={
+                            highlighted
+                              ? colors.primaryLight
+                              : hovered
+                                ? colors.text
+                                : colors.textSecondary
+                          }
+                        />
+                        <View style={styles.copy}>
+                          <Text
+                            style={[styles.title, selected && styles.highlight]}
+                          >
+                            {title}
+                          </Text>
+                          {!compact ? (
+                            <Text style={styles.sub}>{detail}</Text>
+                          ) : null}
+                        </View>
+                        {locked ? (
+                          <Lock color={colors.textSecondary} size={15} />
+                        ) : null}
+                      </>
+                    )}
+                  </ActionSurface>
                 );
               })}
             </ScrollView>

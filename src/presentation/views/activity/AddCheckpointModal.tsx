@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActionSurface, Button, Dialog } from "../../components/ui";
 import {
   Linking,
-  Modal,
   View,
   Text,
   TextInput,
-  Pressable,
   StyleSheet,
   ScrollView,
   Image,
@@ -17,7 +16,6 @@ import { CameraCapture } from "./CameraCapture";
 import { photoService, type PhotoResult } from "../../../infrastructure/media/photoService";
 import type { AddCheckpointInput } from "../../../core/application/activity/AddCheckpoint.usecase";
 import type { RestoredCheckpoint } from "../../../infrastructure/media/photoPicker";
-import { Button } from "../../components/ui";
 import { AndeanTheme } from "../../theme";
 
 const CATEGORY_LABEL: Record<CheckpointCategory, string> = {
@@ -136,9 +134,8 @@ const CheckpointForm: React.FC<FormProps> = ({
   };
 
   return (
-    <Modal
+    <Dialog
       transparent
-      animationType="fade"
       onRequestClose={handleClose}
     >
       <View style={styles.overlay}>
@@ -174,7 +171,7 @@ const CheckpointForm: React.FC<FormProps> = ({
                 {CHECKPOINT_CATEGORY_VALUES.map((id) => {
                   const active = category === id;
                   return (
-                    <Pressable
+                    <ActionSurface
                       key={id}
                       disabled={busy}
                       onPress={() => setCategory(id)}
@@ -185,7 +182,7 @@ const CheckpointForm: React.FC<FormProps> = ({
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>
                         {CATEGORY_LABEL[id]}
                       </Text>
-                    </Pressable>
+                    </ActionSurface>
                   );
                 })}
               </View>
@@ -223,7 +220,7 @@ const CheckpointForm: React.FC<FormProps> = ({
                     resizeMode="contain"
                     accessibilityLabel="Foto adjunta a la parada"
                   />
-                  <Pressable
+                  <ActionSurface
                     disabled={busy}
                     onPress={() => handlePhoto(null)}
                     style={styles.photoRemove}
@@ -232,11 +229,11 @@ const CheckpointForm: React.FC<FormProps> = ({
                     hitSlop={8}
                   >
                     <X size={14} color={AndeanTheme.colors.white} />
-                  </Pressable>
+                  </ActionSurface>
                 </View>
               ) : (
                 <View style={styles.photoActions}>
-                  <Pressable
+                  <ActionSurface
                     onPress={() => setCameraOpen(true)}
                     disabled={busy}
                     style={({ pressed }) => [styles.photoBtn, pressed && styles.chipActive, busy && styles.saveDisabled]}
@@ -247,8 +244,8 @@ const CheckpointForm: React.FC<FormProps> = ({
                     <Text style={styles.photoBtnText}>
                       CÁMARA
                     </Text>
-                  </Pressable>
-                  <Pressable
+                  </ActionSurface>
+                  <ActionSurface
                     onPress={handlePickPhoto}
                     disabled={busy}
                     style={({ pressed }) => [styles.photoBtn, pressed && styles.chipActive, busy && styles.saveDisabled]}
@@ -257,21 +254,21 @@ const CheckpointForm: React.FC<FormProps> = ({
                   >
                     <ImagePlus size={14} color={AndeanTheme.colors.inkSecondary} />
                     <Text style={styles.photoBtnText}>{picking ? "ABRIENDO…" : "GALERÍA"}</Text>
-                  </Pressable>
+                  </ActionSurface>
                 </View>
               )}
               <Text style={styles.hint}>La foto queda guardada en el dispositivo junto a la parada.</Text>
 
               <View style={styles.actions}>
-                <Pressable
+                <ActionSurface
                   disabled={saving}
                   onPress={handleClose}
                   style={styles.cancelBtn}
                   accessibilityRole="button"
                 >
                   <Text style={styles.cancelText}>CANCELAR</Text>
-                </Pressable>
-                <Pressable
+                </ActionSurface>
+                <ActionSurface
                   onPress={handleSave}
                   disabled={!canSave}
                   style={[
@@ -282,13 +279,13 @@ const CheckpointForm: React.FC<FormProps> = ({
                   accessibilityLabel="Guardar parada"
                 >
                   <Text style={styles.saveText}>{saving ? "GUARDANDO…" : "GUARDAR"}</Text>
-                </Pressable>
+                </ActionSurface>
               </View>
             </>
           )}
         </ScrollView>
       </View>
-    </Modal>
+    </Dialog>
   );
 };
 

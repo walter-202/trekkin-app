@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ActionSurface, Dialog, ProgressMeter } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
-  Modal,
   ScrollView,
   Platform,
   StyleSheet,
@@ -251,10 +250,9 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
     : "Preparando descarga…";
 
   return (
-    <Modal
+    <Dialog
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={handleClose}
       accessibilityViewIsModal
     >
@@ -271,7 +269,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 {supportsOfflineFiles ? "Descargar ruta" : "Mapa sin conexión"}
               </Text>
             </View>
-            <Pressable
+            <ActionSurface
               onPress={handleClose}
               style={styles.close}
               accessibilityLabel="Cerrar"
@@ -279,7 +277,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               hitSlop={8}
             >
               <X size={18} color={AndeanTheme.colors.inkSecondary} />
-            </Pressable>
+            </ActionSurface>
           </View>
 
           <Text style={styles.routeName}>{route.title}</Text>
@@ -371,7 +369,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 </View>
               ) : null}
               {supportsOfflineFiles && (
-                <Pressable
+                <ActionSurface
                   onPress={startDownload}
                   disabled={!estimate || spaceBlocked}
                   style={[
@@ -383,9 +381,9 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 >
                   <Download size={15} color={AndeanTheme.colors.white} />
                   <Text style={styles.confirmText}>Confirmar descarga</Text>
-                </Pressable>
+                </ActionSurface>
               )}
-              <Pressable
+              <ActionSurface
                 onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
@@ -393,7 +391,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <Text style={styles.cancelText}>
                   {supportsOfflineFiles ? "Cancelar" : "Entendido"}
                 </Text>
-              </Pressable>
+              </ActionSurface>
             </>
           ) : null}
 
@@ -402,27 +400,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               <View style={styles.progressBox}>
                 <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
                 <Text style={styles.progressLabel}>{stageLabel}</Text>
-                <View
-                  style={styles.progressTrack}
-                  accessibilityRole="progressbar"
-                  accessibilityValue={
-                    progressPercent !== null
-                      ? { min: 0, max: 100, now: progressPercent }
-                      : undefined
-                  }
-                >
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width:
-                          progressPercent !== null
-                            ? `${Math.max(2, Math.min(100, progressPercent))}%`
-                            : "25%",
-                      },
-                    ]}
-                  />
-                </View>
+                <ProgressMeter label={stageLabel} value={progressPercent} />
                 <View style={styles.progressMetaRow}>
                   <Text style={styles.progressPercent}>
                     {progressPercent !== null
@@ -448,7 +426,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 </Text>
               </View>
               <View style={styles.downloadBtnRow}>
-                <Pressable
+                <ActionSurface
                   onPress={() => {
                     void pauseDownload();
                   }}
@@ -457,8 +435,8 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                   accessibilityLabel="Pausar descarga"
                 >
                   <Text style={styles.cancelText}>Pausar</Text>
-                </Pressable>
-                <Pressable
+                </ActionSurface>
+                <ActionSurface
                   onPress={() => {
                     void cancelDownload();
                   }}
@@ -467,7 +445,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                   accessibilityLabel="Cancelar descarga"
                 >
                   <Text style={styles.cancelDangerText}>Cancelar</Text>
-                </Pressable>
+                </ActionSurface>
               </View>
             </>
           ) : null}
@@ -486,7 +464,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                   ) : null}
                 </View>
               </View>
-              <Pressable
+              <ActionSurface
                 onPress={startDownload}
                 style={styles.confirmBtn}
                 accessibilityRole="button"
@@ -494,14 +472,14 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
               >
                 <Download size={15} color={AndeanTheme.colors.white} />
                 <Text style={styles.confirmText}>Reanudar</Text>
-              </Pressable>
-              <Pressable
+              </ActionSurface>
+              <ActionSurface
                 onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
               >
                 <Text style={styles.cancelText}>Cerrar</Text>
-              </Pressable>
+              </ActionSurface>
             </>
           ) : null}
 
@@ -524,13 +502,13 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                   {downloadConfirmation()}
                 </Text>
               </View>
-              <Pressable
+              <ActionSurface
                 onPress={handleClose}
                 style={styles.confirmBtn}
                 accessibilityRole="button"
               >
                 <Text style={styles.confirmText}>Listo</Text>
-              </Pressable>
+              </ActionSurface>
             </>
           ) : null}
 
@@ -540,25 +518,25 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <RefreshCw size={20} color={AndeanTheme.colors.danger} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
-              <Pressable
+              <ActionSurface
                 onPress={startDownload}
                 style={styles.confirmBtn}
                 accessibilityRole="button"
               >
                 <Text style={styles.confirmText}>Reintentar</Text>
-              </Pressable>
-              <Pressable
+              </ActionSurface>
+              <ActionSurface
                 onPress={handleClose}
                 style={styles.cancelBtn}
                 accessibilityRole="button"
               >
                 <Text style={styles.cancelText}>Cancelar</Text>
-              </Pressable>
+              </ActionSurface>
             </>
           ) : null}
         </ScrollView>
       </View>
-    </Modal>
+    </Dialog>
   );
 };
 
@@ -685,18 +663,6 @@ const styles = StyleSheet.create({
     color: AndeanTheme.colors.ink,
     fontSize: 14,
     fontWeight: "800",
-  },
-  progressTrack: {
-    width: "100%",
-    height: 8,
-    borderRadius: AndeanTheme.borderRadius.full,
-    backgroundColor: AndeanTheme.colors.fieldBorder,
-    overflow: "hidden",
-  },
-  progressFill: {
-    height: "100%",
-    borderRadius: AndeanTheme.borderRadius.full,
-    backgroundColor: AndeanTheme.colors.primaryDark,
   },
   progressMetaRow: {
     width: "100%",

@@ -1,5 +1,14 @@
 export const AndeanTheme = {
   touchTarget: 44,
+  motion: {
+    feedback: 120,
+    reveal: 200,
+    enter: 240,
+    exit: 180,
+    pressScale: 0.98,
+    cardScale: 0.99,
+    lift: 2,
+  },
   colors: {
     focus: "#007556",
     warningText: "#934909",

@@ -28,6 +28,23 @@ Puedes elegir otro servidor y guardar capturas fuera del repositorio.
 
 La prueba verifica búsqueda, filtros, detalle, acceso para compartir, registro y retorno como visitante. También cubre la recuperación tras una búsqueda vacía, el menú y la navegación a Descargas. Mide controles de al menos 44 × 44 px a 320, 390 y 1280 px de ancho. Con dos o más rutas comprueba la segunda columna en escritorio. Un fallo devuelve un código distinto de cero.
 
+## Transiciones y foco del catálogo
+
+Usa una exportación web con varias rutas publicadas, preferiblemente las cinco rutas del emulador. Para ejecutar la segunda prueba instala el motor con `python -m playwright install webkit` y sus dependencias de sistema.
+
+```sh
+python scripts/qa/view_transitions.py --url http://localhost:8140/ --out /tmp/trekkin-cr --chromium /usr/bin/chromium
+python scripts/qa/view_transitions.py --url http://localhost:8140/ --out /tmp/trekkin-wk --webkit
+```
+
+Cada ejecución guarda cinco capturas del regreso y un archivo `transitions.json`. La prueba abre la última tarjeta con Enter y vuelve al catálogo. Comprueba que el foco pase al botón de regreso y vuelva a la tarjeta, que la posición cambie menos de cuatro píxeles y que se limpien los estilos transitorios.
+
+- Con fotos y en lista compacta, comprueba `ready`, `finished` y la coincidencia de los cuatro elementos compartidos cuando el navegador ofrece la API. Verifica que `enabled` sea verdadero en estos dos casos para acreditar la animación.
+- Con movimiento reducido desde el inicio, con la preferencia cambiada en caliente o sin API, comprueba que el navegador omita la transición. Al cambiar la preferencia también verifica que desaparezca el movimiento de la tarjeta.
+- WebKit de Playwright ejecuta la aplicación web. Las animaciones nativas de Reanimated y el foco con VoiceOver y TalkBack requieren pruebas independientes.
+
+En WebKit con el emulador local de Firestore, el transporte predeterminado dejó el catálogo en espera. Para reproducir la prueba en la copia de QA, importa `initializeFirestore` y sustituye la creación de la base por `initializeFirestore(app, { experimentalForceLongPolling: true }, firebaseConfig.firestoreDatabaseId)` antes de conectar el emulador. Mantén los tres servicios de Firebase en localhost. No se modificó la configuración de producción.
+
 ## Recorrido de campo con los emuladores
 
 `field_flow.py` utiliza Chromium, una cuenta ficticia de prueba y el paquete de Obrajes. Crea una actividad en el entorno local. El navegador restringe las solicitudes a localhost y 127.0.0.1.
