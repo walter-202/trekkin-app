@@ -9,7 +9,6 @@ import {
 } from "react-native";
 import {
   ChevronDown,
-  ChevronUp,
   Search,
   List,
   Images,
@@ -17,6 +16,7 @@ import {
   X,
 } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
+import { FadeSlideIn, RotatingIcon } from "../../components/ui";
 import { difficultyLabels } from "./RouteCard";
 import type { CatalogFilters } from "./useRouteCatalog";
 
@@ -52,19 +52,25 @@ function Choices<T extends string>({
   selected: T;
   choose: (value: T) => void;
 }) {
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+
   return (
     <View style={styles.choices}>
       {(Object.keys(labels) as T[]).map((key) => {
         const active = key === selected;
+        const hovered = hoveredKey === key;
         return (
           <Pressable
             key={key}
+            onHoverIn={() => setHoveredKey(key)}
+            onHoverOut={() => setHoveredKey((cur) => (cur === key ? null : cur))}
             onPress={() => choose(key)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             accessibilityLabel={prefix + " " + labels[key]}
             style={({ pressed }) => [
               styles.chip,
+              hovered && !active && styles.chipHover,
               active && styles.active,
               pressed && styles.pressed,
             ]}
@@ -104,12 +110,12 @@ export function CatalogControls({
   hasMore,
 }: FilterProps) {
   const [focused, setFocused] = useState(false);
+  const [hoveredBtn, setHoveredBtn] = useState<string | null>(null);
   const { width, fontScale } = useWindowDimensions();
   const wide = width / fontScale >= 820;
   const { texto, dificultad, distanceRange, durationRange } = value;
   const active =
     Number(distanceRange !== "all") + Number(durationRange !== "all");
-  const Chevron = expanded ? ChevronUp : ChevronDown;
 
   return (
     <View style={styles.wrapper}>
@@ -158,24 +164,38 @@ export function CatalogControls({
       </View>
       <View style={styles.toolbar}>
         <Pressable
+          onHoverIn={() => setHoveredBtn("filters")}
+          onHoverOut={() => setHoveredBtn(null)}
           onPress={onExpand}
           accessibilityLabel="Mostrar u ocultar filtros avanzados de distancia y duración"
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          style={({ pressed }) => [styles.control, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.control,
+            (hoveredBtn === "filters" || expanded) && styles.controlActive,
+            pressed && styles.pressed,
+          ]}
         >
           <SlidersHorizontal size={15} color={colors.cta} />
           <Text style={styles.action}>
             {active ? `Filtros (${active})` : "Filtros"}
           </Text>
-          <Chevron size={15} color={colors.cta} />
+          <RotatingIcon rotated={expanded}>
+            <ChevronDown size={15} color={colors.cta} />
+          </RotatingIcon>
         </Pressable>
         {filtered && (
           <Pressable
+            onHoverIn={() => setHoveredBtn("clear")}
+            onHoverOut={() => setHoveredBtn(null)}
             onPress={onClear}
             accessibilityRole="button"
             accessibilityLabel="Limpiar filtros de búsqueda"
-            style={({ pressed }) => [styles.control, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.control,
+              hoveredBtn === "clear" && styles.controlActive,
+              pressed && styles.pressed,
+            ]}
           >
             <X size={15} color={colors.cta} />
             <Text style={styles.action}>Limpiar</Text>
@@ -188,6 +208,8 @@ export function CatalogControls({
           </Text>
         )}
         <Pressable
+          onHoverIn={() => setHoveredBtn("view")}
+          onHoverOut={() => setHoveredBtn(null)}
           accessibilityRole="button"
           accessibilityLabel={
             compact ? "Ver con fotos" : "Ver en lista compacta"
@@ -196,6 +218,7 @@ export function CatalogControls({
           style={({ pressed }) => [
             styles.square,
             styles.toggle,
+            hoveredBtn === "view" && styles.toggleHover,
             pressed && styles.pressed,
           ]}
         >
@@ -207,26 +230,28 @@ export function CatalogControls({
         </Pressable>
       </View>
       {expanded && (
-        <View style={[styles.advanced, wide && styles.wide]}>
-          <View style={styles.filterGroup}>
-            <Text style={styles.label}>Distancia</Text>
-            <Choices
-              labels={distances}
-              prefix="Filtrar distancia"
-              selected={distanceRange}
-              choose={(range) => onChange({ distanceRange: range })}
-            />
+        <FadeSlideIn duration={190} offset={6}>
+          <View style={[styles.advanced, wide && styles.wide]}>
+            <View style={styles.filterGroup}>
+              <Text style={styles.label}>Distancia</Text>
+              <Choices
+                labels={distances}
+                prefix="Filtrar distancia"
+                selected={distanceRange}
+                choose={(range) => onChange({ distanceRange: range })}
+              />
+            </View>
+            <View style={styles.filterGroup}>
+              <Text style={styles.label}>Duración</Text>
+              <Choices
+                labels={durations}
+                prefix="Filtrar duración"
+                selected={durationRange}
+                choose={(range) => onChange({ durationRange: range })}
+              />
+            </View>
           </View>
-          <View style={styles.filterGroup}>
-            <Text style={styles.label}>Duración</Text>
-            <Choices
-              labels={durations}
-              prefix="Filtrar duración"
-              selected={durationRange}
-              choose={(range) => onChange({ durationRange: range })}
-            />
-          </View>
-        </View>
+        </FadeSlideIn>
       )}
     </View>
   );
@@ -247,6 +272,11 @@ const styles = StyleSheet.create({
   toggle: {
     backgroundColor: colors.successBg,
     borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
+  toggleHover: {
+    borderColor: colors.successBorder,
   },
   search: {
     flexDirection: "row",
@@ -278,10 +308,14 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.full,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderColor: colors.fieldBorder,
     backgroundColor: colors.sheet,
+  },
+  chipHover: {
+    backgroundColor: colors.fieldHover,
+    borderColor: colors.fieldBorderStrong,
   },
   active: { backgroundColor: colors.cta, borderColor: colors.cta },
   pressed: { opacity: 0.72 },
@@ -303,20 +337,28 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.md,
+  },
+  controlActive: {
+    backgroundColor: colors.successBg,
   },
   action: { fontSize: sizes.sm, fontWeight: "700", color: colors.cta },
   count: {
     fontSize: sizes.sm,
     color: colors.inkSecondary,
     fontWeight: "700",
+    fontVariant: ["tabular-nums"],
     marginLeft: "auto",
   },
   filterGroup: { flexGrow: 1, gap: spacing.xs },
   advanced: {
     borderRadius: borderRadius.lg,
     backgroundColor: colors.field,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
     gap: spacing.sm,
-    padding: spacing.sm,
+    padding: spacing.md,
   },
   label: { fontSize: sizes.sm, fontWeight: "700", color: colors.ink },
 });

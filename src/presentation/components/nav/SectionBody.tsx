@@ -7,6 +7,7 @@ export function SectionBody({ section, children }: React.PropsWithChildren<{ sec
   const reduced = useReducedMotion();
   const previous = useRef(section);
   const progress = useRef(new Animated.Value(1)).current;
+
   useEffect(() => {
     const switched = previous.current !== section;
     previous.current = section;
@@ -16,19 +17,30 @@ export function SectionBody({ section, children }: React.PropsWithChildren<{ sec
     }
     progress.setValue(0);
     const transition = Animated.timing(progress, {
-      toValue: 1, duration: 170, easing: Easing.out(Easing.quad),
+      toValue: 1,
+      duration: 210,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== "web",
     });
     transition.start();
     return () => transition.stop();
   }, [progress, reduced, section]);
+
   return (
-    <Animated.View style={[styles.content, {
-      opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1] }),
-      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }],
-    }]}>
+    <Animated.View
+      style={[
+        styles.content,
+        {
+          opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
+          transform: [
+            { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+          ],
+        },
+      ]}
+    >
       {children}
     </Animated.View>
   );
 }
+
 const styles = StyleSheet.create({ content: { flex: 1 } });

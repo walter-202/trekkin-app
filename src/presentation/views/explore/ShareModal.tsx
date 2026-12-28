@@ -11,6 +11,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import {
   X,
@@ -29,6 +30,7 @@ import {
 } from "../../../core/application/share";
 import { shareService } from "../../../infrastructure/share/shareService";
 import { AndeanTheme } from "../../theme";
+import { FadeSlideIn, useReducedMotion } from "../../components/ui";
 
 /**
  * HU-05 — Modal de compartir una ruta publicada (colocalizado en explore,
@@ -56,6 +58,9 @@ function formatShareSummary(route: RouteModel): string {
 }
 
 export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
+  const { width } = useWindowDimensions();
+  const centered = width >= 640;
+  const reduced = useReducedMotion();
   const [payload, setPayload] = useState<SharePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,13 +124,23 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <ScrollView
-          style={styles.sheet}
-          contentContainerStyle={styles.content}
-          accessibilityLabel="Compartir ruta"
+    <Modal
+      visible
+      transparent
+      animationType={reduced ? "none" : centered ? "fade" : "slide"}
+      onRequestClose={onClose}
+    >
+      <View style={[styles.overlay, centered && styles.overlayCentered]}>
+        <FadeSlideIn
+          duration={190}
+          offset={centered ? 10 : 14}
+          style={[styles.sheetWrap, centered && styles.sheetWrapCentered]}
         >
+          <ScrollView
+            style={[styles.sheet, centered && styles.sheetCentered]}
+            contentContainerStyle={styles.content}
+            accessibilityLabel="Compartir ruta"
+          >
           <View style={styles.header}>
             <Text style={styles.title}>Compartir ruta</Text>
             <Pressable
@@ -269,7 +284,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
               Enlace listo para pegar en un mensaje.
             </Text>
           ) : null}
-        </ScrollView>
+          </ScrollView>
+        </FadeSlideIn>
       </View>
     </Modal>
   );
@@ -281,17 +297,35 @@ const styles = StyleSheet.create({
     backgroundColor: AndeanTheme.colors.overlay,
     justifyContent: "flex-end",
   },
-  sheet: {
+  overlayCentered: {
+    justifyContent: "center",
+    padding: AndeanTheme.spacing.lg,
+  },
+  sheetWrap: {
     width: "100%",
     maxWidth: 540,
     alignSelf: "center",
+    maxHeight: "94%",
+  },
+  sheetWrapCentered: {
+    maxWidth: 500,
+  },
+  sheet: {
+    width: "100%",
     backgroundColor: AndeanTheme.colors.sheet,
     borderTopLeftRadius: AndeanTheme.borderRadius.xl,
     borderTopRightRadius: AndeanTheme.borderRadius.xl,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     flexGrow: 0,
-    maxHeight: "94%",
+  },
+  sheetCentered: {
+    borderRadius: AndeanTheme.borderRadius.xl,
+    shadowColor: AndeanTheme.colors.black,
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.3,
+    shadowRadius: 32,
+    elevation: 12,
   },
   content: {
     padding: AndeanTheme.spacing.lg,

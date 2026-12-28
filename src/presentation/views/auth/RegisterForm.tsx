@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import {
   User,
   Mail,
@@ -22,6 +22,8 @@ function describeRegistrationError(error: unknown) {
 }
 
 export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: string) => void }> = (props) => {
+  const { width } = useWindowDimensions();
+  const wide = width >= 820;
   const { register } = useAuth();
   const { field, values, busy, handleSubmit, message, change, errors } =
     useAuthForm(
@@ -43,49 +45,61 @@ export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: stri
   return (
     <View>
       {message ? <Banner tone="error" message={message} /> : null}
+      <View style={wide && styles.row}>
+        <View style={wide && styles.col}>
+          <Field
+            label="Nombre completo"
+            {...field("displayName", "username")}
+            autoComplete="name"
+            placeholder="Ej. Mateo Condori"
+            icon={<User size={17} color={AndeanTheme.colors.fieldIcon} />}
+            autoCapitalize="words"
+          />
+        </View>
+        <View style={wide && styles.col}>
+          <Field
+            label="Alias de usuario"
+            {...field("username", "email")}
+            autoComplete="username"
+            placeholder="caminante_bolivia"
+            icon={<AtSign size={17} color={AndeanTheme.colors.fieldIcon} />}
+            autoCapitalize="none"
+          />
+        </View>
+      </View>
       <Field
-        label="Nombre Completo"
-        {...field("displayName", "email")}
-        autoComplete="name"
-        placeholder="Ej. Mateo Condori"
-        icon={<User size={17} color={AndeanTheme.colors.fieldIcon} />}
-        autoCapitalize="words"
-      />
-      <Field
-        label="Correo Electrónico"
-        {...field("email", "username")}
+        label="Correo electrónico"
+        {...field("email", "password")}
         autoComplete="email"
         placeholder="andino@trekbolivia.bo"
         icon={<Mail size={17} color={AndeanTheme.colors.fieldIcon} />}
         keyboardType="email-address"
         autoCapitalize="none"
       />
-      <Field
-        label="Alias de Usuario"
-        {...field("username", "password")}
-        autoComplete="username"
-        placeholder="caminante_bolivia"
-        icon={<AtSign size={17} color={AndeanTheme.colors.fieldIcon} />}
-        autoCapitalize="none"
-      />
-      <Field
-        label="Contraseña"
-        {...field("password", "confirmPassword")}
-        autoComplete="new-password"
-        placeholder="Mínimo 8 caracteres"
-        icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
-        secureTextEntry
-        autoCapitalize="none"
-      />
-      <Field
-        label="Verificar Contraseña"
-        {...field("confirmPassword")}
-        autoComplete="new-password"
-        placeholder="Repite tu contraseña"
-        icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
-        secureTextEntry
-        autoCapitalize="none"
-      />
+      <View style={wide && styles.row}>
+        <View style={wide && styles.col}>
+          <Field
+            label="Contraseña"
+            {...field("password", "confirmPassword")}
+            autoComplete="new-password"
+            placeholder="Mínimo 8 caracteres"
+            icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+        </View>
+        <View style={wide && styles.col}>
+          <Field
+            label="Confirmar contraseña"
+            {...field("confirmPassword")}
+            autoComplete="new-password"
+            placeholder="Repite tu contraseña"
+            icon={<Lock size={17} color={AndeanTheme.colors.fieldIcon} />}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+        </View>
+      </View>
       <View style={styles.termsGroup}>
         <Pressable
           disabled={busy}
@@ -126,12 +140,20 @@ export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: stri
           </View>
         ) : null}
       </View>
-      <Button title="CREAR CUENTA" onPress={handleSubmit} loading={busy} />
+      <Button title="Crear cuenta" onPress={handleSubmit} loading={busy} />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    gap: AndeanTheme.spacing.md,
+  },
+  col: {
+    flex: 1,
+    minWidth: 0,
+  },
   termsGroup: {
     marginBottom: 20,
   },

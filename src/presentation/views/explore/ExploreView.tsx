@@ -13,7 +13,13 @@ import { SearchX, Mountain, WifiOff } from "lucide-react-native";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import type { RouteModel } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
-import { Banner, Button } from "../../components/ui";
+import {
+  Banner,
+  Button,
+  runSharedViewTransition,
+  supportsNativeViewTransition,
+  useReducedMotion,
+} from "../../components/ui";
 import { CatalogControls } from "./CatalogFilters";
 import { useRouteCatalog } from "./useRouteCatalog";
 import { RouteCard } from "./RouteCard";
@@ -45,7 +51,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   onShareAutoOpened,
 }) => {
   const { isAuthenticated, isGuest, exitGuest } = useAuth();
+  const reduced = useReducedMotion();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedRoute, setSelectedRoute] = useState<RouteModel | null>(null);
+  const [transitioningId, setTransitioningId] = useState<string | null>(null);
+  const [enteredViaVt, setEnteredViaVt] = useState(false);
   const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -76,11 +86,51 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setExpanded(false);
     clear();
   }
+
+  function openRoute(routeId: string) {
+    const matched = results.find((item) => item.id === routeId) ?? null;
+    const willUseNativeVt = !reduced && supportsNativeViewTransition();
+    runSharedViewTransition(
+      () => {
+        setEnteredViaVt(willUseNativeVt);
+        setSelectedId(routeId);
+        setSelectedRoute(matched);
+      },
+      {
+        reducedMotion: reduced,
+        direction: "forward",
+        prepare: () => setTransitioningId(routeId),
+        onFinished: () => setTransitioningId(null),
+      },
+    );
+  }
+
+  function closeRoute() {
+    const closingId = selectedId;
+    runSharedViewTransition(
+      () => {
+        setEnteredViaVt(false);
+        setSelectedId(null);
+        setSelectedRoute(null);
+      },
+      {
+        reducedMotion: reduced,
+        direction: "back",
+        prepare: () => {
+          if (closingId) setTransitioningId(closingId);
+        },
+        onFinished: () => setTransitioningId(null),
+      },
+    );
+  }
+
   if (selectedId) {
     return (
       <RouteDetailView
         routeId={selectedId}
-        onBack={() => setSelectedId(null)}
+        initialRoute={selectedRoute ?? undefined}
+        skipEnterAnimation={enteredViaVt}
+        onBack={closeRoute}
         onRequireAuth={onRequireAuth}
         onStartActivity={onStartActivity}
         onShareRequireAuth={onRequireAuthForShare}
@@ -152,7 +202,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <RouteCard
                 compact={compact}
                 route={item}
-                onPress={setSelectedId}
+                transitionActive={transitioningId === item.id}
+                onPress={openRoute}
               />
             </View>
           )}

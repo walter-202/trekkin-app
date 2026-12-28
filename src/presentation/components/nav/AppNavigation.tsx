@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Compass, FolderDown, History, LocateFixed, MapPinned, LockKeyhole, ArrowRight, Pause, Radio } from "lucide-react-native";
 import Svg, { Path } from "react-native-svg";
@@ -25,27 +25,42 @@ interface NavigationProps {
 
 /** Both the desktop header and the mobile tab bar use the same destinations and auth gate. */
 export function AppNavigation({ active, guest, onNavigate, wide }: NavigationProps) {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
   return (
     <View style={[s.bar, wide ? s.desktop : s.mobile]} accessibilityRole="tablist" accessibilityLabel="Secciones principales">
       {shortcuts.map(([id, label, Icon]) => {
         const selected = id === active;
+        const hovered = hoveredId === id;
         const locked = guest && id !== "inicio" && id !== "descargas";
-        const color = wide ? selected ? c.primaryLight : c.textSecondary : selected ? c.cta : c.inkSecondary;
+        const color = wide
+          ? selected
+            ? c.primaryLight
+            : hovered
+              ? c.text
+              : c.textSecondary
+          : selected
+            ? c.cta
+            : c.inkSecondary;
         return (
           <Pressable
             key={id}
+            onHoverIn={() => setHoveredId(id)}
+            onHoverOut={() => setHoveredId((cur) => (cur === id ? null : cur))}
             onPress={() => { if (!selected) onNavigate(id); }}
             accessibilityLabel={label}
             accessibilityHint={locked ? "Requiere iniciar sesión" : undefined}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             style={({ pressed }) => [
-              s.tab, wide ? s.largeTab : s.smallTab,
+              s.tab,
+              wide ? s.largeTab : s.smallTab,
+              hovered && !selected && (wide ? s.darkHover : s.lightHover),
               (selected || pressed) && (wide ? s.darkSelection : s.lightSelection),
             ]}
           >
             <View>
-              <Icon color={color} size={wide ? 17 : 21} strokeWidth={selected ? 2.5 : 2} />
+              <Icon color={color} size={wide ? 17 : 21} strokeWidth={selected ? 2.4 : 2} />
               {locked && <View style={[s.lock, wide && s.lockDark]}><LockKeyhole size={10} color={color} /></View>}
             </View>
             <Text style={[s.label, wide && s.wideLabel, { color }]}>{label}</Text>
@@ -95,19 +110,35 @@ const s = StyleSheet.create({
   wordmark: { color: c.text, fontSize: 16, fontWeight: "900", letterSpacing: 1.2, lineHeight: 18 },
   country: { color: c.primaryLight, fontSize: 10, fontWeight: "800", letterSpacing: 3.3, lineHeight: 13 },
   bar: { flexDirection: "row", alignItems: "stretch", justifyContent: "center", gap: 2 },
-  desktop: { gap: 5, flex: 1 },
+  desktop: { gap: 4, flex: 1 },
   mobile: { backgroundColor: c.sheet, borderTopWidth: 1, borderColor: c.fieldBorder, paddingHorizontal: 6, paddingVertical: 6 },
-  tab: { minHeight: T.touchTarget, justifyContent: "center", alignItems: "center", borderRadius: T.borderRadius.md },
+  tab: {
+    minHeight: T.touchTarget,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: T.borderRadius.md,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
   smallTab: { flex: 1, gap: 4, paddingVertical: 6 },
-  largeTab: { flexDirection: "row", gap: 9, paddingHorizontal: 15 },
+  largeTab: { flexDirection: "row", gap: 8, paddingHorizontal: 13 },
   lock: { position: "absolute", top: -3, right: -6, backgroundColor: c.sheet, borderRadius: 8, padding: 1 },
   lockDark: { backgroundColor: c.backgroundSecondary },
-  darkSelection: { backgroundColor: c.cardElevated },
-  lightSelection: { backgroundColor: c.successBg },
+  darkHover: { backgroundColor: c.card, borderColor: c.border },
+  lightHover: { backgroundColor: c.fieldHover },
+  darkSelection: { backgroundColor: c.cardElevated, borderColor: c.borderLight },
+  lightSelection: { backgroundColor: c.successBg, borderColor: c.successBorder },
   label: { fontWeight: "700", fontSize: 10, textAlign: "center" },
   wideLabel: { fontSize: 14 },
-  recording: { flexDirection: "row", gap: 8, paddingHorizontal: 16, minHeight: 46, paddingVertical: 8,
-    alignItems: "center", backgroundColor: c.successBg },
+  recording: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 16,
+    minHeight: 46,
+    paddingVertical: 8,
+    alignItems: "center",
+    backgroundColor: c.successBg,
+  },
   paused: { backgroundColor: c.warningBg },
   recordingTitle: { flex: 1, fontSize: 13, fontWeight: "700" },
   link: { fontSize: 13, fontWeight: "800" },

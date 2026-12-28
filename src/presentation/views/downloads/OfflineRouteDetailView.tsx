@@ -1,4 +1,5 @@
 import { RouteOverview } from "../explore/RouteOverview";
+import { CheckpointTimeline } from "../explore/CheckpointTimeline";
 import { difficultyLabels } from "../explore/RouteCard";
 import React, { useEffect, useState } from "react";
 import {
@@ -8,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import {
   ChevronLeft,
@@ -23,7 +25,7 @@ import {
 import { GetOfflineRouteUseCase } from "../../../core/application/offline/GetOfflineRoute.usecase";
 import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
 import { AndeanTheme } from "../../theme";
-import { Banner, Button } from "../../components/ui";
+import { Banner, Button, FadeSlideIn } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { TrekMap } from "../../components/map/TrekMap";
 import { OfflineRouteMap } from "../../components/map/OfflineRouteMap";
@@ -46,6 +48,9 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
   onStart,
   onBack,
 }) => {
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width / fontScale >= 840;
+  const desktop = width / fontScale >= 1100;
   const [record, setRecord] = useState<OfflineRoute | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -129,9 +134,131 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
       timedOut: mapTimedOut,
     });
   const totalPackBytes = record.gpxBytes + record.pmtilesBytes;
+
+  const mapBlock = (
+    <View style={styles.mapBlock}>
+      {!showTrailFallback && (
+        <View style={styles.mapStatus}>
+          {offlinePackReady ? (
+            <CheckCircle2 size={18} color={AndeanTheme.colors.successText} />
+          ) : (
+            <ActivityIndicator
+              color={AndeanTheme.colors.successText}
+              size="small"
+            />
+          )}
+          <Text accessibilityLiveRegion="polite" style={styles.statusText}>
+            {offlinePackReady
+              ? "Mapa y recorrido disponibles sin internet."
+              : "Abriendo el mapa guardado…"}
+          </Text>
+        </View>
+      )}
+
+      {showTrailFallback ? (
+        <>
+          <OfflineRouteMap
+            key={record.pmtilesPath}
+            route={record}
+            onStatus={setLocalStatus}
+          />
+          <Text style={sheetStyles.muted}>
+            {localStatus === "trace"
+              ? "Sin cobertura confirmada. Centra el recorrido o revisa la descarga antes de salir."
+              : "Arrastra para explorar y toca el mapa para ver coordenadas."}
+          </Text>
+        </>
+      ) : (
+        <TrekMap
+          trail={record.trail}
+          pointsOfInterest={record.checkpoints}
+          start={record.startPoint}
+          end={record.endPoint}
+          offlinePackPath={hasUsableBasemap ? record.pmtilesPath : undefined}
+          onMapReady={setOfflinePackReady}
+          onMapError={(nextError) => {
+            setOfflinePackReady(false);
+            setMapError(nextError);
+          }}
+          followUser={false}
+          height={desktop ? 380 : wide ? 340 : 272}
+          accessibilityLabel={`Mapa de ${record.title}`}
+        />
+      )}
+    </View>
+  );
+
+  const actionCta =
+    onStart &&
+    record.trail.length >= 2 &&
+    (showTrailFallback
+      ? localStatus !== "loading"
+      : offlinePackReady || Boolean(mapError)) ? (
+      <Button
+        title="Iniciar recorrido sin conexión"
+        onPress={() => onStart(record)}
+      />
+    ) : !onStart ? (
+      <Text style={sheetStyles.muted}>
+        Para grabar el recorrido, inicia sesión antes de perder la señal.
+      </Text>
+    ) : null;
+
+  const packFooter = (
+    <View style={styles.footer}>
+      <View style={styles.footerItem}>
+        <WifiOff size={13} color={AndeanTheme.colors.fieldIcon} />
+        <Text style={styles.footerText}>
+          Descargada {downloadedLabel} ·{" "}
+          {formatBytes(
+            totalPackBytes > 0
+              ? totalPackBytes
+              : record.estimatedSizeMB * 1024 * 1024,
+          )}
+        </Text>
+      </View>
+      <View style={styles.footerItem}>
+        <HardDrive size={13} color={AndeanTheme.colors.fieldIcon} />
+        <Text style={styles.footerText}>Mapa vectorial y recorrido GPX</Text>
+        <CheckCircle2 size={13} color={AndeanTheme.colors.primaryDark} />
+      </View>
+    </View>
+  );
+
+  const narrativeBlock = (
+    <View style={styles.narrative}>
+      <View style={styles.sectionBlock}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>
+          Itinerario
+        </Text>
+        <Text style={styles.description}>{record.description}</Text>
+      </View>
+
+      <View style={styles.sectionDivider} />
+
+      <View style={styles.sectionBlock}>
+        <View style={styles.sectionHead}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Puntos relevantes
+          </Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>
+              {record.checkpoints.length}
+            </Text>
+          </View>
+        </View>
+        <CheckpointTimeline
+          checkpoints={record.checkpoints}
+          emptyMessage="Sin puntos registrados para esta ruta."
+        />
+      </View>
+    </View>
+  );
+
   return (
     <ScreenShell
       body="none"
+      darkZoneStyle={styles.wideHeader}
       header={
         <>
           <View style={styles.topBar}>
@@ -146,12 +273,17 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
             </Pressable>
             <View style={styles.badge}>
               <View style={styles.badgeDot} />
-              <Text style={styles.badgeText}>SIN CONEXIÓN</Text>
+              <Text style={styles.badgeText}>Sin conexión</Text>
             </View>
           </View>
           <View style={styles.titleBlock}>
-            <Text style={styles.title}>{record.title}</Text>
-            <Text style={styles.region}>{record.region}</Text>
+            <Text style={[styles.title, wide && styles.titleWide]}>
+              {record.title}
+            </Text>
+            <Text style={styles.region}>
+              {record.region} · {record.startPoint.name} →{" "}
+              {record.endPoint.name}
+            </Text>
           </View>
         </>
       }
@@ -160,131 +292,76 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
         style={styles.sheetScroll}
         contentContainerStyle={styles.content}
       >
-        {!showTrailFallback && (
-          <View style={styles.mapStatus}>
-            {offlinePackReady ? (
-              <CheckCircle2 size={18} color={AndeanTheme.colors.successText} />
-            ) : (
-              <ActivityIndicator
-                color={AndeanTheme.colors.successText}
-                size="small"
-              />
-            )}
-            <Text accessibilityLiveRegion="polite" style={styles.statusText}>
-              {offlinePackReady
-                ? "Mapa y recorrido disponibles sin internet."
-                : "Abriendo el mapa guardado…"}
-            </Text>
-          </View>
-        )}
-
-        {showTrailFallback ? (
-          <>
-            <OfflineRouteMap key={record.pmtilesPath} route={record} onStatus={setLocalStatus} />
-            <Text style={sheetStyles.muted}>
-              {localStatus === "trace"
-                ? "Sin cobertura confirmada. Centra el recorrido o revisa la descarga antes de salir."
-                : "Arrastra para explorar y toca el mapa para ver coordenadas."}
-            </Text>
-          </>
-        ) : (
-          <TrekMap
-            trail={record.trail}
-            pointsOfInterest={record.checkpoints}
-            start={record.startPoint}
-            end={record.endPoint}
-            offlinePackPath={hasUsableBasemap ? record.pmtilesPath : undefined}
-            onMapReady={setOfflinePackReady}
-            onMapError={(nextError) => {
-              setOfflinePackReady(false);
-              setMapError(nextError);
-            }}
-            followUser={false}
-            height={272}
-            accessibilityLabel={`Mapa de ${record.title}`}
-          />
-        )}
-
-        {onStart &&
-        record.trail.length >= 2 &&
-        (showTrailFallback
-          ? localStatus !== "loading"
-          : offlinePackReady || Boolean(mapError)) ? (
-          <Button
-            title="Iniciar recorrido sin conexión"
-            onPress={() => onStart(record)}
-          />
-        ) : !onStart ? (
-          <Text style={sheetStyles.muted}>
-            Para grabar el recorrido, inicia sesión antes de perder la señal.
-          </Text>
-        ) : null}
-        <View style={styles.routeInfo}>
-          <Text style={styles.metricLabel}>
-            Dificultad{" "}
-            {difficultyLabels[record.difficulty].toLocaleLowerCase("es")}
-          </Text>
-          <Text style={styles.metricValue}>
-            {record.startPoint.name} → {record.endPoint.name}
-          </Text>
-        </View>
-        <RouteOverview route={record} />
-        <Text style={styles.description}>{record.description}</Text>
-
-        <Text style={sheetStyles.sectionTitle}>
-          Puntos relevantes ({record.checkpoints.length})
-        </Text>
-        {record.checkpoints.length === 0 ? (
-          <Text style={sheetStyles.muted}>
-            Sin puntos registrados para esta ruta.
-          </Text>
-        ) : (
-          record.checkpoints.map((cp) => (
-            <View key={cp.id} style={styles.checkpoint}>
-              <Text style={styles.checkpointName}>
-                {cp.name} · {cp.category}
-              </Text>
-              {cp.notes ? (
-                <Text style={sheetStyles.muted}>{cp.notes}</Text>
-              ) : null}
+        <FadeSlideIn duration={200} offset={8}>
+          {wide ? (
+            <View style={styles.twoCol}>
+              <View style={styles.mainCol}>
+                {mapBlock}
+                {narrativeBlock}
+              </View>
+              <View style={[styles.sideCol, desktop && styles.sideColDesktop]}>
+                <View style={styles.briefCard}>
+                  <View style={styles.routeInfo}>
+                    <Text style={styles.metricLabel}>
+                      Dificultad{" "}
+                      {difficultyLabels[record.difficulty].toLocaleLowerCase("es")}
+                    </Text>
+                    <Text style={styles.metricValue}>
+                      {record.startPoint.name} → {record.endPoint.name}
+                    </Text>
+                  </View>
+                  <RouteOverview route={record} />
+                  {actionCta}
+                  {packFooter}
+                </View>
+              </View>
             </View>
-          ))
-        )}
-
-        <View style={styles.footer}>
-          <WifiOff size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.footerText}>
-            Descargada {downloadedLabel} ·{" "}
-            {formatBytes(
-              totalPackBytes > 0
-                ? totalPackBytes
-                : record.estimatedSizeMB * 1024 * 1024,
-            )}
-          </Text>
-          <HardDrive size={12} color={AndeanTheme.colors.fieldIcon} />
-          <Text style={styles.footerText}>Mapa vectorial y recorrido GPX</Text>
-          <CheckCircle2 size={12} color={AndeanTheme.colors.primaryDark} />
-        </View>
+          ) : (
+            <View style={styles.singleCol}>
+              {mapBlock}
+              {actionCta}
+              <View style={styles.routeInfo}>
+                <Text style={styles.metricLabel}>
+                  Dificultad{" "}
+                  {difficultyLabels[record.difficulty].toLocaleLowerCase("es")}
+                </Text>
+                <Text style={styles.metricValue}>
+                  {record.startPoint.name} → {record.endPoint.name}
+                </Text>
+              </View>
+              <RouteOverview route={record} />
+              {narrativeBlock}
+              {packFooter}
+            </View>
+          )}
+        </FadeSlideIn>
       </ScrollView>
     </ScreenShell>
   );
 };
 
+const {
+  colors,
+  spacing,
+  borderRadius,
+  typography: { sizes },
+} = AndeanTheme;
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
+  container: { flex: 1, backgroundColor: colors.background },
+  wideHeader: { maxWidth: 1152 },
   sheetScroll: { flex: 1 },
   content: {
-    maxWidth: 740,
+    maxWidth: 1152,
     width: "100%",
     alignSelf: "center",
-    paddingHorizontal: AndeanTheme.spacing.lg,
-    paddingTop: AndeanTheme.spacing.lg,
-    paddingBottom: AndeanTheme.spacing.xxl,
-    gap: AndeanTheme.spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xxl,
   },
   center: {
     flex: 1,
-    backgroundColor: AndeanTheme.colors.background,
+    backgroundColor: colors.background,
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
@@ -293,31 +370,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 24,
+    marginBottom: spacing.md,
   },
   badge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(16, 185, 129, 0.1)",
+    backgroundColor: colors.cardElevated,
     borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.2)",
+    borderColor: colors.borderLight,
     paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 9999,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
   },
   badgeDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: AndeanTheme.colors.primary,
+    backgroundColor: colors.primary,
   },
   badgeText: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: AndeanTheme.colors.primaryLight,
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.primaryLight,
   },
   backBtn: {
     minHeight: AndeanTheme.touchTarget,
@@ -325,78 +400,156 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     alignSelf: "flex-start",
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    borderRadius: borderRadius.full,
   },
   backText: {
-    color: AndeanTheme.colors.text,
-    fontSize: 12,
-    fontWeight: "800",
+    color: colors.text,
+    fontSize: sizes.sm,
+    fontWeight: "700",
   },
   titleBlock: { gap: 6 },
   title: {
-    color: AndeanTheme.colors.white,
-    fontSize: 24,
-    fontWeight: "900",
-    letterSpacing: -0.3,
+    color: colors.white,
+    fontSize: sizes.xl,
+    fontWeight: "800",
+    letterSpacing: -0.4,
+  },
+  titleWide: {
+    fontSize: sizes.xxl,
+    letterSpacing: -0.6,
   },
   region: {
-    color: AndeanTheme.colors.textSecondary,
+    color: colors.textSecondary,
+    fontSize: sizes.sm,
+    fontWeight: "600",
+  },
+  twoCol: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 28,
+  },
+  mainCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: spacing.xl,
+  },
+  sideCol: {
+    width: 332,
+    flexShrink: 0,
+  },
+  sideColDesktop: {
+    width: 372,
+  },
+  singleCol: {
+    gap: spacing.md,
+  },
+  briefCard: {
+    backgroundColor: colors.sheet,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+    padding: spacing.lg,
+    gap: spacing.md,
+    shadowColor: colors.ink,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  mapBlock: {
+    gap: spacing.sm,
+  },
+  narrative: {
+    gap: spacing.lg,
+  },
+  sectionBlock: {
+    gap: spacing.md,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: sizes.lg,
+    fontWeight: "800",
+    color: colors.ink,
+    letterSpacing: -0.25,
+  },
+  countBadge: {
+    backgroundColor: colors.field,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+    borderRadius: borderRadius.full,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+  },
+  countBadgeText: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "800",
+    color: colors.inkSecondary,
+    fontVariant: ["tabular-nums"],
+  },
+  sectionDivider: {
+    height: 1,
+    backgroundColor: colors.fieldBorder,
   },
   description: {
-    color: AndeanTheme.colors.inkSecondary,
-    fontSize: 13,
-    lineHeight: 18,
+    color: colors.inkSecondary,
+    fontSize: sizes.md,
+    lineHeight: 24,
+    maxWidth: 640,
   },
   mapStatus: {
     flexDirection: "row",
     alignItems: "center",
-    gap: AndeanTheme.spacing.sm,
-    padding: AndeanTheme.spacing.md,
-    borderRadius: AndeanTheme.borderRadius.md,
-    backgroundColor: AndeanTheme.colors.successBg,
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    backgroundColor: colors.successBg,
   },
   statusText: {
     flex: 1,
-    fontSize: AndeanTheme.typography.sizes.sm,
+    fontSize: sizes.sm,
     fontWeight: "700",
-    color: AndeanTheme.colors.successText,
+    color: colors.successText,
   },
-  routeInfo: { gap: AndeanTheme.spacing.xs },
+  routeInfo: { gap: spacing.xs },
   metricLabel: {
-    color: AndeanTheme.colors.successText,
-    fontSize: AndeanTheme.typography.sizes.sm,
+    color: colors.successText,
+    fontSize: sizes.sm,
     fontWeight: "700",
   },
   metricValue: {
-    color: AndeanTheme.colors.ink,
-    fontSize: AndeanTheme.typography.sizes.md,
+    color: colors.ink,
+    fontSize: sizes.md,
     fontWeight: "700",
+    lineHeight: 21,
   },
-  checkpoint: {
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    padding: 10,
-    gap: 2,
-  },
-  checkpointName: {
-    color: AndeanTheme.colors.ink,
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  muted: { color: AndeanTheme.colors.textSecondary, fontSize: 12 },
+  muted: { color: colors.textSecondary, fontSize: 12 },
   footer: {
+    gap: 8,
+    backgroundColor: colors.field,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+    borderRadius: borderRadius.md,
+    padding: spacing.md,
+  },
+  footerItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: AndeanTheme.colors.field,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    padding: 10,
     flexWrap: "wrap",
   },
-  footerText: { color: AndeanTheme.colors.fieldHint, fontSize: 11 },
+  footerText: {
+    color: colors.fieldHint,
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
 });

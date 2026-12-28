@@ -4,6 +4,7 @@ export const AndeanTheme = {
     focus: "#007556",
     warningText: "#934909",
     warningBg: "#FFF5DF",
+    warningBorder: "#F3D9A4",
     background: "#0F1412",
     backgroundSecondary: "#151B18",
     card: "#1C2420",
@@ -32,6 +33,7 @@ export const AndeanTheme = {
     // Hoja clara Figma (auth/perfil): única fuente para light sheets.
     sheet: "#FFFFFF",
     field: "#FAFAF9",
+    fieldHover: "#F3F2F0",
     fieldBorder: "#E7E5E4",
     fieldBorderStrong: "#87958E",
     fieldIcon: "#66746C",
@@ -40,6 +42,7 @@ export const AndeanTheme = {
     ink: "#1C1917",
     inkSecondary: "#57534E",
     cta: "#064E3B",
+    ctaHover: "#075E47",
     ctaPressed: "#043E2F",
     successBg: "#ECFDF5",
     successBorder: "#A7F3D0",

@@ -8,8 +8,16 @@ import {
   FlatList,
   StyleSheet,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
-import { WifiOff, Clock, Ruler, Trash2, RefreshCw } from "lucide-react-native";
+import {
+  WifiOff,
+  Clock,
+  Ruler,
+  Trash2,
+  RefreshCw,
+  ArrowUpRight,
+} from "lucide-react-native";
 import type { RouteModel } from "../../../core/domain/types";
 import type { OfflineRoute } from "../../../core/domain/offline";
 import {
@@ -61,6 +69,8 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   onStart,
   onDetailChange,
 }) => {
+  const { width, fontScale } = useWindowDimensions();
+  const columns = width / fontScale >= 760 ? 2 : 1;
   const [records, setRecords] = useState<OfflineRoute[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -168,6 +178,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   return (
     <ScreenShell
       body="none"
+      darkZoneStyle={styles.wideHeader}
       header={
         <>
           <View style={styles.topBar}>
@@ -186,7 +197,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             </Pressable>
             <View style={styles.badge}>
               <View style={styles.badgeDot} />
-              <Text style={styles.badgeText}>DESCARGAS</Text>
+              <Text style={styles.badgeText}>Descargas</Text>
             </View>
           </View>
           <View style={styles.titleBlock}>
@@ -216,6 +227,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         </View>
       ) : (
         <FlatList
+          key={columns}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? styles.columns : undefined}
           data={records}
           keyExtractor={(item) => item.routeId}
           contentContainerStyle={styles.list}
@@ -228,7 +242,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           }
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
-              <WifiOff size={40} color={AndeanTheme.colors.fieldIcon} />
+              <View style={styles.emptyIconBox}>
+                <WifiOff size={34} color={AndeanTheme.colors.cta} />
+              </View>
               <Text style={styles.emptyTitle} accessibilityRole="header">
                 {supportsOfflineFiles
                   ? "Aún no hay descargas"
@@ -239,32 +255,36 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   ? "Abre una ruta en el catálogo. Si tiene un mapa disponible, inicia sesión y pulsa «Descargar» antes de salir."
                   : "En la web necesitas internet para ver el mapa. Antes de salir, abre la ruta en tu teléfono y comprueba si permite descargarla."}
               </Text>
-              <Button title="Explorar rutas" onPress={onBack} />
+              <View style={styles.emptyCta}>
+                <Button title="Explorar rutas" onPress={onBack} />
+              </View>
             </View>
           }
           renderItem={({ item }) => {
             const outdatedInfo = outdatedMap[item.routeId];
             return (
-              <DownloadCard
-                record={item}
-                onPress={() => setSelectedId(item.routeId)}
-                outdatedReason={outdatedInfo?.reason}
-                onUpdate={
-                  outdatedInfo
-                    ? () => setUpdatingRoute(outdatedInfo.route)
-                    : undefined
-                }
-                confirmingDelete={confirmDeleteId === item.routeId}
-                deleting={deletingId === item.routeId}
-                onRequestDelete={() => {
-                  setActionError(null);
-                  setConfirmDeleteId(item.routeId);
-                }}
-                onCancelDelete={() => setConfirmDeleteId(null)}
-                onConfirmDelete={() => {
-                  void handleConfirmDelete(item.routeId);
-                }}
-              />
+              <View style={columns > 1 ? styles.half : undefined}>
+                <DownloadCard
+                  record={item}
+                  onPress={() => setSelectedId(item.routeId)}
+                  outdatedReason={outdatedInfo?.reason}
+                  onUpdate={
+                    outdatedInfo
+                      ? () => setUpdatingRoute(outdatedInfo.route)
+                      : undefined
+                  }
+                  confirmingDelete={confirmDeleteId === item.routeId}
+                  deleting={deletingId === item.routeId}
+                  onRequestDelete={() => {
+                    setActionError(null);
+                    setConfirmDeleteId(item.routeId);
+                  }}
+                  onCancelDelete={() => setConfirmDeleteId(null)}
+                  onConfirmDelete={() => {
+                    void handleConfirmDelete(item.routeId);
+                  }}
+                />
+              </View>
             );
           }}
         />
@@ -311,10 +331,13 @@ const DownloadCard: React.FC<{
   onCancelDelete,
   onConfirmDelete,
 }) => {
+  const [hovered, setHovered] = useState(false);
   const totalPackBytes = record.gpxBytes + record.pmtilesBytes;
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, hovered && styles.cardHover]}>
       <Pressable
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
         onPress={onPress}
         style={({ pressed }) => [styles.cardBody, pressed && styles.pressed]}
         accessibilityRole="button"
@@ -341,19 +364,19 @@ const DownloadCard: React.FC<{
         </View>
         <View style={styles.meta}>
           <View style={styles.metaItem}>
-            <Ruler size={12} color={AndeanTheme.colors.fieldIcon} />
+            <Ruler size={13} color={AndeanTheme.colors.focus} />
             <Text style={styles.metaText}>
               {record.distanceKm.toFixed(1)} km
             </Text>
           </View>
           <View style={styles.metaItem}>
-            <Clock size={12} color={AndeanTheme.colors.fieldIcon} />
+            <Clock size={13} color={AndeanTheme.colors.focus} />
             <Text style={styles.metaText}>
               {formatDurationMinutes(record.durationMinutes)}
             </Text>
           </View>
           <View style={styles.metaItem}>
-            <WifiOff size={12} color={AndeanTheme.colors.fieldIcon} />
+            <WifiOff size={13} color={AndeanTheme.colors.focus} />
             <Text style={styles.metaText}>
               {formatBytes(
                 totalPackBytes > 0
@@ -370,7 +393,7 @@ const DownloadCard: React.FC<{
 
       {onUpdate ? (
         <View style={styles.updateBadgeRow}>
-          <RefreshCw size={12} color={AndeanTheme.colors.amber} />
+          <RefreshCw size={12} color={AndeanTheme.colors.warningText} />
           <Text style={styles.updateBadgeText} numberOfLines={2}>
             Actualización disponible
             {outdatedReason ? ` · ${outdatedReason}` : ""}
@@ -428,7 +451,8 @@ const DownloadCard: React.FC<{
             accessibilityRole="button"
             accessibilityLabel={`Ver mapa guardado de ${record.title}`}
           >
-            <Text style={styles.openLink}>Abrir ruta →</Text>
+            <Text style={styles.openLink}>Abrir ruta</Text>
+            <ArrowUpRight size={15} color={AndeanTheme.colors.cta} />
           </Pressable>
           {onUpdate ? (
             <Pressable
@@ -465,6 +489,7 @@ const DownloadCard: React.FC<{
 };
 
 const styles = StyleSheet.create({
+  wideHeader: { maxWidth: 1152 },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -473,16 +498,16 @@ const styles = StyleSheet.create({
   },
   link: {
     color: AndeanTheme.colors.primaryLight,
-    fontSize: 12,
-    fontWeight: "800",
+    fontSize: 13,
+    fontWeight: "700",
   },
   badge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(16, 185, 129, 0.1)",
+    backgroundColor: AndeanTheme.colors.cardElevated,
     borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.2)",
+    borderColor: AndeanTheme.colors.borderLight,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
@@ -494,23 +519,21 @@ const styles = StyleSheet.create({
     backgroundColor: AndeanTheme.colors.primary,
   },
   badgeText: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
+    fontSize: 12,
+    fontWeight: "700",
     color: AndeanTheme.colors.primaryLight,
   },
   titleBlock: { gap: 6 },
   title: {
     color: AndeanTheme.colors.white,
-    fontSize: 24,
-    fontWeight: "900",
-    letterSpacing: -0.3,
+    fontSize: 26,
+    fontWeight: "800",
+    letterSpacing: -0.5,
   },
   session: {
     color: AndeanTheme.colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
+    fontSize: 13,
+    fontWeight: "600",
   },
   center: {
     alignItems: "center",
@@ -524,19 +547,32 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   list: {
-    maxWidth: 680,
+    maxWidth: 1152,
     width: "100%",
     alignSelf: "center",
-    gap: 10,
+    gap: 14,
     paddingHorizontal: 24,
-    paddingTop: 8,
+    paddingTop: 20,
     paddingBottom: 32,
     flexGrow: 1,
   },
+  columns: { columnGap: "2%" },
+  half: { width: "49%" },
   emptyWrap: {
-    gap: AndeanTheme.spacing.lg,
-    padding: AndeanTheme.spacing.lg,
+    gap: AndeanTheme.spacing.md,
+    paddingVertical: AndeanTheme.spacing.xxl,
+    paddingHorizontal: AndeanTheme.spacing.lg,
     alignItems: "center",
+  },
+  emptyIconBox: {
+    width: 68,
+    height: 68,
+    borderRadius: AndeanTheme.borderRadius.full,
+    backgroundColor: AndeanTheme.colors.successBg,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.successBorder,
+    alignItems: "center",
+    justifyContent: "center",
   },
   emptyTitle: {
     fontSize: AndeanTheme.typography.sizes.lg,
@@ -545,34 +581,53 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   emptyText: {
-    maxWidth: 350,
+    maxWidth: 420,
     fontSize: AndeanTheme.typography.sizes.md,
     color: AndeanTheme.colors.inkSecondary,
     lineHeight: 22,
     textAlign: "center",
   },
+  emptyCta: {
+    width: "100%",
+    maxWidth: 260,
+    marginTop: AndeanTheme.spacing.xs,
+  },
   errorWrap: { marginBottom: 4 },
   card: {
+    flexGrow: 1,
     backgroundColor: AndeanTheme.colors.sheet,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
     borderRadius: AndeanTheme.borderRadius.lg,
     padding: AndeanTheme.spacing.md,
     gap: AndeanTheme.spacing.sm,
+    shadowColor: AndeanTheme.colors.ink,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  cardHover: {
+    borderColor: AndeanTheme.colors.focus,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.09,
+    shadowRadius: 14,
+    elevation: 3,
   },
   cardBody: { gap: AndeanTheme.spacing.sm },
   pressed: { opacity: 0.85 },
   disabledBtn: { opacity: 0.6 },
   open: {
     minHeight: AndeanTheme.touchTarget,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     marginRight: "auto",
   },
   openLink: {
     fontSize: AndeanTheme.typography.sizes.sm,
     fontWeight: "700",
     color: AndeanTheme.colors.cta,
-    marginRight: "auto",
   },
   cardActions: {
     borderTopWidth: 1,
@@ -588,15 +643,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: AndeanTheme.colors.warningSoft,
+    backgroundColor: AndeanTheme.colors.warningBg,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.warningBorder,
     borderRadius: AndeanTheme.borderRadius.sm,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   updateBadgeText: {
     flex: 1,
-    color: AndeanTheme.colors.ink,
-    fontSize: 11,
+    color: AndeanTheme.colors.warningText,
+    fontSize: 12,
     fontWeight: "700",
   },
   updateBtn: {
@@ -613,8 +670,8 @@ const styles = StyleSheet.create({
   },
   updateBtnText: {
     color: AndeanTheme.colors.successText,
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
   },
   deleteBtn: {
     minHeight: AndeanTheme.touchTarget,
@@ -630,8 +687,8 @@ const styles = StyleSheet.create({
   },
   deleteBtnText: {
     color: AndeanTheme.colors.errorText,
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
   },
   confirmRow: {
     borderTopWidth: 1,
@@ -665,8 +722,8 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
   },
   confirmDeleteBtn: {
     minHeight: AndeanTheme.touchTarget,
@@ -680,8 +737,8 @@ const styles = StyleSheet.create({
   },
   confirmDeleteBtnText: {
     color: AndeanTheme.colors.white,
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
   },
   cardHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   thumb: {
@@ -695,7 +752,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  titleWrap: { flex: 1 },
+  titleWrap: { flex: 1, minWidth: 0 },
   cardTitle: {
     color: AndeanTheme.colors.ink,
     fontSize: AndeanTheme.typography.sizes.md,
@@ -709,11 +766,11 @@ const styles = StyleSheet.create({
     backgroundColor: AndeanTheme.colors.field,
     borderWidth: 1,
     borderColor: AndeanTheme.colors.fieldBorder,
-    borderRadius: 12,
-    paddingHorizontal: 8,
+    borderRadius: AndeanTheme.borderRadius.full,
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  cardBadgeText: { fontSize: 10, fontWeight: "800" },
+  cardBadgeText: { fontSize: 12, fontWeight: "700" },
   meta: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -725,6 +782,7 @@ const styles = StyleSheet.create({
     color: AndeanTheme.colors.inkSecondary,
     fontSize: AndeanTheme.typography.sizes.sm,
     fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   cardRoute: {
     color: AndeanTheme.colors.inkSecondary,

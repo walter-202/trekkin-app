@@ -1,14 +1,17 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Brand } from "./AppNavigation";
 import { useReducedMotion } from "../ui/useReducedMotion";
 import {
-  useWindowDimensions,
+  Animated,
+  Easing,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -34,6 +37,9 @@ const {
   typography: { sizes },
   borderRadius,
 } = theme;
+
+const PANEL_WIDTH = 324;
+const USE_NATIVE_DRIVER = Platform.OS !== "web";
 
 const destinations = {
   inicio: [
@@ -108,6 +114,45 @@ export const Drawer: React.FC<DrawerProps> = ({
 }) => {
   const compact = useWindowDimensions().height < 700;
   const reduceMotion = useReducedMotion();
+  const [mounted, setMounted] = useState(open);
+  const [hoveredRoute, setHoveredRoute] = useState<DrawerRoute | null>(null);
+  const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      if (reduceMotion) {
+        progress.setValue(1);
+        return;
+      }
+      progress.setValue(0);
+      const anim = Animated.timing(progress, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: USE_NATIVE_DRIVER,
+      });
+      anim.start();
+      return () => anim.stop();
+    }
+    if (!mounted) return;
+    if (reduceMotion) {
+      progress.setValue(0);
+      setMounted(false);
+      return;
+    }
+    const anim = Animated.timing(progress, {
+      toValue: 0,
+      duration: 180,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    anim.start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
+    return () => anim.stop();
+  }, [mounted, open, progress, reduceMotion]);
+
   const routes: DrawerRoute[] = [
     "inicio",
     "record",
@@ -121,9 +166,9 @@ export const Drawer: React.FC<DrawerProps> = ({
 
   return (
     <Modal
-      visible={open}
+      visible={mounted}
       transparent
-      animationType={reduceMotion ? "none" : "fade"}
+      animationType="none"
       onRequestClose={onClose}
       accessibilityLabel="Menú de navegación"
     >
@@ -132,93 +177,123 @@ export const Drawer: React.FC<DrawerProps> = ({
         accessibilityViewIsModal
         onAccessibilityEscape={onClose}
       >
-        <SafeAreaView style={styles.panel}>
-          <View style={styles.header}>
-            <View style={styles.copy}><Brand /></View>
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [styles.close, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Cerrar menú"
-            >
-              <X size={20} color={colors.text} />
-            </Pressable>
-          </View>
-          <ScrollView
-            contentContainerStyle={styles.items}
-            keyboardShouldPersistTaps="handled"
-          >
-            <View style={styles.userBox}>
-              <View style={styles.avatar}>
-                <Text style={styles.initial}>
-                  {(currentUser?.displayName || "V").charAt(0).toUpperCase()}
-                </Text>
-              </View>
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.scrim, { opacity: progress }]}
+        />
+        <Animated.View
+          style={[
+            styles.panelWrap,
+            {
+              transform: [
+                {
+                  translateX: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-PANEL_WIDTH, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <SafeAreaView style={styles.panel}>
+            <View style={styles.header}>
               <View style={styles.copy}>
-                <Text style={styles.title} numberOfLines={2}>
-                  {currentUser?.displayName ?? "Visitante"}
-                </Text>
-                {currentUser?.username ? (
-                  <Text style={styles.sub} numberOfLines={1}>
-                    @{currentUser.username}
-                  </Text>
-                ) : null}
-                {currentUser ? (
-                  <Text style={styles.role}>
-                    {isAdmin ? "ADMINISTRADOR" : "SENDERISTA"}
-                  </Text>
-                ) : (
-                  <Text style={styles.sub}>
-                    El candado indica que necesitas iniciar sesión.
-                  </Text>
-                )}
+                <Brand />
               </View>
+              <Pressable
+                onPress={onClose}
+                style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar menú"
+              >
+                <X size={20} color={colors.text} />
+              </Pressable>
             </View>
-            {routes.map((route) => {
-              const [Icon, title, detail, label] = destinations[route];
-              const selected = route === active;
-              const locked =
-                !currentUser &&
-                !["inicio", "descargas", "login"].includes(route);
-              const tint =
-                selected || route === "login"
-                  ? colors.primaryLight
-                  : colors.textSecondary;
-              return (
-                <Pressable
-                  key={route}
-                  onPress={() => {
-                    onClose();
-                    onNavigate(route);
-                  }}
-                  style={({ pressed }) => [
-                    styles.item,
-                    selected && styles.selected,
-                    route === "login" && styles.signIn,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  accessibilityHint={
-                    locked ? "Requiere iniciar sesión" : detail
-                  }
-                  accessibilityState={{ selected }}
-                >
-                  <Icon size={20} color={tint} />
-                  <View style={styles.copy}>
-                    <Text style={[styles.title, selected && styles.highlight]}>
-                      {title}
+            <ScrollView
+              contentContainerStyle={styles.items}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={styles.userBox}>
+                <View style={styles.avatar}>
+                  <Text style={styles.initial}>
+                    {(currentUser?.displayName || "V").charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.copy}>
+                  <Text style={styles.title} numberOfLines={2}>
+                    {currentUser?.displayName ?? "Visitante"}
+                  </Text>
+                  {currentUser?.username ? (
+                    <Text style={styles.sub} numberOfLines={1}>
+                      @{currentUser.username}
                     </Text>
-                    {!compact ? <Text style={styles.sub}>{detail}</Text> : null}
-                  </View>
-                  {locked ? (
-                    <Lock color={colors.textSecondary} size={15} />
                   ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </SafeAreaView>
+                  {currentUser ? (
+                    <Text style={styles.role}>
+                      {isAdmin ? "ADMINISTRADOR" : "SENDERISTA"}
+                    </Text>
+                  ) : (
+                    <Text style={styles.sub}>
+                      El candado indica que necesitas iniciar sesión.
+                    </Text>
+                  )}
+                </View>
+              </View>
+              {routes.map((route) => {
+                const [Icon, title, detail, label] = destinations[route];
+                const selected = route === active;
+                const hovered = hoveredRoute === route;
+                const locked =
+                  !currentUser &&
+                  !["inicio", "descargas", "login"].includes(route);
+                const tint =
+                  selected || route === "login"
+                    ? colors.primaryLight
+                    : hovered
+                      ? colors.text
+                      : colors.textSecondary;
+                return (
+                  <Pressable
+                    key={route}
+                    onHoverIn={() => setHoveredRoute(route)}
+                    onHoverOut={() =>
+                      setHoveredRoute((cur) => (cur === route ? null : cur))
+                    }
+                    onPress={() => {
+                      onClose();
+                      onNavigate(route);
+                    }}
+                    style={({ pressed }) => [
+                      styles.item,
+                      hovered && !selected && styles.hovered,
+                      selected && styles.selected,
+                      route === "login" && styles.signIn,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityHint={
+                      locked ? "Requiere iniciar sesión" : detail
+                    }
+                    accessibilityState={{ selected }}
+                  >
+                    <Icon size={20} color={tint} />
+                    <View style={styles.copy}>
+                      <Text style={[styles.title, selected && styles.highlight]}>
+                        {title}
+                      </Text>
+                      {!compact ? <Text style={styles.sub}>{detail}</Text> : null}
+                    </View>
+                    {locked ? (
+                      <Lock color={colors.textSecondary} size={15} />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </SafeAreaView>
+        </Animated.View>
         <Pressable
           accessible={false}
           focusable={false}
@@ -232,9 +307,24 @@ export const Drawer: React.FC<DrawerProps> = ({
 };
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, flexDirection: "row", backgroundColor: colors.overlay },
+  overlay: { flex: 1, flexDirection: "row" },
+  scrim: {
+    backgroundColor: colors.overlay,
+  },
   backdrop: { flex: 1 },
-  panel: { width: 324, maxWidth: "86%", backgroundColor: colors.background },
+  panelWrap: {
+    width: PANEL_WIDTH,
+    maxWidth: "86%",
+    backgroundColor: colors.background,
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
+    shadowColor: colors.black,
+    shadowOffset: { width: 8, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 24,
+    elevation: 16,
+  },
+  panel: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -267,6 +357,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: borderRadius.lg,
     backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
     marginBottom: spacing.md,
   },
   avatar: {
@@ -301,6 +393,10 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
+  },
+  hovered: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
   },
   selected: {
     backgroundColor: colors.cardElevated,

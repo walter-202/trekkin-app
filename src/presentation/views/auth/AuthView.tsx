@@ -16,7 +16,7 @@ import { AndeanTheme as theme } from "../../theme";
 import { Contour } from "./Contour";
 import { LoginForm } from "./LoginForm";
 import { RegisterForm } from "./RegisterForm";
-import { Banner, Button } from "../../components/ui";
+import { Banner, Button, FadeSlideIn, useReducedMotion } from "../../components/ui";
 
 interface AuthViewProps {
   onBack: () => void;
@@ -30,11 +30,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
   sharing,
 }) => {
   const { width } = useWindowDimensions();
-  const wide = width >= 900;
+  const wide = width >= 820;
+  const reduced = useReducedMotion();
   const [initialEmail, setInitialEmail] = useState("");
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [accountCreated, setAccountCreated] = useState(false);
+  const [backHover, setBackHover] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollToTop = () => scroll.current?.scrollTo({ y: 0, animated: false });
   const switchMode = (register: boolean, created = false) => {
@@ -52,8 +54,126 @@ export const AuthView: React.FC<AuthViewProps> = ({
       : "Accede a tus recorridos y rutas guardadas.";
   const formProps = { onBusyChange: setBusy, onFailure: scrollToTop };
 
+  const headerPane = (
+    <View style={[styles.header, wide && styles.side]}>
+      <Contour />
+      <View style={styles.bar}>
+        <Pressable
+          disabled={busy}
+          onPress={cancel}
+          onHoverIn={() => setBackHover(true)}
+          onHoverOut={() => setBackHover(false)}
+          style={({ pressed }) => [
+            styles.back,
+            backHover && styles.backHover,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+        >
+          <ChevronLeft size={22} color={colors.text} />
+        </Pressable>
+        <View style={styles.brand}>
+          <Mountain size={19} color={colors.primaryLight} />
+          <Text style={styles.brandText}>TREKKIN BOLIVIA</Text>
+        </View>
+      </View>
+
+      <View style={wide ? styles.heroWideCopy : styles.heroCopy}>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, wide && styles.desktopTitle]}
+        >
+          {registering ? "Crear Cuenta" : "Iniciar Sesión"}
+        </Text>
+        <Text style={styles.subtitle}>{subheading}</Text>
+      </View>
+
+      {wide ? (
+        <View style={styles.alpineNote}>
+          <Compass size={15} color={colors.primaryLight} />
+          <Text style={styles.alpineNoteText}>
+            Rutas verificadas, seguimiento GPS y mapas de montaña en Bolivia.
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const formPane = (
+    <View style={[styles.sheet, wide && styles.card]}>
+      <View style={[styles.form, wide && styles.formWide]}>
+        <FadeSlideIn
+          key={registering ? "register" : "login"}
+          duration={190}
+          offset={6}
+        >
+          {accountCreated ? (
+            <Banner
+              tone="success"
+              message="Cuenta creada. Inicia sesión para continuar."
+            />
+          ) : null}
+          {registering ? (
+            <RegisterForm
+              {...formProps}
+              onRegistered={setInitialEmail}
+              onSuccess={() => switchMode(false, true)}
+            />
+          ) : (
+            <LoginForm
+              {...formProps}
+              initialEmail={initialEmail}
+              onChange={() => setAccountCreated(false)}
+              onSuccess={onSuccess}
+            />
+          )}
+          {registering ? (
+            <Pressable
+              style={({ pressed }) => [
+                styles.link,
+                pressed && styles.highlight,
+              ]}
+              onPress={() => switchMode(false)}
+              disabled={busy}
+              accessibilityRole="link"
+              accessibilityLabel="Ir a iniciar sesión"
+            >
+              <Text style={styles.question}>¿Ya tienes cuenta?</Text>
+              <Text style={styles.linkText}>Iniciar Sesión</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.secondary}>
+              <Button
+                title="Crear una cuenta nueva"
+                variant="outline-green"
+                disabled={busy}
+                onPress={() => switchMode(true)}
+                accessibilityLabel="Crear una cuenta nueva"
+              />
+            </View>
+          )}
+          <Pressable
+            onPress={cancel}
+            disabled={busy}
+            accessibilityRole="link"
+            accessibilityLabel="Explorar como invitado sin crear cuenta"
+            style={({ pressed }) => [
+              styles.link,
+              pressed && styles.highlight,
+            ]}
+          >
+            <Compass size={17} color={colors.successText} />
+            <Text style={styles.linkText}>Explorar como invitado</Text>
+          </Pressable>
+        </FadeSlideIn>
+      </View>
+    </View>
+  );
+
   return (
     <Modal
+      animationType={reduced ? "none" : "fade"}
       onRequestClose={cancel}
       accessibilityLabel={registering ? "Crear cuenta" : "Iniciar sesión"}
     >
@@ -67,89 +187,17 @@ export const AuthView: React.FC<AuthViewProps> = ({
             contentContainerStyle={[styles.content, wide && styles.desktop]}
             keyboardShouldPersistTaps="handled"
           >
-            <View style={[styles.header, wide && styles.side]}>
-              <Contour />
-              <View style={styles.bar}>
-                <Pressable
-                  disabled={busy}
-                  onPress={cancel}
-                  style={({ pressed }) => [
-                    styles.back,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Volver"
-                >
-                  <ChevronLeft size={22} color={colors.text} />
-                </Pressable>
-                <View style={styles.brand}>
-                  <Mountain size={19} color={colors.primaryLight} />
-                  <Text style={styles.brandText}>TREKKIN BOLIVIA</Text>
-                </View>
-              </View>
-              <Text accessibilityRole="header" style={[styles.title, wide && styles.desktopTitle]}>
-                {registering ? "Crear Cuenta" : "Iniciar Sesión"}
-              </Text>
-              <Text style={styles.subtitle}>{subheading}</Text>
-            </View>
-
-            <View style={[styles.sheet, wide && styles.card]}>
-              <View style={styles.form}>
-                {accountCreated ? (
-                  <Banner
-                    tone="success"
-                    message="Cuenta creada. Inicia sesión para continuar."
-                  />
-                ) : null}
-                {registering ? (
-                  <RegisterForm
-                    {...formProps}
-                    onRegistered={setInitialEmail}
-                    onSuccess={() => switchMode(false, true)}
-                  />
-                ) : (
-                  <LoginForm {...formProps} initialEmail={initialEmail} onChange={() => setAccountCreated(false)} onSuccess={onSuccess} />
-                )}
-                {registering ? (
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.link,
-                      pressed && styles.highlight,
-                    ]}
-                    onPress={() => switchMode(false)}
-                    disabled={busy}
-                    accessibilityRole="link"
-                    accessibilityLabel="Ir a iniciar sesión"
-                  >
-                    <Text style={styles.question}>¿Ya tienes cuenta?</Text>
-                    <Text style={styles.linkText}>Iniciar Sesión</Text>
-                  </Pressable>
-                ) : (
-                  <View style={styles.secondary}>
-                    <Button
-                      title="Crear una cuenta nueva"
-                      variant="outline-green"
-                      disabled={busy}
-                      onPress={() => switchMode(true)}
-                      accessibilityLabel="Crear una cuenta nueva"
-                    />
-                  </View>
-                )}
-                <Pressable
-                  onPress={cancel}
-                  disabled={busy}
-                  accessibilityRole="link"
-                  accessibilityLabel="Explorar como invitado sin crear cuenta"
-                  style={({ pressed }) => [
-                    styles.link,
-                    pressed && styles.highlight,
-                  ]}
-                >
-                  <Compass size={17} color={colors.successText} />
-                  <Text style={styles.linkText}>Explorar como invitado</Text>
-                </Pressable>
-              </View>
-            </View>
+            {wide ? (
+              <FadeSlideIn duration={210} offset={8} style={styles.shell}>
+                {headerPane}
+                {formPane}
+              </FadeSlideIn>
+            ) : (
+              <>
+                {headerPane}
+                {formPane}
+              </>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -172,15 +220,60 @@ const column = {
 const styles = StyleSheet.create({
   frame: { flex: 1, backgroundColor: colors.background },
   content: { flexGrow: 1 },
-  desktop: { flexDirection: "row", alignItems: "center", justifyContent: "center", padding: spacing.xl, gap: spacing.xl },
-  side: { flex: 1, maxWidth: 420, paddingVertical: spacing.xxl, borderRadius: borderRadius.xl },
-  desktopTitle: { fontSize: 36, marginTop: spacing.xxl },
-  card: { width: "50%", maxWidth: 480, flexGrow: 0, borderRadius: borderRadius.xl },
+  desktop: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+  },
+  shell: {
+    width: "100%",
+    maxWidth: 960,
+    flexDirection: "row",
+    borderRadius: borderRadius.xl,
+    overflow: "hidden",
+    backgroundColor: colors.backgroundSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.32,
+    shadowRadius: 36,
+    elevation: 12,
+  },
   header: {
     ...column,
     paddingTop: spacing.md,
     paddingBottom: spacing.xl,
     gap: spacing.sm,
+  },
+  side: {
+    flex: 0.82,
+    maxWidth: undefined,
+    width: undefined,
+    alignSelf: "stretch",
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+    justifyContent: "space-between",
+    backgroundColor: colors.backgroundSecondary,
+    overflow: "hidden",
+  },
+  heroCopy: { gap: spacing.xs },
+  heroWideCopy: { gap: spacing.sm, paddingVertical: spacing.xl },
+  desktopTitle: { fontSize: 34, lineHeight: 40 },
+  alpineNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.sm,
+    paddingTop: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  alpineNoteText: {
+    flex: 1,
+    fontSize: sizes.sm,
+    lineHeight: 19,
+    color: colors.textSecondary,
   },
   bar: {
     flexDirection: "row",
@@ -211,6 +304,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  backHover: {
+    backgroundColor: colors.cardElevated,
+    borderColor: colors.primaryLight,
+  },
   pressed: { backgroundColor: colors.cardElevated },
   title: {
     fontSize: sizes.xxl,
@@ -229,7 +326,19 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: borderRadius.xl,
     borderTopRightRadius: borderRadius.xl,
   },
+  card: {
+    flex: 1.18,
+    flexGrow: 1.18,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    justifyContent: "center",
+  },
   form: { ...column, paddingVertical: spacing.xl },
+  formWide: {
+    maxWidth: 560,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+  },
   secondary: { marginTop: spacing.md, marginBottom: spacing.sm },
   link: {
     minHeight: theme.touchTarget,

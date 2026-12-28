@@ -14,9 +14,10 @@ const ports = {
 };
 
 /** A local storage error must not hide the public route. */
-export function useRouteDetail(routeId: string) {
+export function useRouteDetail(routeId: string, initialRoute?: RouteModel) {
+  const seed = initialRoute?.id === routeId ? initialRoute : null;
   const [version, setVersion] = useState(0);
-  const [route, setRoute] = useState<RouteModel | null>(null);
+  const [route, setRoute] = useState<RouteModel | null>(seed);
   const [record, setRecord] = useState<OfflineRoute | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -26,7 +27,13 @@ export function useRouteDetail(routeId: string) {
     let active = true;
     setError("");
     setNotice("");
-    setRoute(null);
+    setRoute((current) =>
+      current?.id === routeId
+        ? current
+        : initialRoute?.id === routeId
+          ? initialRoute
+          : null,
+    );
     setRecord(null);
     setStorageError(false);
     void GetRouteDetailWithCacheUseCase(
@@ -65,7 +72,7 @@ export function useRouteDetail(routeId: string) {
     return () => {
       active = false;
     };
-  }, [routeId, version]);
+  }, [initialRoute, routeId, version]);
 
   return {
     route,

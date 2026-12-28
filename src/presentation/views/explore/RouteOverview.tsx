@@ -18,7 +18,12 @@ type RouteMetrics = Pick<
   "distanceKm" | "durationMinutes" | "elevationGainM" | "modality"
 >;
 
-export function RouteOverview({ route }: { route: RouteMetrics }) {
+interface RouteOverviewProps {
+  route: RouteMetrics;
+  layout?: "grid" | "strip";
+}
+
+export function RouteOverview({ route, layout = "grid" }: RouteOverviewProps) {
   const metrics = [
     {
       label: "Distancia",
@@ -41,46 +46,144 @@ export function RouteOverview({ route }: { route: RouteMetrics }) {
       Icon: Users,
     },
   ];
+
+  if (layout === "strip") {
+    return (
+      <View style={styles.strip}>
+        {metrics.map(({ label, value, Icon }, index) => (
+          <View
+            accessible
+            accessibilityLabel={label + ", " + value}
+            style={[styles.stripCell, index > 0 && styles.borderLeft]}
+            key={label}
+          >
+            <View style={styles.iconBadge}>
+              <Icon size={16} color={colors.cta} />
+            </View>
+            <View style={styles.copy}>
+              <Text style={styles.label} numberOfLines={1}>
+                {label}
+              </Text>
+              <Text style={styles.value} numberOfLines={1}>
+                {value}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.grid}>
-      {metrics.map(({ label, value, Icon }) => (
-        <View
-          accessible
-          accessibilityLabel={label + ", " + value}
-          style={styles.cell}
-          key={label}
-        >
-          <Icon size={18} color={colors.focus} />
-          <View style={styles.copy}>
-            <Text style={styles.label}>{label}</Text>
-            <Text style={styles.value}>{value}</Text>
+      <View style={styles.row}>
+        {metrics.slice(0, 2).map(({ label, value, Icon }, index) => (
+          <View
+            accessible
+            accessibilityLabel={label + ", " + value}
+            style={[styles.cell, index > 0 && styles.borderLeft]}
+            key={label}
+          >
+            <View style={styles.iconBadge}>
+              <Icon size={16} color={colors.cta} />
+            </View>
+            <View style={styles.copy}>
+              <Text style={styles.label} numberOfLines={1}>
+                {label}
+              </Text>
+              <Text style={styles.value}>{value}</Text>
+            </View>
           </View>
-        </View>
-      ))}
+        ))}
+      </View>
+      <View style={[styles.row, styles.borderTop]}>
+        {metrics.slice(2, 4).map(({ label, value, Icon }, index) => (
+          <View
+            accessible
+            accessibilityLabel={label + ", " + value}
+            style={[styles.cell, index > 0 && styles.borderLeft]}
+            key={label}
+          >
+            <View style={styles.iconBadge}>
+              <Icon size={16} color={colors.cta} />
+            </View>
+            <View style={styles.copy}>
+              <Text style={styles.label} numberOfLines={1}>
+                {label}
+              </Text>
+              <Text style={styles.value}>{value}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
     backgroundColor: colors.field,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
     borderColor: colors.fieldBorder,
-    paddingVertical: spacing.xs,
+    overflow: "hidden",
+  },
+  row: {
+    flexDirection: "row",
+  },
+  strip: {
+    flexDirection: "row",
+    backgroundColor: colors.field,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+    overflow: "hidden",
   },
   cell: {
-    flexGrow: 1,
-    flexBasis: "50%",
-    minWidth: 128,
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    padding: spacing.md,
-    gap: spacing.sm,
+    paddingVertical: 14,
+    paddingHorizontal: spacing.md,
+    gap: 10,
   },
-  copy: { flex: 1, gap: spacing.xs },
-  label: { fontSize: sizes.sm, color: colors.inkSecondary },
-  value: { color: colors.ink, fontSize: sizes.md, fontWeight: "800" },
+  stripCell: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 14,
+    paddingHorizontal: spacing.md,
+    gap: 10,
+  },
+  borderTop: {
+    borderTopWidth: 1,
+    borderTopColor: colors.fieldBorder,
+  },
+  borderLeft: {
+    borderLeftWidth: 1,
+    borderLeftColor: colors.fieldBorder,
+  },
+  iconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.successBg,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  copy: { flex: 1, minWidth: 0, gap: 2 },
+  label: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.inkSecondary,
+  },
+  value: {
+    color: colors.ink,
+    fontSize: sizes.md,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
 });

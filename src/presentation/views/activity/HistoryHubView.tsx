@@ -27,6 +27,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplo
     return (
       <ScreenShell
         body="none"
+        darkZoneStyle={styles.wideHeader}
         header={
           <Pressable
             accessibilityRole="button"
@@ -46,6 +47,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplo
   return (
     <ScreenShell
       body="none"
+      darkZoneStyle={styles.wideHeader}
       header={
         <>
           <View style={styles.topBar}>
@@ -60,7 +62,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplo
             </Pressable>
             <View style={styles.badge}>
               <View style={styles.badgeDot} />
-              <Text style={styles.badgeText}>HISTORIAL</Text>
+              <Text style={styles.badgeText}>Historial</Text>
             </View>
           </View>
           <View style={styles.titleBlock}>
@@ -83,6 +85,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplo
 };
 
 const styles = StyleSheet.create({
+  wideHeader: { maxWidth: 1120 },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -113,10 +116,9 @@ const styles = StyleSheet.create({
     backgroundColor: AndeanTheme.colors.primaryLight,
   },
   badgeText: {
-    color: AndeanTheme.colors.textSecondary,
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 0.8,
+    color: AndeanTheme.colors.primaryLight,
+    fontSize: 12,
+    fontWeight: "700",
   },
   titleBlock: { gap: 4, marginBottom: 4 },
   title: {

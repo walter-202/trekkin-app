@@ -29,7 +29,7 @@ import { useRecordingLifecycle } from "./presentation/views/activity/useRecordin
 import { ActivityView } from "./presentation/views/activity/ActivityView";
 import { HistoryHubView } from "./presentation/views/activity/HistoryHubView";
 import { Drawer, type DrawerRoute } from "./presentation/components/nav/Drawer";
-import { Banner } from "./presentation/components/ui";
+import { Banner, ROUTE_TRANSITION_IDS } from "./presentation/components/ui";
 import { AndeanTheme } from "./presentation/theme";
 import { clearRouteLink, watchRouteLinks } from "./infrastructure/share/routeLinks";
 import { parseShareLink } from "./core/domain/share.schemas";
@@ -92,8 +92,9 @@ function Gate() {
   const [catalogKey, setCatalogKey] = useState(0);
   const [startError, setStartError] = useState<string | null>(null);
   const [nested, setNested] = useState(false);
+  const [hoveredBtn, setHoveredBtn] = useState<"menu" | "account" | null>(null);
   const { width, height, fontScale } = useWindowDimensions();
-  const wide = width / fontScale >= 1100;
+  const wide = width / fontScale >= 920;
   const showShortcuts = !authIntent && !pendingRouteId && !nested &&
     ["explore", "history", "profile", "downloads", "record"].includes(screen);
   const uid = currentUser?.uid;
@@ -330,11 +331,20 @@ function Gate() {
   return (
     <View style={styles.gate}>
       {/* Top Header Bar con menú hamburguesa, branding y acceso a perfil */}
-      <View style={[styles.topBar, wide && styles.wideBar]}>
+      <View
+        testID={ROUTE_TRANSITION_IDS.header}
+        style={[styles.topBar, wide && styles.wideBar]}
+      >
         <Pressable
           ref={menuButton}
+          onHoverIn={() => setHoveredBtn("menu")}
+          onHoverOut={() => setHoveredBtn((cur) => (cur === "menu" ? null : cur))}
           onPress={() => setDrawerOpen(true)}
-          style={({ pressed }) => [styles.burgerBtn, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.burgerBtn,
+            hoveredBtn === "menu" && styles.hovered,
+            pressed && styles.pressed,
+          ]}
           accessibilityState={{ expanded: drawerOpen }}
           accessibilityRole="button"
           accessibilityLabel="Abrir menú de navegación"
@@ -350,9 +360,12 @@ function Gate() {
 
         {currentUser ? (
           <Pressable
+            onHoverIn={() => setHoveredBtn("account")}
+            onHoverOut={() => setHoveredBtn((cur) => (cur === "account" ? null : cur))}
             onPress={() => handleNavigate("perfil")}
             style={({ pressed }) => [
               styles.accountBtn,
+              hoveredBtn === "account" && styles.hovered,
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -367,9 +380,12 @@ function Gate() {
           </Pressable>
         ) : (
           <Pressable
+            onHoverIn={() => setHoveredBtn("account")}
+            onHoverOut={() => setHoveredBtn((cur) => (cur === "account" ? null : cur))}
             onPress={requestLogin}
             style={({ pressed }) => [
               styles.accountBtn,
+              hoveredBtn === "account" && styles.hovered,
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -494,6 +510,10 @@ const styles = StyleSheet.create({
     color: AndeanTheme.colors.text,
     fontSize: AndeanTheme.typography.sizes.sm,
     fontWeight: "700",
+  },
+  hovered: {
+    backgroundColor: AndeanTheme.colors.cardElevated,
+    borderColor: AndeanTheme.colors.borderLight,
   },
   pressed: { backgroundColor: AndeanTheme.colors.cardElevated },
 
