@@ -64,10 +64,13 @@ class TrekkinGpsModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("startRecording") { session: String, interval: Int, distance: Double, promise: Promise ->
-      if (context.canRecord() && visible) {
-        startService(session, interval, distance, promise)
-      } else {
-        promise.resolve(false)
+      // A permission dialog can briefly resume React just before the camera
+      // covers it again. Only a NEW service needs the activity in foreground.
+      when {
+        !context.canRecord() -> promise.resolve(false)
+        TrekkinGpsService.active?.isRecording(session) == true -> promise.resolve(true)
+        visible -> startService(session, interval, distance, promise)
+        else -> promise.resolve(false)
       }
     }.runOnQueue(Queues.MAIN)
 

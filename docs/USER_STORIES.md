@@ -291,6 +291,7 @@ Para evitar duplicaciones, componentes obsoletos o reescrituras innecesarias, to
   6. ⚠️ Grabación con pantalla apagada: task y configuración nativa están implementados, pero no hay evidencia de dispositivo para pantalla apagada, app terminada ni endurance.
   7. ✅ Handoff HU-07→HU-08: `ReadyForGpsView` inicia GPS (`StartRecordingFromPlan` + `TrackingView` High).
 - **Avance de campo.** El primer punto tras la pausa inicia otro tramo. SQLite v2 conserva la separación durante la recuperación. El mapa, el respaldo SVG y la exportación GPX respetan los tramos. Se comprobó el envío a Storage emulado, un rechazo controlado, el reintento manual y la recuperación de los ocho puntos en dos tramos. Sigue pendiente la prueba de pantalla bloqueada.
+- **Continuidad al abrir la cámara (HU-06, HU-08 y HU-12).** En Android sin servicios de Google, la comprobación del permiso conserva el servicio GPS de la misma sesión mientras la cámara cubre la app. La simulación de [background_location.test.ts](../src/tests/background_location.test.ts) recuperó tres posiciones sin reinicios y rechazó otra cuenta. Queda pendiente la validación en un teléfono físico.
 - **Mapeo Técnico:**
   - _Dominio:_ `activity.schemas.ts`, `calculations.ts`, `src/core/domain/trackFormats.ts` (`toGeoJSON`, `buildGPX11`).
   - _Aplicación:_ `StartRecordingFromPlan`, `AddCheckpoint`, `RecordPoint` (`classifyPointDiscard`), `FinishActivity`, `ExportTrackFile`.

@@ -252,7 +252,8 @@ export const locationService = {
         const gps = systemGps();
         if (gps) {
           if (!session) return false;
-          if (restartFailedTask) await gps.stopRecording();
+          // The system provider stops itself on failure. A repeated check
+          // while the camera is visible must retain the same active service.
           return await gps.startRecording(
             sessionKey(session),
             options?.timeInterval ?? RECORDING_BACKGROUND_OPTIONS.timeInterval!,

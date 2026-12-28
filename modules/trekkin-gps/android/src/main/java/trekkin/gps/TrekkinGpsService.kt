@@ -27,6 +27,8 @@ class TrekkinGpsService : Service() {
   private var session: String? = null
   private var source: GpsSource? = null
 
+  internal fun isRecording(key: String): Boolean = session == key && source != null
+
   override fun onBind(intent: Intent?): IBinder? = null
 
   @Suppress("DEPRECATION")

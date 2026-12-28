@@ -423,6 +423,9 @@ async function testAndroidLocationManager() {
   const listeners = new Map<string, (data?: unknown) => void>();
   let currentWatch = 0;
   let serviceKey: string | null = null;
+  let activityVisible = true;
+  let serviceStarts = 0;
+  let serviceStops = 0;
   const fix = (i: number) => ({
     id: i,
     latitude: sample(i).coords.latitude,
@@ -444,10 +447,14 @@ async function testAndroidLocationManager() {
     startRecording: async (session: string, interval: number, distance: number) => {
       assert.equal(interval, 2500);
       assert.equal(distance, 5);
+      if (!permission) return false;
+      if (serviceKey === session) return true;
+      if (!activityVisible) return false;
+      serviceStarts++;
       serviceKey = session;
       return true;
     },
-    stopRecording: async () => { serviceKey = null; },
+    stopRecording: async () => { serviceStops++; serviceKey = null; },
     pending: async (session: string) => (queue.get(session) ?? []).slice(0, 2),
     acknowledge: async (session: string, through: number) => {
       if (failAck) throw new Error("ack unavailable");
@@ -481,6 +488,7 @@ async function testAndroidLocationManager() {
   assert.equal(serviceKey, session);
   assert.equal(state().backgroundWatchActive, true);
   assert.equal(subscriptions, 0, "AOSP must not subscribe to Expo's fused provider");
+  serviceKey = null; // The native service shuts down before reporting its own failure.
   listeners.get("onGpsServiceError")!();
   assert.equal(state().backgroundWatchActive, false, "Do not report a failed service as active");
   assert.ok(state().backgroundWatchError);
@@ -540,7 +548,30 @@ async function testAndroidLocationManager() {
   const nextSession = JSON.stringify(["owner", state().live!.id]);
   await resumeApp();
   assert.equal(serviceKey, nextSession);
-  queue.set(nextSession, [fix(455)]);
+  // Closing the Android permission prompt can briefly resume React. The
+  // camera then hides MainActivity before that permission check completes.
+  const counts = [serviceStarts, serviceStops];
+  store.setState({ backgroundWatchError: "Previous transient error" });
+  const duringPrompt = resumeApp();
+  activityVisible = false;
+  await duringPrompt;
+  await resumeApp();
+  assert.equal(serviceKey, nextSession, "Do not stop an active owner while the camera covers React");
+  assert.equal(state().backgroundWatchActive, true);
+  assert.deepEqual([serviceStarts, serviceStops], counts, "Rechecking must not restart a healthy service");
+  assert.equal(await locationService.startBackgroundWatching(RECORDING_WATCH_OPTIONS, false, {
+    id: state().live!.id, userId: "other-owner",
+  }), false, "Do not reuse the active service for another user or start one from background");
+  queue.set(nextSession, [fix(455), fix(456), fix(457)]);
+  clock = epoch + 1_144_000;
+  activityVisible = true;
+  await resumeApp();
+  assert.deepEqual(state().mapTrack.map((p) => p.timestamp),
+    [455, 456, 457].map((i) => fix(i).timestamp), "Recover every fix collected while in the camera");
+  assert.deepEqual([serviceStarts, serviceStops], counts);
+  console.log("AOSP camera permission simulation: no service restart across two rechecks, three fixes recovered");
+
+  queue.set(nextSession, [fix(458)]);
   failAck = true;
   await reconcileRecording("other-owner", () => true);
   await new Promise((resolve) => setImmediate(resolve));
