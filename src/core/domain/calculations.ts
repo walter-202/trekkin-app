@@ -50,7 +50,7 @@ export function cleanTrack(
   const maxJumpM = options.maxJumpM ?? Infinity;
   const kept: Coordinates[] = [];
   for (const p of points) {
-    if (kept.length === 0) {
+    if (kept.length === 0 || p.segmentStart) {
       kept.push(p);
       continue;
     }
@@ -66,7 +66,8 @@ export function cleanTrack(
 /**
  * Distancia recorrida acumulando las distancias entre puntos consecutivos del
  * trayecto realizado (no es la distancia directa inicio→actual). Aplica el
- * mismo filtrado de ruido/saltos usado por cleanTrack.
+ * mismo filtrado de ruido/saltos usado por cleanTrack y respeta cortes de
+ * pausa (`segmentStart`).
  */
 export function accumulatedDistanceKm(
   points: Coordinates[],
@@ -75,6 +76,7 @@ export function accumulatedDistanceKm(
   const kept = cleanTrack(points, options);
   let total = 0;
   for (let i = 1; i < kept.length; i++) {
+    if (kept[i].segmentStart) continue;
     total += haversineKm(kept[i - 1], kept[i]);
   }
   return total;

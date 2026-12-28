@@ -25,7 +25,7 @@ Se mantienen los porcentajes formales de aceptación. La autonomía, la cámara 
 
 ## Revisión de todas las pantallas · 2026-12-27
 
-[Inventario de vistas, criterios y resultados por historia](REVISION_PANTALLAS.md) · [Pruebas web repetibles](../scripts/qa/README.md)
+Inventario de vistas, criterios y resultados por historia (23 vistas) · [Pruebas web repetibles](../scripts/qa/README.md)
 
 Las 13 historias se contrastaron con las 23 vistas de producto. El visor de la entrega de interfaz reúne 123 estados con 159 capturas actuales y 112 anteriores. Las pruebas usaron cuentas ficticias y emuladores locales. La cobertura de pantallas se registra por separado de la aceptación nativa y se conservan los porcentajes formales.
 

@@ -20,6 +20,8 @@ class TrekkinGpsService : Service() {
     internal var active: TrekkinGpsService? = null
       private set
     internal var observer: ((Boolean) -> Unit)? = null
+    @Volatile
+    internal var cancelPending: Boolean = false
   }
 
   private var session: String? = null
@@ -32,8 +34,15 @@ class TrekkinGpsService : Service() {
     val reply = intent?.getParcelableExtra<ResultReceiver>("reply")
     val key = intent?.getStringExtra("session")
     try {
-      check(intent != null && !key.isNullOrBlank() && canRecord())
+      // Fulfill Android 8+ startForegroundService() contract before validating or stopping.
       showNotification()
+      if (cancelPending) {
+        cancelPending = false
+        reply?.send(0, null)
+        shutdown()
+        return START_NOT_STICKY
+      }
+      check(intent != null && !key.isNullOrBlank() && canRecord())
       if (session != key || source == null) {
         release()
         session = key
@@ -54,6 +63,7 @@ class TrekkinGpsService : Service() {
       reply?.send(1, null)
       return START_REDELIVER_INTENT
     } catch (_: Exception) {
+      cancelPending = false
       reply?.send(0, null)
       shutdown()
       return START_NOT_STICKY

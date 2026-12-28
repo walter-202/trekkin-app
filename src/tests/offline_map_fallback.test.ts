@@ -165,7 +165,40 @@ async function checkStaticBasemap() {
   assert.deepEqual(await readStaticBasemap(async () => { throw new Error("I/O"); }, bounds, 320, 240), []);
   assert.deepEqual(await readStaticBasemap(read, bounds, 0, 240), []);
   assert.equal(reads, 3);
-  console.log("Static map: MVT, GPX alignment, range budget, missing coverage and damaged archive passed");
+
+  // A rural Protomaps tile with only an "earth" polygon layer must still report coverage.
+  const earthFeature = new PbfWriter();
+  earthFeature.writeVarintField(3, 3);
+  earthFeature.writePackedVarint(4, [9, 2048, 2048, 26, 4096, 0, 0, 4096, 4095, 0, 15]);
+  const earthLayer = new PbfWriter();
+  earthLayer.writeVarintField(15, 2);
+  earthLayer.writeStringField(1, "earth");
+  earthLayer.writeBytesField(2, earthFeature.finish());
+  earthLayer.writeVarintField(5, 4096);
+  const earthTile = new PbfWriter();
+  earthTile.writeBytesField(3, earthLayer.finish());
+  const earthBytes = earthTile.finish();
+  const earthPack = new Uint8Array(16384 + earthBytes.length);
+  earthPack.set(new TextEncoder().encode("PMTiles\u0003"));
+  const earthView = new DataView(earthPack.buffer);
+  earthView.setUint32(8, 127, true);
+  earthView.setUint32(16, 5, true);
+  earthView.setUint32(56, 16384, true);
+  earthView.setUint32(64, earthBytes.length, true);
+  for (const offset of [72, 80, 88]) earthView.setUint32(offset, 1, true);
+  earthPack.set([1, 1, 1, 1], 96);
+  [-90, -45, 90, 45].forEach((v, i) => earthView.setInt32(102 + 4 * i, v * 1e7, true));
+  earthPack.set([1, 0, 1, earthBytes.length, 1], 127);
+  earthPack.set(earthBytes, 16384);
+  const earthLayers = await readStaticBasemap(
+    async (offset, length) => earthPack.buffer.slice(offset, offset + length),
+    bounds,
+    320,
+    240,
+  );
+  assert.ok(earthLayers.some((p) => p.layer === "earth"), "earth layer must render");
+
+  console.log("Static map: MVT, earth coverage, GPX alignment, range budget, missing coverage and damaged archive passed");
 
   // Optional external QA archives. No field data is shipped with the app.
   const dir = process.env.TREKKIN_TEST_PMTILES_DIR;

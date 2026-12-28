@@ -19,6 +19,7 @@ class TrekkinGpsModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext).applicationContext
   private var visible = true
+  private var startingService = false
   private var watch: GpsSource? = null
   private var resumeWatch: (() -> Unit)? = null
   private var watchId = 0
@@ -72,8 +73,16 @@ class TrekkinGpsModule : Module() {
 
     AsyncFunction("stopRecording") {
       val service = TrekkinGpsService.active
-      if (service != null) service.shutdown()
-      else context.stopService(Intent(context, TrekkinGpsService::class.java))
+      if (service != null) {
+        startingService = false
+        TrekkinGpsService.cancelPending = false
+        service.shutdown()
+      } else if (startingService) {
+        // Avoid stopService() before startForeground() finishes on Android 8+.
+        TrekkinGpsService.cancelPending = true
+      } else {
+        runCatching { context.stopService(Intent(context, TrekkinGpsService::class.java)) }
+      }
       Unit
     }.runOnQueue(Queues.MAIN)
 
@@ -154,9 +163,12 @@ class TrekkinGpsModule : Module() {
 
   private fun startService(session: String, interval: Int, distance: Double, promise: Promise) {
     var pending = true
+    TrekkinGpsService.cancelPending = false
+    startingService = true
     val timeout = Runnable {
       if (pending) {
         pending = false
+        startingService = false
         promise.resolve(false)
       }
     }
@@ -164,6 +176,7 @@ class TrekkinGpsModule : Module() {
       override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
         if (!pending) return
         pending = false
+        startingService = false
         main.removeCallbacks(timeout)
         promise.resolve(resultCode == 1)
       }
@@ -173,8 +186,15 @@ class TrekkinGpsModule : Module() {
       .putExtra("interval", interval)
       .putExtra("distance", distance)
       .putExtra("reply", reply)
-    if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
-    else context.startService(intent)
-    main.postDelayed(timeout, 10000)
+    try {
+      if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
+      else context.startService(intent)
+      main.postDelayed(timeout, 10000)
+    } catch (_: Exception) {
+      pending = false
+      startingService = false
+      main.removeCallbacks(timeout)
+      promise.resolve(false)
+    }
   }
 }

@@ -205,7 +205,11 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
           />
         )}
 
-        {onStart && (showTrailFallback ? localStatus === "offline" : offlinePackReady) ? (
+        {onStart &&
+        record.trail.length >= 2 &&
+        (showTrailFallback
+          ? localStatus !== "loading"
+          : offlinePackReady || Boolean(mapError)) ? (
           <Button
             title="Iniciar recorrido sin conexión"
             onPress={() => onStart(record)}

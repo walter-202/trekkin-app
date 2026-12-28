@@ -612,6 +612,21 @@ async function runActivityAcceptanceTests(): Promise<TestResult[]> {
     `run1=${queueRun1.processedIds.join(",")} perm=${queueRun1.permanentIds.join(",")} forceOk=${queueRunForce.succeededIds.length}`,
   );
 
+  // Regresión segmentStart: pausa con desplazamiento >400m no se descarta ni suma distancia del salto.
+  const segPoints: Coordinates[] = [
+    { lat: -16.5000, lng: -68.1500 },
+    { lat: -16.5010, lng: -68.1500 }, // ~111 m
+    { lat: -16.5100, lng: -68.1500, segmentStart: true }, // ~1 km de salto durante pausa
+    { lat: -16.5110, lng: -68.1500 }, // ~111 m en nuevo tramo
+  ];
+  const segClean = cleanTrack(segPoints, { minDeltaM: 5, maxJumpM: 400 });
+  const segDist = accumulatedDistanceKm(segPoints, { minDeltaM: 5, maxJumpM: 400 });
+  recordTest(
+    "cleanTrack y accumulatedDistanceKm respetan segmentStart sin sumar distancia en pausa ni descartar el reinicio >400m",
+    segClean.length === 4 && segDist > 0.20 && segDist < 0.25,
+    `kept=${segClean.length}, dist=${segDist.toFixed(3)} km`,
+  );
+
   return results;
 }
 

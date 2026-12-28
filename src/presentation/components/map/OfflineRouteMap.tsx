@@ -15,6 +15,7 @@ import { useLocalCamera } from "./useLocalCamera";
 
 const { colors, mapPalette: palette } = theme;
 const strokes = {
+  earth: palette.offlineEarth,
   water: palette.offlineWater, landcover: palette.offlineLandcover,
   landuse: palette.offlineLanduse, transportation: palette.offlineRoads,
   roads: palette.offlineRoads, waterway: palette.offlineWater,

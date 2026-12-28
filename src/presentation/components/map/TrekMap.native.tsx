@@ -26,12 +26,14 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
     mapTheme = DEFAULT_MAP_THEME,
   } = props;
 
-  // El documento (con su estilo online) se reconstruye si cambia el tema.
+  // El documento se reconstruye solo si cambia el pack offline inicial;
+  // los cambios de tema online se aplican in-place vía __TREKKIN_APPLY.
   const scene = useMemo(() => buildTrekMapScene(props), [props]);
   const initialPack = scene.offlinePack?.protocolUrl ?? null;
+  const initialThemeRef = useRef(mapTheme);
   const html = useMemo(
-    () => buildTrekMapHtml(mapTheme, initialPack),
-    [mapTheme, initialPack],
+    () => buildTrekMapHtml(initialThemeRef.current, initialPack),
+    [initialPack],
   );
 
   const webRef = useRef<WebView<object>>(null);
@@ -120,7 +122,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       accessibilityLabel={accessibilityLabel || "Mapa interactivo de la ruta"}
     >
       <WebView<object>
-        key={initialPack ?? mapTheme}
+        key={initialPack ?? "online"}
         ref={webRef}
         source={{ html, baseUrl: "https://tiles.openfreemap.org" }}
         style={styles.webview}

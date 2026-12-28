@@ -4,7 +4,7 @@ import { PMTiles, TileType } from "pmtiles";
 
 type Bounds = { minLat: number; maxLat: number; minLng: number; maxLng: number };
 type Point = { lat: number; lng: number };
-const layers = ["landcover", "landuse", "water", "waterway", "transportation", "roads"] as const;
+const layers = ["earth", "landcover", "landuse", "water", "waterway", "transportation", "roads"] as const;
 type Path = { layer: typeof layers[number]; d: string };
 
 // Fixed budgets per native SVG frame on older phones. Do not fetch adjacent
@@ -123,7 +123,7 @@ export async function readStaticBasemap(
         const source = tile.layers[layer];
         if (!source || !source.extent) continue;
         const unit = factor / source.extent;
-        const polygon = layer === "landcover" || layer === "landuse" || layer === "water";
+        const polygon = layer === "earth" || layer === "landcover" || layer === "landuse" || layer === "water";
         const xmin = -origin.x / unit, xmax = (width - origin.x) / unit;
         const ymin = -origin.y / unit, ymax = (height - origin.y) / unit;
         let d = "";

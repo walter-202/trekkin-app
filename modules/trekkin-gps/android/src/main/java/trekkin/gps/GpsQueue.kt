@@ -15,6 +15,11 @@ import java.util.concurrent.Executors
 internal class GpsQueue private constructor(context: Context) : SQLiteOpenHelper(
   context, File(context.noBackupFilesDir, "trekkin-gps.db").path, null, 1
 ) {
+  override fun onConfigure(db: SQLiteDatabase) {
+    super.onConfigure(db)
+    db.enableWriteAheadLogging()
+  }
+
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL("""
       CREATE TABLE fixes (
@@ -29,12 +34,35 @@ internal class GpsQueue private constructor(context: Context) : SQLiteOpenHelper
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
   companion object {
+    private const val MAX_ROWS = 50_000
+    private const val STALE_SESSION_MS = 14L * 24L * 60L * 60L * 1000L
+    private const val PRUNE_EVERY = 100
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private var queue: GpsQueue? = null
+    private var writesSincePrune = 0
     private fun db(context: Context): SQLiteDatabase {
       val instance = queue ?: GpsQueue(context.applicationContext).also { queue = it }
       return instance.writableDatabase
+    }
+
+    private fun pruneIfNeeded(database: SQLiteDatabase, activeSession: String) {
+      if (++writesSincePrune < PRUNE_EVERY) return
+      writesSincePrune = 0
+      val cutoff = System.currentTimeMillis() - STALE_SESSION_MS
+      runCatching {
+        database.delete(
+          "fixes",
+          "session != ? AND timestamp < ?",
+          arrayOf(activeSession, cutoff.toString())
+        )
+        database.execSQL(
+          "DELETE FROM fixes WHERE id IN (" +
+            "SELECT id FROM fixes WHERE session != ? ORDER BY id DESC LIMIT -1 OFFSET ?" +
+            ")",
+          arrayOf(activeSession, MAX_ROWS.toString())
+        )
+      }
     }
 
     fun append(context: Context, session: String, location: Location, done: (Boolean) -> Unit) {
@@ -43,7 +71,11 @@ internal class GpsQueue private constructor(context: Context) : SQLiteOpenHelper
         for ((key, value) in location.fix()) put(key, value)
       }
       io.execute {
-        val success = runCatching { db(context).insertOrThrow("fixes", null, values) }.isSuccess
+        val success = runCatching {
+          val database = db(context)
+          database.insertOrThrow("fixes", null, values)
+          pruneIfNeeded(database, session)
+        }.isSuccess
         main.post { done(success) }
       }
     }

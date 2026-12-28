@@ -109,7 +109,9 @@ function RenderAttempt({ onStatus, ...props }: Props) {
 }
 
 export function RouteMap(props: Props) {
-  return <RenderAttempt key={props.offlinePackPath ?? props.mapTheme ?? "default"} {...props} />;
+  // Only remount when switching between online and a different offline pack;
+  // online mapTheme switches update in-place via TrekMap.setStyle.
+  return <RenderAttempt key={props.offlinePackPath ?? "online"} {...props} />;
 }
 
 const styles = StyleSheet.create({

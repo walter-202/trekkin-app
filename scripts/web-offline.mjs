@@ -36,9 +36,9 @@ export async function prepareOfflineShell(directory) {
     .replace(/<script src="\/trekkin-register-[a-f0-9]+\.js" defer><\/script>/g, "")
     .replace("</body>", `<script src="${loader}" defer></script></body>`);
   const files = new Map([["/index.html", markup], [loader, register]]);
-  // Follow Metro entry points and their lazy chunks. Ignore stale files left in
+  // Follow Metro entry points and their lazy chunks (JS and CSS). Ignore stale files left in
   // dist, unrelated scripts, assets, map packs and any content with query strings.
-  const paths = /["'](\/_expo\/static\/js\/web\/[\w.-]+-[a-f0-9]{32}\.js)["']/g;
+  const paths = /["'](\/_expo\/static\/(?:js\/web|css)\/[\w.-]+-[a-f0-9]{32}\.(?:js|css))["']/g;
   for (const contents of files.values()) {
     for (const [, url] of contents.matchAll(paths)) {
       if (!files.has(url)) files.set(url, await readFile(join(directory, url), "utf8"));

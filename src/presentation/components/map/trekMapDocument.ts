@@ -105,11 +105,18 @@ export function buildTrekMapHtml(
   <script type="module">
     (async function bootstrap() {
     const asModule = source => URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
-    const maplibregl = await import(asModule(${scriptString(localMapRuntime.module)}));
+    const mapLibreUrl = asModule(${scriptString(localMapRuntime.module)});
+    let maplibregl;
+    try {
+      maplibregl = await import(mapLibreUrl);
+    } finally {
+      URL.revokeObjectURL(mapLibreUrl);
+    }
     maplibregl.setWorkerUrl(asModule(${scriptString(localMapRuntime.worker)}));
     window.maplibregl = maplibregl;
     (function () {
       var STYLE = ${onlineStyleJson};
+      var currentTheme = ${JSON.stringify(mapTheme)};
       var OFFLINE_STYLE_TEMPLATE = ${JSON.stringify(buildOfflineVectorStyle("pmtiles://__PACK__"))};
       var COLORS = {
         trail: ${JSON.stringify(trail)},
@@ -431,6 +438,12 @@ export function buildTrekMapHtml(
         }
       }
 
+      function onlineStyleOf(scene) {
+        if (scene && scene.mapTheme === "satellite" && scene.satelliteStyle) return scene.satelliteStyle;
+        if (scene && scene.styleUrl) return scene.styleUrl;
+        return STYLE;
+      }
+
       function applyScene(scene) {
         if (!scene) return;
         pending = scene;
@@ -440,7 +453,8 @@ export function buildTrekMapHtml(
         }
         if (!ready || switchingStyle) return;
         var nextUrl = packUrlOf(scene);
-        if (nextUrl === currentPackUrl) {
+        var nextTheme = scene.mapTheme || currentTheme;
+        if (nextUrl === currentPackUrl && (nextUrl || nextTheme === currentTheme)) {
           paintScene(scene);
           if (nextUrl && checkedPack !== nextUrl) {
             checkedPack = nextUrl;
@@ -461,6 +475,7 @@ export function buildTrekMapHtml(
         pendingStyleLoad = function () {
           pendingStyleLoad = null;
           currentPackUrl = nextUrl;
+          currentTheme = nextTheme;
           switchingStyle = false;
           firstFitDone = false;
           checkedPack = null;
@@ -470,7 +485,7 @@ export function buildTrekMapHtml(
         };
         map.once("style.load", pendingStyleLoad);
         try {
-          map.setStyle(nextUrl ? offlineStyle(nextUrl) : STYLE);
+          map.setStyle(nextUrl ? offlineStyle(nextUrl) : onlineStyleOf(scene), { diff: false });
         } catch (e) {
           if (pendingStyleLoad) {
             map.off("style.load", pendingStyleLoad);

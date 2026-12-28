@@ -327,8 +327,32 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   const activeStyleKeyRef = useRef<string>(styleKeyOf(scene));
   const mapLoadedRef = useRef(false);
   const switchingRef = useRef(false);
+  const checkedPackRef = useRef<string | null>(null);
   const styleRequestIdRef = useRef(0);
   const cleanupPendingStyleRef = useRef<(() => void) | null>(null);
+
+  const scheduleOfflineCoverageCheck = (
+    map: any,
+    packUrl: string,
+    hasBounds: boolean,
+  ): void => {
+    if (!hasBounds || checkedPackRef.current === packUrl) return;
+    checkedPackRef.current = packUrl;
+    map.once("idle", () => {
+      if (packUrlRef.current !== packUrl || mapRef.current !== map) return;
+      const layers = map
+        .getStyle()
+        .layers.filter((layer: { source?: string }) => layer.source === "openmaptiles")
+        .map((layer: { id: string }) => layer.id);
+      if (map.queryRenderedFeatures({ layers }).length > 0) {
+        callbacksRef.current.onMapReady?.(true);
+      } else {
+        callbacksRef.current.onMapError?.(
+          new Error("El mapa guardado no cubre este recorrido."),
+        );
+      }
+    });
+  };
 
   const applySceneWithPack = (map: any, next: TrekMapScene): void => {
     const nextUrl = packUrlOf(next);
@@ -337,6 +361,9 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       if (switchingRef.current) return;
       try {
         paintScene(map, next, maplibreRef.current, puckRef);
+        if (nextUrl) {
+          scheduleOfflineCoverageCheck(map, nextUrl, Boolean(next.bounds));
+        }
       } catch {
         // Style may still be settling; the pending listener will paint it.
       }
@@ -381,7 +408,16 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       finished = true;
       cleanup();
       switchingRef.current = false;
-      callbacksRef.current.onMapReady?.(Boolean(nextUrl));
+      checkedPackRef.current = null;
+      if (nextUrl) {
+        scheduleOfflineCoverageCheck(
+          map,
+          nextUrl,
+          Boolean(sceneRef.current.bounds),
+        );
+      } else {
+        callbacksRef.current.onMapReady?.(false);
+      }
     };
 
     const onStyleData = () => {
@@ -455,15 +491,14 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
         map.on("load", () => {
           if (cancelled) return;
           mapLoadedRef.current = true;
+          checkedPackRef.current = null;
           paintScene(map, sceneRef.current, maplibreRef.current, puckRef);
           if (initialPack) {
-            // A loaded style by itself does not prove the archive contains visible tiles.
-            map.once("idle", () => {
-              if (cancelled) return;
-              const layers = map.getStyle().layers.filter((layer: {source?: string}) => layer.source === "openmaptiles").map((layer:{id:string})=>layer.id);
-              if (map.queryRenderedFeatures({layers}).length > 0) callbacksRef.current.onMapReady?.(true);
-              else callbacksRef.current.onMapError?.(new Error("El mapa guardado no cubre este recorrido."));
-            });
+            // A loaded style by itself does not prove the archive contains visible tiles;
+            // wait until bounds are fitted so routes outside DEFAULT_CENTER aren't mischecked.
+            if (sceneRef.current.bounds) {
+              scheduleOfflineCoverageCheck(map, initialPack, true);
+            }
           } else callbacksRef.current.onMapReady?.(false);
           if (styleKeyOf(sceneRef.current) !== activeStyleKeyRef.current) {
             applySceneWithPack(map, sceneRef.current);

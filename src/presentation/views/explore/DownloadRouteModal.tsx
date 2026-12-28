@@ -287,7 +287,6 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
           {flow === "estimate" ? (
             <>
               <View style={styles.sizeBox}>
-                {" "}
                 <Text style={styles.section}>TAMAÑO ESTIMADO</Text>
                 <Text style={styles.sizeTotal}>
                   {estimate
