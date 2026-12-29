@@ -1,3 +1,4 @@
+import { DraftConflict, duplicateDraft } from '../../core/domain/draftVersion';
 import { create } from 'zustand';
 import type { PlannedPoint, RoutePlan } from '../../core/domain/plan';
 import type { Coordinates, RouteModel } from '../../core/domain/types';
@@ -21,11 +22,19 @@ import { MarkReadyForGpsUseCase } from '../../core/application/plan/MarkReadyFor
  */
 const AUTOSAVE_KEY = 'trekking_plan_autosave';
 
+// Keep rapid edits, cloud acknowledgements and resets in the same order on slow devices.
+let pendingWrite = Promise.resolve();
+function enqueueWrite(write: () => Promise<void>) {
+  const job = pendingWrite.then(write);
+  pendingWrite = job.catch(() => undefined);
+  return job;
+}
 function saveLocalPlan(plan: LocalPlan): Promise<void> {
-  return appStorage.setItem(AUTOSAVE_KEY, JSON.stringify(plan));
+  return enqueueWrite(() => appStorage.setItemStrict(AUTOSAVE_KEY, JSON.stringify(plan)));
 }
 
-function loadLocalPlan(): Promise<RoutePlan | null> {
+async function loadLocalPlan(): Promise<RoutePlan | null> {
+  await pendingWrite;
   return appStorage.getItem(AUTOSAVE_KEY).then((raw) => {
     if (!raw) return null;
     try {
@@ -47,7 +56,15 @@ export function hasPendingPlanChanges(plan: LocalPlan): boolean {
 
 type PlanEdits = Partial<Pick<RoutePlan, 'title' | 'difficulty' | 'waypoints' | 'startPoint' | 'endPoint'>>;
 
+function guardedUpdate(plan: LocalPlan) {
+  return (id: string, patch: Partial<RouteModel>) =>
+    routeService.updateDraft(id, plan.creatorId, plan.remoteUpdatedAt ?? plan.updatedAt, patch);
+}
+
 interface PlanState {
+  conflict: RouteModel | null;
+  dismissConflict: () => void;
+  resolveConflict: (choice: 'copy' | 'cloud') => Promise<boolean>;
   plan: LocalPlan | null;
   drafts: RouteModel[];
   isLoading: boolean;
@@ -73,6 +90,47 @@ interface PlanState {
 
 export const usePlanStore = create<PlanState>((set, get) => ({
   plan: null,
+  conflict: null,
+  dismissConflict: () => set({ conflict: null }),
+  resolveConflict: async (choice) => {
+    const { conflict, plan, saving } = get();
+    if (
+      saving ||
+      !conflict ||
+      !plan ||
+      plan.creatorId !== conflict.creatorId ||
+      plan.id !== conflict.id
+    )
+      return false;
+    set({ saving: true });
+    if (choice === 'copy') {
+      const copy = { ...duplicateDraft(plan), hasEdits: true, pendingCreate: false };
+      try {
+        await saveLocalPlan(copy);
+      } catch {
+        set({ saving: false, conflict: null, error: 'No se pudo crear la copia local.' });
+        return false;
+      }
+      set({ plan: copy, conflict: null, error: null, saving: false });
+      return get().saveDraft();
+    }
+    try {
+      const fresh = await GetDraftUseCase(
+        { id: plan.id, uid: plan.creatorId },
+        { getDraft: routeService.getLatestDraft, loadLocalPlan: async () => null }
+      );
+      await saveLocalPlan(fresh);
+      set({ plan: fresh, conflict: null, error: null, saving: false });
+      return true;
+    } catch {
+      set({
+        error: 'No se pudo abrir la versión remota. Se conservaron tus cambios.',
+        saving: false,
+        conflict: null,
+      });
+      return false;
+    }
+  },
   drafts: [],
   isLoading: false,
   saving: false,
@@ -83,7 +141,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const plan = await InitializePlanUseCase({ uid, creatorName, forceNew }, { loadLocalPlan });
-      set({ plan, isLoading: false, lastSavedAt: null });
+      set({ plan, conflict: null, isLoading: false, lastSavedAt: null });
     } catch (err: any) {
       set({ error: err?.message ?? 'Error al iniciar la planificación', isLoading: false });
     }
@@ -93,7 +151,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     try {
       const plan = await InitializePlanUseCase({ uid, creatorName, forceNew: true }, { loadLocalPlan });
       await saveLocalPlan(plan);
-      set({ plan, error: null, lastSavedAt: null });
+      set({ plan, conflict: null, error: null, lastSavedAt: null });
       return true;
     } catch {
       set({ error: 'No se pudo guardar el nuevo borrador en el dispositivo. Revisa el espacio disponible.' });
@@ -147,29 +205,45 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     const plan = get().plan;
     if (!plan?.waypoints[index] || !CoordinatesSchema.safeParse(coord).success) return;
     get().setPlanMeta({
-      waypoints: plan.waypoints.map((wp, i) => i === index ? { ...wp, lat: coord.lat, lng: coord.lng } : wp),
+      waypoints: plan.waypoints.map((wp, i) =>
+        i === index ? { lat: coord.lat, lng: coord.lng } : wp
+      ),
     });
   },
 
   saveDraft: async () => {
     const plan = get().plan;
-    if (!plan) return false;
+    if (!plan || get().saving) return false;
     set({ saving: true, error: null });
     try {
       let syncFailed = false;
+      let conflict: RouteModel | null = null;
       const saved = await SaveDraftUseCase(
         { plan, defaultTitle: 'Nueva ruta' },
         {
           saveDraft: routeService.createDraft,
           // Preserve the generated id if the app closes before the first sync.
           saveLocalPlan: (value) => saveLocalPlan({ ...value, pendingCreate: true }),
-          onRemoteError: () => { syncFailed = true; },
+          onRemoteError: (error) => {
+            syncFailed = true;
+            if (error instanceof DraftConflict) conflict = error.cloud;
+          },
         }
       );
-      const local = { ...saved, pendingCreate: syncFailed, hasEdits: syncFailed };
+      const local = {
+        ...saved,
+        remoteUpdatedAt: syncFailed ? undefined : saved.updatedAt,
+        pendingCreate: syncFailed,
+        hasEdits: syncFailed,
+      };
       await saveLocalPlan(local);
       if (syncFailed) {
-        set({ plan: local, saving: false, error: 'Borrador local pendiente de sincronización. Vuelve a guardar para reintentar.' });
+        set({
+          plan: local,
+          conflict,
+          saving: false,
+          error: 'Borrador local pendiente de sincronización. Vuelve a guardar para reintentar.',
+        });
         return false;
       }
       set({ plan: local, saving: false, lastSavedAt: Date.now() });
@@ -197,7 +271,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
         { uid, id },
         { getDraft: routeService.getRoute, loadLocalPlan }
       );
-      set({ plan, isLoading: false });
+      set({ plan, conflict: null, isLoading: false });
       return true;
     } catch (err: any) {
       set({ error: err?.message ?? 'No se pudo abrir el borrador', isLoading: false });
@@ -213,12 +287,13 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     try {
       const snapshot: LocalPlan = { ...plan, hasEdits: false };
       const updated = await UpdatePlanUseCase(snapshot, {
-        updateDraft: routeService.updateRoute,
+        updateDraft: guardedUpdate(plan),
         saveLocalPlan,
       });
       set({ plan: updated, saving: false, lastSavedAt: Date.now() });
       return true;
     } catch (err: any) {
+      if (err instanceof DraftConflict) set({ conflict: err.cloud });
       set({ error: err?.message ?? 'No se pudo actualizar la planificación', saving: false });
       return false;
     }
@@ -231,11 +306,12 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     try {
       const updated = await ConfirmStartPointUseCase(
         { plan, start },
-        { updateDraft: routeService.updateRoute, saveLocalPlan }
+        { updateDraft: guardedUpdate(plan), saveLocalPlan }
       );
       set({ plan: updated, saving: false, lastSavedAt: Date.now() });
       return true;
     } catch (err: any) {
+      if (err instanceof DraftConflict) set({ conflict: err.cloud });
       set({ error: err?.message ?? 'No se pudo confirmar el punto de inicio', saving: false });
       return false;
     }
@@ -247,20 +323,21 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     set({ saving: true, error: null });
     try {
       const updated = await MarkReadyForGpsUseCase(plan, {
-        updateDraft: routeService.updateRoute,
+        updateDraft: guardedUpdate(plan),
         saveLocalPlan,
       });
       set({ plan: updated, saving: false, lastSavedAt: Date.now() });
       return true;
     } catch (err: any) {
+      if (err instanceof DraftConflict) set({ conflict: err.cloud });
       set({ error: err?.message ?? 'No se pudo preparar la ruta para grabación', saving: false });
       return false;
     }
   },
 
   clearPlan: async () => {
-    set({ plan: null, error: null, lastSavedAt: null });
-    await appStorage.removeItem(AUTOSAVE_KEY);
+    set({ plan: null, conflict: null, error: null, lastSavedAt: null });
+    await enqueueWrite(() => appStorage.removeItem(AUTOSAVE_KEY));
   },
 
   clearError: () => set({ error: null }),

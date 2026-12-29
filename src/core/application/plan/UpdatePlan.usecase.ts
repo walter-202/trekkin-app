@@ -1,3 +1,4 @@
+import { nextDraftRevision } from '../../domain/draftVersion';
 import type { RouteModel } from '../../domain/types';
 import type { RoutePlan } from '../../domain/plan';
 
@@ -27,7 +28,7 @@ export async function UpdatePlanUseCase(
     ...plan,
     startPoint,
     endPoint,
-    updatedAt: Date.now(),
+    updatedAt: nextDraftRevision(plan),
   };
 
   if (updated.id && updated.startPoint && updated.endPoint) {
@@ -35,20 +36,19 @@ export async function UpdatePlanUseCase(
       title: updated.title,
       difficulty: updated.difficulty,
       startPoint: {
+        ...updated.startPoint,
         name: updated.startPoint.name ?? 'Inicio provisional',
-        lat: updated.startPoint.lat,
-        lng: updated.startPoint.lng,
       },
       endPoint: {
+        ...updated.endPoint,
         name: updated.endPoint.name ?? 'Destino provisional',
-        lat: updated.endPoint.lat,
-        lng: updated.endPoint.lng,
       },
       waypoints: updated.waypoints,
       updatedAt: updated.updatedAt,
     });
   }
 
+  if (updated.id) updated.remoteUpdatedAt = updated.updatedAt;
   await ports.saveLocalPlan(updated);
   return updated;
 }

@@ -12,6 +12,7 @@ import {
   List,
   Images,
   SlidersHorizontal,
+  Columns2,
   X,
 } from "lucide-react-native";
 import { AndeanTheme } from "../../theme";
@@ -81,6 +82,7 @@ function Choices<T extends string>({
 }
 
 interface FilterProps {
+  onCompare?: () => void;
   expanded: boolean;
   onExpand: () => void;
   compact: boolean;
@@ -95,6 +97,7 @@ interface FilterProps {
 export function CatalogControls({
   expanded,
   onExpand,
+  onCompare,
   compact,
   onToggle,
   value,
@@ -176,6 +179,21 @@ export function CatalogControls({
             <ChevronDown size={15} color={colors.cta} />
           </RotatingIcon>
         </ActionSurface>
+        {onCompare && (
+          <ActionSurface
+            onPress={onCompare}
+            accessibilityRole="button"
+            accessibilityLabel="Comparar rutas"
+            style={({ pressed, hovered }) => [
+              styles.control,
+              hovered && styles.controlActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Columns2 size={16} color={colors.cta} />
+            {(!filtered || wide) && <Text style={styles.action}>Comparar</Text>}
+          </ActionSurface>
+        )}
         {filtered && (
           <ActionSurface
             onPress={onClear}

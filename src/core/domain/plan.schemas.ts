@@ -16,6 +16,7 @@ export const CoordsSchema = z.object({
 });
 
 export const PlannedPointSchema = CoordsSchema.extend({
+  altitude: z.number().optional(),
   name: z.string().trim().max(80, 'El nombre del punto es demasiado largo').optional(),
 });
 

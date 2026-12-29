@@ -1,7 +1,7 @@
-# trekkin-app — Arquitectura (Clean Architecture + Expo SDK 57)
+# trekkin-app — Arquitectura (Clean Architecture + Expo SDK 58)
 
-Módulos vivos **HU-01…HU-08, HU-10, HU-12 y HU-13** (**50** casos de uso en `src/core/application/`).
-HU-09 = **compartir ruta recién grabada** (RF-36/RF-37; sin rol moderador). HU-11 = roadmap (V2 nativo).
+Módulos vivos **HU-01…HU-08, HU-10, HU-12 y HU-13**.
+HU-09 = **compartir ruta recién grabada** (RF-36/RF-37; sin rol moderador). HU-11 = certificación física de mapas sin conexión pendiente.
 Mapas: un solo `<TrekMap />` (MapLibre GL). Detalle en `docs/plan/plan_mapas_on_offline.md`.
 
 ## 1. Capas y regla de dependencias
@@ -83,9 +83,16 @@ Sin sesión, las pantallas protegidas abren `AuthView`. *(Corregido en código �
 - La ruta canónica de mapa es `TrekMap`. Las descargas usan `tileCacheDB` únicamente como nombre histórico del repositorio binario: guarda archivos GPX/PMTiles y un manifiesto v2 en AsyncStorage; no guarda puntos ni bytes binarios en Firestore. En **V1 (WebView)** el runtime JS/CSS (`maplibre-gl`, `pmtiles.js`) aún se descarga desde `https://unpkg.com` (`mapStyle.ts:8-13`), por lo que el mapa base vectorial real en modo avión en frío queda como objetivo de **V2** (`@maplibre/maplibre-react-native` dev-build; `expo-dev-client` ya instalado).
 - **Correcciones P0/P1 aplicadas y verificadas en suites (`32/32`):** eliminado fallback silencioso en RAM (`localGpxCache`) de `activityGpxService.ts`, eliminado truncado a 300 puntos sin SQLite en `useActivityStore.ts`, retirado `stopWatch()` en unmount de `TrackingView.tsx`, migrados `StartActivityUseCase` / desvío a `preview`, alineados `storage.rules` + `firebase.json` a la base nombrada e índice compuesto en `firestore.indexes.json` *(pendiente deploy / Emulator / Expo Go / dispositivo físico)*.
 - El task de background GPS está configurado con Expo Location/Task Manager y delega al almacenamiento SQLite serializado. La ejecución real con pantalla apagada, app terminada y endurance aún requiere Android/iOS físico.
-- La evidencia actual es de suites locales, lint y Expo Doctor. Firebase Emulator, Expo Go UI, renderer PMTiles en frío/modo avión, share sheet nativo y revisión UI completa siguen pendientes; por eso ninguna HU se declara al 100%.
+- La [matriz de evidencia](VALIDACION_NATIVA.md) distingue las pruebas web y los emuladores de las comprobaciones en teléfonos.
 
 `firestore.rules` y `storage.rules` cubren `users/routes/activities/reviews/accountLogs` y artefactos Storage (base nombrada y hardening aplicados en código; pendiente deploy a Firebase).
+
+### V1.1 y V2 parcial
+
+- `fieldInsights.ts` calcula el perfil, la estimación de esfuerzo, la alerta, el equipo y el progreso sin importar componentes de interfaz ni SDK. `components/field` presenta los resultados en la ficha, el editor y el historial.
+- `draftVersion.ts` valida el estado, el propietario y la revisión. Los casos de planificación confirman la revisión local después de la transacción. `usePlanStore` ordena las escrituras locales. `ResolveDraft` permite copiar, recuperar del servidor o continuar editando.
+- `routeReport.ts` valida la entrada. `routeReports.ts` encapsula los accesos a Firebase. `ReportRoute` y `ReportInbox` separan la notificación del usuario y la revisión administrativa. El contrato está en [DATABASE.md](DATABASE.md).
+- `ActionSurface` comunica en la web los estados de las casillas, la expansión, la selección y las operaciones en curso. `FieldSheet` reutiliza el diálogo con movimiento reducido.
 
 ## 4. Convenciones
 

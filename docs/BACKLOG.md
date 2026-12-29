@@ -1,20 +1,20 @@
-# trekkin-app — Backlog Técnico Priorizado (Actualizado 2026-12-25)
+# Trekkin Bolivia · Backlog técnico
 
-> Trazabilidad: cada tarea cuelga de una HU de `USER_STORIES.md`.
-> Convención: `BK-###` + HU + prioridad P0 (bloqueante) → P3 (pulido).
-> Estado: ✅ **HECHO** · 🟡 **EN CURSO** · ⏳ **PENDIENTE** · 🔄 **V2 NATIVO**.
+Actualizado el 28 de diciembre de 2026. Prioridad P0 para bloqueos de entrega, P1 para funciones de campo y P2 para ampliaciones. Una tarea implementada en código conserva las comprobaciones pendientes de su historia.
 
----
+## V1.1 y primera entrega de V2
 
-## 📊 Resumen Ejecutivo del Backlog
+| ID | HU | Alcance | Estado y evidencia | Prioridad |
+| --- | --- | --- | --- | --- |
+| BK-070 | 06, 08 | RF-38, alerta de desvío y retorno | Implementado. Prueba con GPS simulado sin red y mapa descargado | P1 |
+| BK-071 | 03, 04, 07, 08 | Perfil, esfuerzo y conservación de alturas al importar | Implementado. Pruebas de cortes y reapertura del GPX en otra sesión | P1 |
+| BK-072 | 03, 04 | RF-39, equipo por terreno, duración y campamento | Implementado. Persistencia local por ruta y cuenta | P1 |
+| BK-073 | 03, 10 | Envío y revisión de reportes | Implementado en emuladores. Pendiente activar reglas en destino | P0 |
+| BK-074 | 07 | Conflictos de borradores | Implementado. Copia privada y recuperación remota comprobadas con dos sesiones | P0 |
+| BK-075 | 03, 13 | RF-40, comparar dos resultados | Primera entrega V2 en código | P2 |
+| BK-076 | 06, 08 | Progreso personal por periodos | Primera entrega V2 en código con datos disponibles en el historial | P2 |
 
-- **Tareas Completadas en código (`50` use cases, `0` hex fuera de `theme.ts`, `HomeView.tsx` eliminado):** `BK-002`, `BK-003`, `BK-004`, `BK-010`, `BK-011`, `BK-012`, `BK-014`, `BK-020`, `BK-021`, `BK-022`, `BK-030`, `BK-031`, `BK-032`, `BK-040`, `BK-041`, `BK-042`, `BK-043`, `BK-044`, `BK-060`…`BK-066` *(pendiente deploy Firebase / seeds en vivo / Emulator / Expo Go / dispositivo físico según corresponda)*.
-- **Bloqueadores de entorno / próximos gates (verificación host Windows):**
-  1. CLIs faltantes en esta máquina: `firebase`, `java`, `eas`, `adb`, `pmtiles` (`node v26.8.2`, `npm 11.19.1`, sin Android SDK local).
-  2. `npx expo-doctor`: **21/21** — paquetes Expo SDK 57 alineados (`expo ~57.0.34` + plugins `expo-sharing`/`expo-sqlite`).
-  3. **Siguientes gates:** deploy `firestore,storage`, seeds QA en vivo (`seed-routes-propuesta.mjs` ya con `elevationGainM` corregido), prueba física Expo Go + dev-build background + **V2** offline nativo (`@maplibre/maplibre-react-native`, `expo-dev-client` instalado) + Firebase Emulator + `/ui-review`.
-
----
+[Guía de prueba](CAMPO_V11.md) · [Historias](USER_STORIES.md) · [Protocolo de QA](../scripts/qa/README.md)
 
 ## F0 — Base mapa (desbloquea HU-03/04/06/07/08)
 
@@ -34,7 +34,7 @@
 | **BK-010** | HU-04 | Casos `CreatePack/DeletePack` | `createDownloadResumable` HTTP Range con `.resume.json` (`pauseActiveDownload`/`cancelActiveDownload`) + `deletePack` en `tileCacheDB` y confirmación inline en `DownloadsView` (pendiente prueba en dispositivo físico). | ✅ **HECHO** | P0 · 2d |
 | **BK-011** | HU-04 | Estimación matemática real | `geoBounds.ts`: `estimateTileCount` + `estimateDownloadSizeMB` por bounding box y zooms 12–15. | ✅ **HECHO** | P0 · 0.5d |
 | **BK-012** | HU-04 | `packSpec` en Firestore | `isOfflinePackOutdated(manifest, route)` (versión + SHA-256 GPX/PMTiles) + badge `"Actualización disponible"` y acción `"Actualizar"` en `DownloadsView` y `RouteDetailView` (pendiente prueba con Storage real). | ✅ **HECHO** | P0 · 1d |
-| **BK-013** | HU-04 | Modo avión en mapa | **V1 WebView** aún descarga `maplibre-gl`/`pmtiles.js` desde `unpkg.com` y `OfflineRouteDetailView.tsx:32` corta a los 3 s al SVG neutral; mapa base vectorial real en modo avión en frío = **V2 dev-build** (`@maplibre/maplibre-react-native`). | 🔄 **V2 / EN CURSO** | P1 · 1d |
+| **BK-013** | HU-04 y HU-11 | Mapa sin red | Paquete PMTiles local, WebView y visor de respaldo interactivo. Queda la certificación en teléfonos físicos. | 🟡 **EN CURSO** | P0 |
 | **BK-014** | HU-04 | Progreso/cuota/cancel | `computeDownloadProgressPercent` + callbacks `bytesWritten`/`bytesExpected`/`progressPercent`/`resumed` + barra de progreso `%`/`MB` + botones `Pausar`/`Cancelar` en `DownloadRouteModal` (pendiente prueba en dispositivo). | ✅ **HECHO** | P1 · 1d |
 
 ---
@@ -66,9 +66,9 @@
 | ID | HU | Tarea | Qué cambia | Estado |
 | :--- | :--- | :--- | :--- | :---: |
 | **BK-040** | HU-03 | Migrar `Detail` a `TrekMap` | `RouteDetailView` + plan/activity/downloads en MapLibre GL. | ✅ **HECHO** |
-| **BK-041** | HU-07 | Undo/clear/drag en editor | `undoLastWaypoint`, `clearWaypoints` (confirmación inline) y `moveWaypoint` (`N/S/E/O` + lat/lng inline) en `usePlanStore`, `CreateRouteView` y `PlanEditorView`. | ✅ **HECHO** |
+| **BK-041** | HU-07 | Edición de puntos | Deshacer, vaciar y mover por coordenadas en `PlanForm` y `WaypointEditor`. | ✅ **HECHO** | P1 |
 | **BK-042** | HU-02/10 | Password & paginación | Paginación cursor + debounce 300 ms + `writeBatch` + `accountLogs` UI (HU-10) y `ChangePasswordSchema`/`ChangePasswordUseCase`/`ChangePasswordModal` (HU-02) implementados en código *(falta prueba >50 usuarios y dev-build)*. | ✅ **HECHO** |
-| **BK-043** | Suites | Suites automáticas completas | `npm test` ejecuta **32/32** suites en `src/tests/` (incluye smoke Firestore en `auth_hu1_hu2.test.ts`). No sustituyen dispositivo ni Emulator. | ✅ **HECHO** |
+| **BK-043** | Pruebas | Regresión automática | `npm test` ejecuta 34 programas TypeScript y el arranque web offline. La prueba de conectividad se conserva. | ✅ **HECHO** | P1 |
 | **BK-044** | Docs | Actualización de documentación | Sincronización de los 29 Markdown (HU-09, HU-02, Offline V1/V2, Sprints, `DATABASE.md`, enlaces/capturas y resultados `32/32`). | ✅ **HECHO** |
 
 ---
@@ -84,7 +84,7 @@
 
 ---
 
-## F6 — Correcciones críticas QA y auditoría (código verificado `32/32`; pendiente deploy / dispositivo)
+## F6 — Correcciones de la auditoría del 25 de diciembre
 
 | ID | HU | Tarea | Qué cambia | Estado | Pri |
 | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -98,11 +98,9 @@
 
 ---
 
-## 🎯 Próximo Orden Sugerido para los Agentes y Devs
+## Orden de cierre
 
-```
-1. Verificar P0/P1 (BK-060…BK-066): lint + 32 suites + QA web localhost
-2. Matriz física HU-03…HU-10/12 (Expo Go Android/iOS + dev-build background + V2 offline nativo)
-3. Firebase Emulator y Storage real para reglas/sincronización
-4. BK-041 (HU-07: Undo/clear en pantalla de planificación) + BK-051/052 (UI review, share sheet)
-```
+1. Revisar reglas, desplegar en el destino autorizado y comprobar Firestore con nombre, Storage, índices, cuentas de prueba y roles.
+2. Ejecutar BK-051 en Android y iPhone físicos. Registrar bloqueo, modo avión, consumo, permisos, cámara, recuperación, sincronización y compartir archivos.
+3. Completar BK-052 y BK-053 con el equipo. Incorporar evidencias a cada historia sin elevar porcentajes por una prueba de escritorio.
+4. Mantener en planificación las funciones externas de V2. Clima, transporte, invitaciones privadas y SOS necesitan definir fuentes, privacidad y alcance operativo.

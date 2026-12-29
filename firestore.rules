@@ -1,4 +1,8 @@
 rules_version = '2';
+// routeReports/{autoId} · routeId/title from a published route, immutable reporterId,
+// kind, note (6–500 characters), createdAt (server timestamp) and status.
+// Only an active admin can close once, adding closedBy and closedAt.
+// Existing collection contracts for users, routes, activities, reviews and accountLogs: docs/DATABASE.md.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -57,7 +61,8 @@ service cloud.firestore {
     function isValidRoutePoint(point) {
       return point is map &&
              point.keys().hasAll(['name', 'lat', 'lng']) &&
-             point.keys().hasOnly(['name', 'lat', 'lng']) &&
+             point.keys().hasOnly(['name', 'lat', 'lng', 'altitude']) &&
+             (!('altitude' in point) || point.altitude is number) &&
              point.name is string && point.name.size() > 0 && point.name.size() <= 150 &&
              point.lat is number && point.lat >= -90 && point.lat <= 90 &&
              point.lng is number && point.lng >= -180 && point.lng <= 180;
@@ -221,8 +226,40 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function activeMember() {
+      return isSignedIn() && getUserData().isBlocked == false;
+    }
+
+    function validReport(data) {
+      return data.keys().hasAll(['reporterId','routeId','title','kind','note','createdAt','status']) &&
+             isValidId(data.routeId) && data.reporterId is string && data.title is string &&
+             data.kind in ['trail','access','details','other'] &&
+             data.note is string && data.note.size() >= 6 && data.note.size() <= 500 &&
+             data.note.matches('(?s)^\\S(.*\\S)$') && data.createdAt is timestamp &&
+             data.status in ['open','closed'];
+    }
+
+    function publishedReportTarget(data) {
+      let target = get(/databases/$(database)/documents/routes/$(data.routeId)).data;
+      return target.status == 'published' && target.title == data.title;
+    }
+
+    match /routeReports/{reportId} {
+      allow create: if activeMember() && isValidId(reportId) && validReport(incoming()) &&
+          incoming().keys().hasOnly(['reporterId','routeId','title','kind','note','createdAt','status']) &&
+          incoming().reporterId == request.auth.uid && incoming().status == 'open' &&
+          incoming().createdAt == request.time && publishedReportTarget(incoming());
+      allow read: if activeMember() && isAdmin();
+      allow update: if activeMember() && isAdmin() && validReport(incoming()) &&
+          existing().status == 'open' && incoming().status == 'closed' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status','closedBy','closedAt']) &&
+          incoming().closedBy == request.auth.uid && incoming().closedAt == request.time;
+    }
+
     // Routes collection rules (Catalog, Collaboration, Admin review)
     match /routes/{routeId} {
+      // An authenticated create transaction checks absence of a generated draft ID.
+      allow get: if isSignedIn() && routeId.matches('^draft-[0-9]+-[a-z0-9]+$') && resource == null;
       allow get: if resource.data.status == 'published' ||
                      (isSignedIn() && (resource.data.creatorId == request.auth.uid || isAdmin()));
       allow list: if resource.data.status == 'published' ||

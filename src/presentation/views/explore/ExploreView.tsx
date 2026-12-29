@@ -1,3 +1,4 @@
+import { CompareRoutes } from "./CompareRoutes";
 import { Ridge } from "./RouteArtwork";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -62,6 +63,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [transitioningId, setTransitioningId] = useState<string | null>(null);
   const [enteredViaVt, setEnteredViaVt] = useState(false);
   const { width, fontScale } = useWindowDimensions();
+  const [comparing, setComparing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [compact, setCompact] = useState(false);
   useEffect(() => () => onDetailChange?.(false), [onDetailChange]);
@@ -155,6 +157,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   return (
     <>
       {detail}
+      {comparing && (
+        <CompareRoutes
+          routes={results}
+          more={hasMore ? loadMore : undefined}
+          loading={phase === "loading"}
+          close={() => setComparing(false)}
+          onOpen={(id) => {
+            setComparing(false);
+            openRoute(id);
+          }}
+        />
+      )}
       {/* Keep scroll, filters and loaded images for the reverse transition. */}
       <View
         style={[styles.screen, selectedId && styles.hidden]}
@@ -193,6 +207,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             keyExtractor={(item) => item.id}
             ListHeaderComponent={
               <CatalogControls
+                onCompare={results.length >= 2 ? () => setComparing(true) : undefined}
                 expanded={expanded}
                 onExpand={() => setExpanded((open) => !open)}
                 compact={compact}

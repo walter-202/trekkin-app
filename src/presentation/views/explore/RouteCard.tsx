@@ -8,6 +8,7 @@ import {
   Users,
   ArrowUpRight,
 } from "lucide-react-native";
+import { difficultyLabels } from "../../components/plan/planSummary";
 import type { RouteModel, RouteDifficulty } from "../../../core/domain/types";
 import { formatModalityLabel } from "../../../core/domain/routeCatalog";
 import { formatDurationMinutes } from "../../utils/format";
@@ -25,12 +26,7 @@ const {
   borderRadius,
   typography: { sizes },
 } = AndeanTheme;
-export const difficultyLabels: Record<RouteDifficulty, string> = {
-  facil: "Fácil",
-  moderado: "Moderado",
-  dificil: "Difícil",
-  experto: "Experto",
-};
+export { difficultyLabels };
 export const difficultyColor: Record<RouteDifficulty, string> = {
   facil: colors.successText,
   moderado: colors.warningText,

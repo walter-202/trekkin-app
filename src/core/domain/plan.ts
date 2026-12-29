@@ -12,6 +12,7 @@ export interface PlannedPoint {
   lat: number;
   lng: number;
   name?: string;
+  altitude?: number;
 }
 
 export interface RoutePlan {
@@ -27,4 +28,6 @@ export interface RoutePlan {
   startPointConfirmed: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Last cloud revision acknowledged locally. Never sent as a route field. */
+  remoteUpdatedAt?: number;
 }

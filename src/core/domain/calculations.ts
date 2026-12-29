@@ -203,6 +203,7 @@ export function calculateElevationDeltaM(points: Coordinates[]): { gainM: number
   let gainM = 0;
   let lossM = 0;
   for (let i = 1; i < points.length; i++) {
+    if (points[i].segmentStart) continue;
     const prevAlt = points[i - 1].altitude;
     const currAlt = points[i].altitude;
     if (prevAlt != null && currAlt != null) {

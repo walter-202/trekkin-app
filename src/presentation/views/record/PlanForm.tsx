@@ -1,4 +1,6 @@
-import React, { useRef, useState } from 'react';
+import { calculateTrackDistanceKm } from '../../../core/domain/calculations';
+import { TrailProfile } from '../../components/field/TrailProfile';
+import React, { useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
 import { Save, ChevronRight, Check } from 'lucide-react-native';
 import { SaveDraftSchema, ROUTE_DIFFICULTY_VALUES } from '../../../core/domain/plan.schemas';
@@ -28,6 +30,11 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
   const [message, setMessage] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const track = useMemo(() => {
+    if (!plan?.startPoint || !plan.endPoint) return null;
+    const points = [plan.startPoint, ...plan.waypoints, plan.endPoint];
+    return points.some(p => p.altitude != null) ? points : null;
+  }, [plan?.startPoint, plan?.endPoint, plan?.waypoints]);
   if (!plan) return null;
 
   const save = async (advance: boolean) => {
@@ -116,6 +123,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
             message="Límite de 5000 puntos intermedios alcanzado. Deshaz el último punto para añadir otro."
           />
         )}
+        {track && <TrailProfile points={track} distance={calculateTrackDistanceKm(track)} minutes={0} />}
         {plan.waypoints.length > 0 && <WaypointEditor onEditingChange={setEditingPoint} />}
       </View>
       {creating && !plan.startPoint && !plan.endPoint && !plan.waypoints.length && (

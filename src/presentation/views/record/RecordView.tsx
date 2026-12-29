@@ -1,3 +1,4 @@
+import { ResolveDraft } from './ResolveDraft';
 import React, { useEffect, useState } from 'react';
 import { ActionSurface, ProgressMeter } from '../../components/ui';
 import { View, Text, StyleSheet } from 'react-native';
@@ -58,7 +59,7 @@ function belongsToPlan(live: LiveActivity | null, planId: string | undefined): b
 
 export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange }) => {
   const { currentUser } = useAuth();
-  const { plan, initializePlan, newDraftPlan } = usePlanStore();
+  const { plan, initializePlan, newDraftPlan, conflict: draftConflict } = usePlanStore();
   const [step, setStep] = useState<RecordStep>('drafts');
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
   const [starting, setStarting] = useState(false);
@@ -248,6 +249,9 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange
         )}
       </View>
 
+      {plan?.creatorId === currentUser.uid && draftConflict && (
+        <ResolveDraft done={() => setStep('editor')} />
+      )}
       <ConfirmActionModal
         visible={replaceWith !== null}
         title="Cambios sin sincronizar"

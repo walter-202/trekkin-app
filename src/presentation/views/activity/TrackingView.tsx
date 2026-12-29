@@ -10,6 +10,8 @@ import {
   ScrollView,
   useWindowDimensions,
   ActivityIndicator,
+  AccessibilityInfo,
+  Platform,
 } from "react-native";
 import {
   ChevronDown,
@@ -41,6 +43,7 @@ import {
   projectOnPolyline,
   remainingDistanceToEndKm,
 } from "../../../core/domain/calculations";
+import { deviationAlert } from "../../../core/domain/fieldInsights";
 import { formatDuration } from "../../utils/format";
 import type { FinishActivityResult } from "../../../core/application/activity/FinishActivity.usecase";
 import type { PlannedPoint } from "../../../core/domain/plan";
@@ -139,7 +142,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   }, [watching, live?.phase]);
 
   useEffect(() => {
-    if (live?.route.fromDownload) {
+    if (live?.route.fromDownload || live?.origin === "plan") {
       setRouteTrail([]);
       return;
     }
@@ -185,7 +188,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     return () => {
       active = false;
     };
-  }, [live?.route.fromDownload, live?.route?.routeId, live?.route?.waypoints, mode]);
+  }, [live?.origin, live?.route.fromDownload, live?.route?.routeId, live?.route?.waypoints, mode]);
 
   const officialTrail = useMemo(() => {
     if (!live) return [];
@@ -204,15 +207,27 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   const awaitingFix = live?.phase === "in_progress" && live.segment?.startIndex === mapTrack.length;
   const lastPoint = awaitingFix ? undefined : live?.recordedPoints[live.recordedPoints.length - 1];
 
-  const deviation = useMemo(() => {
+  const deviationMeters = useMemo(() => {
     const isGuided = mode === "guide" && officialTrail.length >= 2;
     if (!isGuided || !lastPoint || routePolyline.length < 2) {
-      return { isOffRoute: false, meters: 0 };
+      return 0;
     }
     const proj = projectOnPolyline(lastPoint, routePolyline);
-    const meters = Math.round(haversineKm(lastPoint, proj.projection) * 1000);
-    return { isOffRoute: meters > 50, meters };
+    return Math.round(haversineKm(lastPoint, proj.projection) * 1000);
   }, [lastPoint, mode, officialTrail.length, routePolyline]);
+
+  const [outside, setOutside] = useState(false);
+  const active = live?.phase === "in_progress" && watching && !awaitingFix;
+  useEffect(() => {
+    const next = active && deviationAlert(deviationMeters, outside);
+    if (next === outside) return;
+    setOutside(next);
+    if (active && Platform.OS !== "web") {
+      AccessibilityInfo.announceForAccessibility(
+        next ? "Estás fuera del trazado. Comprueba tu ubicación." : "De nuevo cerca del trazado.",
+      );
+    }
+  }, [active, deviationMeters, outside]);
 
   if (!live) return null;
 
@@ -384,7 +399,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           distance={distanceKm}
           seconds={elapsedSeconds}
           remaining={mode === "guide" ? remainingKm : undefined}
-          offRoute={deviation.isOffRoute}
+          offRoute={outside}
         />
 
         <View style={styles.diagBox}>
@@ -433,17 +448,17 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           )}
         </View>
 
-        {mode === "guide" && deviation.isOffRoute && (
-          <View style={styles.offRouteBanner}>
+        {mode === "guide" && outside && (
+          <View style={styles.offRouteBanner} accessibilityRole="alert">
             <AlertTriangle size={15} color={AndeanTheme.colors.amber} />
             <Text style={styles.offRouteText}>
-              Atención: te encuentras a{" "}
-              {deviation.meters >= 1000
-                ? `${(deviation.meters / 1000).toFixed(2)} km`
-                : `${deviation.meters} m`}{" "}
-              del sendero oficial.{" "}
-              {deviation.meters > 500 && packReady
-                ? "(El mapa offline cubre el área del sendero. Acércate a la ruta para centrar tu posición)."
+              Estás a{" "}
+              {deviationMeters >= 1000
+                ? `${(deviationMeters / 1000).toFixed(2)} km`
+                : `${deviationMeters} m`}{" "}
+              del trazado. Comprueba tu ubicación.{" "}
+              {deviationMeters > 500 && packReady
+                ? "El mapa descargado puede no cubrir tu posición."
                 : ""}
             </Text>
           </View>

@@ -130,11 +130,13 @@ export interface RouteModel {
     name: string;
     lat: number;
     lng: number;
+    altitude?: number;
   };
   endPoint: {
     name: string;
     lat: number;
     lng: number;
+    altitude?: number;
   };
   distanceKm: number;
   durationMinutes: number;

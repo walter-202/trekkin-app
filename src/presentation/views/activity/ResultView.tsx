@@ -1,3 +1,4 @@
+import { TrailProfile } from "../../components/field/TrailProfile";
 import { ActivityMetrics } from "./ActivityMetrics";
 import { ExportGpxButton } from "./ExportGpxButton";
 import { useActivityMap } from "./useActivityMap";
@@ -61,6 +62,10 @@ export const ResultView: React.FC<ResultViewProps> = ({
   const first = saved.recordedPoints[0];
   const last = saved.recordedPoints[saved.recordedPoints.length - 1];
   const elevation = calculateElevationDeltaM(saved.recordedPoints);
+  const hasAltitude = saved.recordedPoints.some(
+    (p, i, track) =>
+      i > 0 && !p.segmentStart && p.altitude != null && track[i - 1].altitude != null,
+  );
   const plan = usePlanStore((s) => s.plan);
   const [savingPlan, setSavingPlan] = useState(false);
   const [savedPlanSuccess, setSavedPlanSuccess] = useState(false);
@@ -114,14 +119,20 @@ export const ResultView: React.FC<ResultViewProps> = ({
         saved.distanceCoveredKm,
         elevation.gainM,
       );
-      await routeService.updateRoute(plan.id, {
-        waypoints: saved.recordedPoints.map(({ segmentStart, ...point }) => point),
-        distanceKm: saved.distanceCoveredKm,
-        durationMinutes: Math.max(1, Math.round(saved.durationSeconds / 60)),
-        difficulty,
-        status: "in_review",
-        updatedAt: Date.now(),
-      });
+      await routeService.updateDraft(
+        plan.id,
+        plan.creatorId,
+        plan.remoteUpdatedAt ?? plan.updatedAt,
+        {
+          waypoints: saved.recordedPoints.map(({ segmentStart, ...point }) => point),
+          distanceKm: saved.distanceCoveredKm,
+          durationMinutes: Math.max(1, Math.round(saved.durationSeconds / 60)),
+          difficulty,
+          ...(hasAltitude && { elevationGainM: elevation.gainM }),
+          status: "in_review",
+          updatedAt: Date.now(),
+        },
+      );
       setSavedPlanSuccess(true);
       setConfirmPlanUpdate(false);
       setPlanFeedback({
@@ -190,6 +201,11 @@ export const ResultView: React.FC<ResultViewProps> = ({
         height={220}
       />}
 
+      <TrailProfile
+        points={saved.recordedPoints}
+        distance={saved.distanceCoveredKm}
+        minutes={saved.durationSeconds / 60}
+      />
       <View style={styles.metricsCard}>
         <Text style={styles.metricsLabel}>RESUMEN DEL RECORRIDO</Text>
         <View style={styles.metricRow}>
@@ -215,7 +231,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
         <View style={styles.metricRow}>
           <Text style={styles.metricKey}>Desnivel estimado</Text>
           <Text style={styles.metricValue}>
-            +{elevation.gainM} / −{elevation.lossM} m
+            {hasAltitude ? `+${elevation.gainM} / −${elevation.lossM} m` : "Sin datos"}
           </Text>
         </View>
         <View style={styles.metricRow}>

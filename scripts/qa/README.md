@@ -102,3 +102,26 @@ TREKKIN_TEST_PMTILES_DIR=/ruta/a/paquetes npx tsx src/tests/offline_map_fallback
 ```
 
 En Android, descarga una ruta, fuerza el cierre de la aplicación y activa el modo avión. Desactiva también wifi y quita las redirecciones de ADB usadas por los emuladores de Firebase. Al abrir la descarga en una WebView sin soporte para WebGL, comprueba el encuadre de inicio y fin y la atribución del fondo. Acerca, arrastra, toca una calle para consultar sus coordenadas y vuelve a centrar. Valida que los cambios de encuadre redibujan las calles desde el archivo local. Si no se leen las teselas, el estado cambia a solo trazado.
+
+## Comparador, perfil, reportes y borradores concurrentes
+
+El script `field_features.py` necesita la exportación web de QA y los emuladores descritos en [Recorrido de campo](#recorrido-de-campo-con-los-emuladores). La copia debe incluir `firestore.rules` actualizado, dos rutas publicadas como mínimo y dos cuentas activas `@example.test`, una con rol `user` y otra con rol `admin`. Define `TREKKIN_TEST_EMAIL`, `TREKKIN_TEST_PASSWORD`, `TREKKIN_ADMIN_EMAIL` y `TREKKIN_ADMIN_PASSWORD` en el entorno de la terminal. El script rechaza cuentas fuera del dominio de prueba y bloquea las solicitudes externas del navegador.
+
+```sh
+python scripts/qa/field_features.py --port 8140 --out /tmp/trekkin-v11 --chromium /usr/bin/chromium --record --history
+python scripts/qa/field_features.py --port 8140 --out /tmp/trekkin-v11-webkit --webkit --width 320 --history
+```
+
+La segunda ejecución requiere WebKit de Playwright. Si la conexión a Firestore se queda esperando en ese motor, se puede habilitar `experimentalForceLongPolling` exclusivamente en la copia de QA y volver a exportar. `--history` necesita al menos una actividad de los últimos siete días para la cuenta. `--record` añade una grabación sintética en Chromium. Las pruebas escriben datos desechables en Firebase local, incluidas copias de planes y reportes cerrados.
+
+| Paso | Resultado esperado |
+| --- | --- |
+| Elegir dos rutas y consultar la primera | Se muestran las métricas comparadas y abre la ficha A |
+| Marcar nieve, noche y un elemento | El control sigue marcado al regresar, también en el árbol de accesibilidad |
+| Intentar enviar un aviso vacío y corregirlo | Se ve el mensaje de validación y después el aviso en la cuenta de administración. Desaparece de los abiertos al cerrar |
+| Importar GPX sintético de 10 puntos | Ambas sesiones muestran 3420 a 3480 m de altitud tras guardar y volver a abrir |
+| Guardar sobre una versión modificada | Se conserva una copia independiente. En una segunda colisión se comprueba la recuperación remota con confirmación |
+| Grabar y solicitar revisión con `--record` | En la segunda sesión permanece la copia y el original sale de los borradores editables |
+| Cambiar los periodos con `--history` | Se puede consultar el resumen de 7 días y cambiar a 30 días y al total |
+
+`field_flow.py` también comprueba la aparición y retirada del aviso de desvío sin red. Para los umbrales, cobertura, datos faltantes, aislamiento de estadísticas, validación de reportes y conflictos ejecuta `npx tsx src/tests/field_features.test.ts`.

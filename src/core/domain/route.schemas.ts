@@ -27,6 +27,7 @@ const coordinateSchema = z.object({
 });
 
 const pointSchema = z.object({
+  altitude: z.number().optional(),
   name: z.string().trim().min(1, "El punto debe tener nombre").max(150),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),

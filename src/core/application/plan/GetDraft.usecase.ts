@@ -36,7 +36,15 @@ export async function GetDraftUseCase(
   if (route.creatorId !== args.uid) {
     throw new Error('No tienes permiso para abrir este borrador.');
   }
-  if (ownedLocal && ownedLocal.updatedAt >= route.updatedAt) {
+  if (route.status !== 'draft') throw new Error('La ruta ya no es un borrador.');
+  const sameStart =
+    ownedLocal?.startPoint?.lat === route.startPoint?.lat &&
+    ownedLocal?.startPoint?.lng === route.startPoint?.lng;
+  if (
+    ownedLocal &&
+    (ownedLocal.remoteUpdatedAt === route.updatedAt ||
+      (ownedLocal.remoteUpdatedAt == null && ownedLocal.updatedAt >= route.updatedAt))
+  ) {
     return ownedLocal;
   }
 
@@ -50,16 +58,22 @@ export async function GetDraftUseCase(
     endPoint: toPlannedPoint(route.endPoint),
     waypoints: route.waypoints,
     difficulty: route.difficulty,
-    // El flag de confirmación es local: se conserva si coincide el mismo borrador.
-    startPointConfirmed: ownedLocal ? ownedLocal.startPointConfirmed : false,
+    // El flag de confirmación es local: se conserva si coinciden el borrador y las coordenadas.
+    startPointConfirmed: ownedLocal && sameStart ? ownedLocal.startPointConfirmed : false,
     createdAt: route.createdAt,
+    remoteUpdatedAt: route.updatedAt,
     updatedAt: route.updatedAt,
   };
 }
 
 function toPlannedPoint(
-  point: { name?: string; lat: number; lng: number } | undefined
+  point: { name?: string; lat: number; lng: number; altitude?: number } | undefined
 ): RoutePlan['startPoint'] {
   if (!point) return null;
-  return { lat: point.lat, lng: point.lng, name: point.name };
+  return {
+    lat: point.lat,
+    lng: point.lng,
+    name: point.name,
+    ...(point.altitude != null && { altitude: point.altitude }),
+  };
 }

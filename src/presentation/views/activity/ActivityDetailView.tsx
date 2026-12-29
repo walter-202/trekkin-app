@@ -1,3 +1,4 @@
+import { TrailProfile } from "../../components/field/TrailProfile";
 import { ExportGpxButton } from "./ExportGpxButton";
 import { useActivityMap } from "./useActivityMap";
 import React, { useEffect, useState } from "react";
@@ -350,6 +351,13 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         </View>
       </View>
 
+      {trackPoints.length > 0 && (
+        <TrailProfile
+          points={trackPoints}
+          distance={displayActivity.distanceCoveredKm}
+          minutes={displayActivity.durationSeconds / 60}
+        />
+      )}
       {trackPoints.length > 0 && (
         <ExportGpxButton
           activity={{ ...displayActivity, recordedPoints: trackPoints }}

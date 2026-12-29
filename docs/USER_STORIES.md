@@ -1,5 +1,27 @@
 # trekkin-app — Historias de Usuario (Figura Oficial del Equipo)
 
+## Estado de producto · V1.1 y entregas parciales de V2
+
+Corte del 28 de diciembre de 2026. La siguiente tabla resume lo disponible en código. Los porcentajes de aceptación del equipo se conservan hasta la revisión en dispositivos. [Ficha de cada historia](hu/README.md) · [Instrucciones de prueba y alcance](CAMPO_V11.md) · [Evidencia de campo](VALIDACION_CAMPO.md).
+
+| Historia | Disponible ahora | Qué falta para cerrarla |
+| --- | --- | --- |
+| HU-01 · Registro | Alta, validación de campos y retorno al acceso | Revisión de teclado y errores en ambos sistemas |
+| HU-02 · Cuenta | Sesión, perfil y contraseña | Confirmar persistencia y recuperación en los dispositivos |
+| HU-03 · Exploración | Fichas, mapa, esfuerzo, equipo y reporte de datos incorrectos | Aplicar reglas en destino y verificar rutas con y sin altitud |
+| HU-04 · Descargas | Paquete GPX y PMTiles, visor, perfil y equipo local | Verificar integridad y arranque en frío en teléfonos |
+| HU-05 · Enlaces | Compartir ruta publicada y volver tras autenticación | Probar el receptor y el menú nativo de compartir |
+| HU-06 · Recorrer | Guía GPS, alerta de desvío con margen, pausas e historial con periodos | Contrastar medidas y avisos accesibles en campo |
+| HU-07 · Planificar | Importación con altitudes, editor y control de versiones de borradores | Validar pérdida de red y reconexión en dos equipos físicos |
+| HU-08 · Grabar | Grabación, recuperación, GPX y perfil con cortes en las pausas | Medir batería y continuidad en segundo plano con bloqueo |
+| HU-09 · Compartir grabación | GPX privado exportable y enlace cuando la ruta asociada es pública | Verificar adjunto en apps externas de Android e iOS |
+| HU-10 · Administración | Gestión de usuarios y roles, bitácora y bandeja de reportes de rutas | Revisar y desplegar permisos en la base nombrada |
+| HU-11 · Certificar offline | Pruebas de arranque y navegación sin red en entorno controlado | Pendiente la certificación en campo de ambas plataformas |
+| HU-12 · Fotografías | Fotos georreferenciadas locales, galería y recuperación | Prueba física de cámara, permisos, falta de espacio y reinicio |
+| HU-13 · Filtros | Combinación de filtros y comparación de dos resultados | Validar con catálogo amplio y lectores de pantalla |
+
+Las novedades de V2 son la comparación de dos rutas y una primera versión de estadísticas privadas. Las fechas que siguen conservan la evidencia de entregas anteriores. Los requisitos descartados en la planificación oficial se mantienen fuera del alcance de esta entrega.
+
 ## Interfaz, movimiento y accesibilidad · 2026-12-28
 
 Se revisaron los recorridos de las 23 vistas de producto desde la base `2118213`. La [prueba de transiciones](../scripts/qa/README.md#transiciones-y-foco-del-catálogo) mide cada vuelta mediante teclado.
@@ -64,7 +86,7 @@ Se mantienen los porcentajes formales de la matriz hasta contar con la validaci�
 
 ## Primera revisión de interfaz y recorridos · 2026-12-27
 
-[Resultados, cambios y límites](AUDITORIA_E2E.md) · [Visor con 58 estados, 45 comparativas y 43 decisiones](trekkin_user_flow_diagrams_decisiones_e2e_hd_vector.html) · [Regresión pública reproducible](../scripts/qa/README.md)
+[Recorridos actualizados y límites](AUDITORIA_E2E.md) · [Visor con 58 estados, 45 comparativas y 43 decisiones](trekkin_user_flow_diagrams_decisiones_e2e_hd_vector.html) · [Regresión pública reproducible](../scripts/qa/README.md)
 
 | Historias | Evidencia añadida en la rama work |
 | --- | --- |
@@ -83,14 +105,14 @@ La primera revisión cubrió 32 suites y los emuladores de Auth y Firestore. El 
 > **Revisión técnica consolidada 2026-09-17 (MapLibre GL — desbloqueo Android/web).**
 > Regla de validación vigente: **100% solo con matriz Expo Go + web localhost + `/ui-review` sin blockers + OK del usuario**. Todo lo demás declara su % real.
 >
-> **Alcance real consolidado (revisión QA + auditoría 2026-12-25; correcciones P0/P1 verificadas en `npm test` `32/32` y `tsc` 0 errores — pendiente deploy, Emulator, Expo Go y dispositivo físico):**
+> **Corte histórico (revisión QA + auditoría 2026-12-25; correcciones P0/P1 verificadas en `npm test` `32/32` y `tsc` 0 errores — pendiente deploy, Emulator, Expo Go y dispositivo físico):**
 >
 > - **🟢 Sólidas:** HU-01 (90%), HU-02 (85%), HU-07 (85%), HU-10 (90%).
 > - **🟡 Implementadas en código (pendiente deploy / Emulator / Expo Go / dispositivo físico):** HU-03 (75%), HU-04 (55%), HU-05 (75%), HU-06 (60%), HU-08 (60%), HU-09 (60%), HU-12 (70%), HU-13 (75%).
 > - **⏳ Roadmap:** HU-11 (certificar offline en campo, S3 / V2 nativo).
 > - **🔴 RF Won't (sin HU):** RF-24, RF-33, RF-34, RF-35, RF-42, RF-43.
 > - **Por macro-entrega (equivalencia con los 5 sprints de `docs/informe-formal/03-sprints.md`):** Entrega 1 (`S1` → HU-01/02) · Entrega 2 (`S2` HU-03 + `S3` HU-07/08/12/13) · Entrega 3 (`S4` HU-04/06/11 + `S5` HU-05/09/10).
-> - **Regla T9:** ninguna HU puede declararse 100% mientras falten Firebase Emulator, Expo Go UI, dispositivos físicos (`dev-build` para background y **V2** MapLibre Native para modo avión real) y revisión UI completa.
+> - **Regla T9.** La aceptación exige pruebas en emuladores, revisión de interfaz, pruebas en teléfonos físicos y conformidad del equipo. El GPS en segundo plano requiere una compilación nativa.
 > - **Roles vigentes:** `user` y `admin` (sin rol moderador). **HU-09** = compartir ruta recién grabada (RF-36/RF-37).
 
 ---
@@ -440,7 +462,7 @@ No se usa Firestore para chunks de puntos, no se descarga PNG/raster tile a tile
 
 ```bash
 npm run lint   # tsc --noEmit — DEBE quedar en 0 errores
-npm test       # 32/32 suites en src/tests/ (+ smoke Firestore en auth_hu1_hu2.test.ts)
+npm test       # 34 programas TypeScript y una prueba de arranque web sin red
 npx expo-doctor # obligatorio antes de tocar dependencias o permisos nativos
 ```
 

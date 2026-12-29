@@ -69,8 +69,20 @@ login, sujeto a confirmación de criterios `C1'`–`C6'`. Esa propuesta históri
 no se incorporó al DoD vigente: `C4` mantiene el detalle público y `C6` protege
 las acciones de tracking/descarga, no la consulta.
 
-## Siguiente paso
+## Recorrido de comprobación · 28 de diciembre de 2026
 
-Completar Firebase Emulator, validación UI en Expo Go/dispositivo y web local,
-matriz Android/iOS y revisión UI humana. HU-04 packs en
-`docs/plan/offline_maps.md`.
+Fichas, mapa, esfuerzo, equipo y reporte de datos incorrectos.
+
+1. Buscar dos rutas públicas y abrir una ficha. Revisar la estimación de esfuerzo, personalizar el equipo y regresar sin perder la posición del catálogo.
+2. Enviar un aviso de acceso con sesión iniciada y verificar su aparición en la bandeja de administración. El cambio de estado del aviso deja la ficha intacta.
+
+## Evidencia técnica
+
+- La pantalla [`RouteDetailView.tsx`](../../src/presentation/views/explore/RouteDetailView.tsx) forma parte del recorrido.
+- Caso de uso relacionado en [`RouteDetailSupport.usecase.ts`](../../src/core/application/explore/RouteDetailSupport.usecase.ts).
+- Prueba automatizada en [`route_detail_online_hu3.test.ts`](../../src/tests/route_detail_online_hu3.test.ts).
+- El guion [`field_features.py`](../../scripts/qa/field_features.py) cubre parte del recorrido en navegador.
+
+## Pendiente de aceptación
+
+Aplicar reglas en destino y verificar rutas con y sin altitud. La revisión del equipo y la matriz física siguen abiertas. Ver [evidencia de campo](../VALIDACION_CAMPO.md), [alcance de la entrega](../CAMPO_V11.md) y [guiones de prueba](../../scripts/qa/README.md).

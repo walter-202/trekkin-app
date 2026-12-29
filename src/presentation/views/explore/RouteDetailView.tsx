@@ -1,3 +1,6 @@
+import { ReportRoute } from "./ReportRoute";
+import { TrailProfile } from "../../components/field/TrailProfile";
+import { PackingList } from "../../components/field/PackingList";
 import { RouteImage } from "./RouteArtwork";
 import { supportsOfflineFiles } from "../../../infrastructure/persistence/tileCacheDB";
 import React, { useEffect, useMemo, useState } from "react";
@@ -320,6 +323,13 @@ function RouteDetail({
 
   const narrativeBlock = (
     <View style={s.narrative}>
+      <PackingList id={route.id} route={route} />
+      <TrailProfile
+        distance={route.distanceKm}
+        gain={route.elevationGainM}
+        minutes={route.durationMinutes}
+        points={record && !stale ? record.trail : (route.waypoints ?? [])}
+      />
       <View style={s.sectionBlock}>
         <Text accessibilityRole="header" style={s.section}>
           Itinerario
@@ -339,6 +349,11 @@ function RouteDetail({
           </View>
         </View>
         <CheckpointTimeline checkpoints={route.checkpoints} />
+        <ReportRoute
+          routeId={route.id}
+          title={route.title}
+          login={isAuthenticated ? undefined : login}
+        />
       </View>
     </View>
   );

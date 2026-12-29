@@ -1,3 +1,4 @@
+import { PersonalStats } from "./PersonalStats";
 import React, { useEffect } from "react";
 import { ActionSurface, Button, EmptyState } from "../../components/ui";
 import {
@@ -99,20 +100,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           data={activities}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
-          ListHeaderComponent={
-            <View style={styles.summary}>
-              <Text style={styles.summaryTitle}>
-                {activities.length}{" "}
-                {activities.length === 1 ? "recorrido" : "recorridos"}
-              </Text>
-              <Text style={styles.distance}>
-                {formatKm(
-                  activities.reduce((sum, a) => sum + a.distanceCoveredKm, 0),
-                )}{" "}
-                en total
-              </Text>
-            </View>
-          }
+          ListHeaderComponent={<PersonalStats records={activities} uid={uid ?? ""} />}
           renderItem={({ item }) => {
             const completed = item.status === "completed";
             return (
@@ -229,27 +217,6 @@ const styles = StyleSheet.create({
   },
   columns: { columnGap: "2%" },
   half: { width: "49%" },
-  summary: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 6,
-    paddingVertical: 4,
-    paddingHorizontal: 2,
-  },
-  summaryTitle: {
-    color: AndeanTheme.colors.ink,
-    fontSize: 16,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  distance: {
-    color: AndeanTheme.colors.successText,
-    fontSize: 13,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
   stat: { flexDirection: "row", gap: 5, alignItems: "center", paddingRight: 6 },
   card: {
     flexGrow: 1,

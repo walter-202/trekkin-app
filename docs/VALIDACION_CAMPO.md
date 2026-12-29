@@ -1,5 +1,26 @@
 # Trekkin Bolivia · Mapas, GPS, cámara y sincronización
 
+## Hoja de pruebas de V1.1 · 28 de diciembre de 2026
+
+Base de trabajo `8f3335c`. Cuentas ficticias y emuladores de Auth, Firestore y Storage. Las coordenadas, alturas y horas de la prueba son sintéticas. Las velocidades de las capturas reflejan la reproducción acelerada. En las pruebas de interfaz se limitaron las solicitudes a recursos locales. Por eso se ven imágenes de reserva y áreas de mapa online sin fondo. La verificación de cobertura del mapa local se hizo por separado en la ruta descargada de Obrajes.
+
+| Evidencia | Resultado comprobado |
+| --- | --- |
+| Chromium, 390 × 844 | Comparar dos rutas, guardar la lista de nieve y campamento, recuperar su casilla marcada, validar y enviar un reporte y cerrarlo como administrador. |
+| WebKit, 320 × 640 | El mismo flujo de comparación, equipo, reportes, edición simultánea e historial se completó sin desplazamiento horizontal de la página. La copia de QA usó sondeo largo para Firestore. |
+| Perfil en el editor | Un GPX de 10 puntos y 2 km conservó su intervalo de 3420 a 3480 m al abrirlo en otra sesión. |
+| Conflictos de planificación | Se comprobaron dos colisiones. La primera produjo un segundo borrador privado. En la segunda se descartó el cambio local con confirmación y se recuperó la edición del otro navegador. |
+| Entrega del trazado | Tras grabar y solicitar revisión desde Chromium, una sesión independiente encontró la copia entre los borradores y confirmó que el original ya no era editable. |
+| Equipo e historial | Se comprobaron la recuperación de una marca tras volver a la ficha y los controles para todo el historial, 7 y 30 días. La suite de dominio cubre cuentas distintas y periodos anteriores. |
+| Modo sin conexión en Chromium | Arranque con el navegador sin red, mapa local con zoom y arrastre, desvío simulado de 145 m y retirada del aviso al regresar. Se exportaron ocho posiciones y se comprobó una sola subida de GPX al emulador al recuperar la red. |
+| Regresión | Catálogo en 320, 390 y 1280 px, acceso por enlace, recuperación de dos tramos y reexportación idéntica del GPX. En cinco escenarios por motor, Chromium y WebKit restauraron el foco y la posición de la lista con una diferencia de 0 px en las diez pruebas. |
+
+[Cómo repetir las pruebas](../scripts/qa/README.md) · [Alcance y límites](CAMPO_V11.md). El uso con la pantalla bloqueada, la precisión real del GPS, la batería y la cámara siguen pendientes de aceptación en dispositivos físicos.
+
+La comprobación estática de TypeScript, los 35 comandos encadenados por `npm test` y los 20 controles de Expo Doctor terminaron correctamente. Expo exportó los paquetes JavaScript de iOS, Android y web. Para instalar en dispositivos físicos sigue haciendo falta una compilación firmada.
+
+## Antecedentes del 27 de diciembre
+
 Revisión del 27 de diciembre de 2026 sobre la rama `work`. Pruebas en Chromium 156, con perfiles temporales y datos ficticios. La interfaz móvil se probó en una ventana de 390 × 844 con escala 2. Auth, Firestore y Storage corrieron en emuladores locales. La ubicación y la cámara se simularon. No se publicó una versión ni se modificó el servicio de producción.
 
 ## Qué se comprobó

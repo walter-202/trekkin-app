@@ -1,9 +1,11 @@
+import { assertDraftRevision } from "../../core/domain/draftVersion";
 import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
-  setDoc,
+  runTransaction,
   updateDoc,
   deleteField,
   deleteDoc,
@@ -144,22 +146,29 @@ export const routeService = {
 
   // ---------- HU-07: borradores de planificación ----------
 
-  /**
-   * Crea (o reemplaza por id) un borrador de ruta en Firestore.
-   */
   async createDraft(route: RouteModel): Promise<void> {
-    const docPath = `${ROUTES_COLLECTION}/${route.id}`;
-    try {
-      const docRef = doc(db, ROUTES_COLLECTION, route.id);
-      await setDoc(docRef, stripUndefined(route) as RouteModel);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, docPath);
-    }
+    const ref = doc(db, ROUTES_COLLECTION, route.id);
+    await runTransaction(
+      db,
+      async (tx) => {
+        const snapshot = await tx.get(ref);
+        assertDraftRevision(
+          snapshot.exists() ? (snapshot.data() as RouteModel) : null,
+          route.creatorId,
+          null,
+        );
+        tx.set(ref, stripUndefined(route) as RouteModel);
+      },
+      { maxAttempts: 2 },
+    );
   },
 
-  /**
-   * Obtiene una ruta por su id.
-   */
+  /** Explicit conflict resolution requires a current server response. */
+  async getLatestDraft(id: string): Promise<RouteModel | null> {
+    const snapshot = await getDocFromServer(doc(db, ROUTES_COLLECTION, id));
+    return snapshot.exists() ? (snapshot.data() as RouteModel) : null;
+  },
+
   async getRoute(id: string): Promise<RouteModel | null> {
     const docPath = `${ROUTES_COLLECTION}/${id}`;
     try {
@@ -193,25 +202,30 @@ export const routeService = {
     }
   },
 
-  /**
-   * Actualiza campos de un borrador existente (solo creador, según reglas).
-   */
-  async updateRoute(id: string, updates: Partial<RouteModel>): Promise<void> {
-    const docPath = `${ROUTES_COLLECTION}/${id}`;
-    try {
-      const clean = stripUndefined(updates) as Record<string, unknown>;
-      if (Object.keys(clean).length === 0) return;
-      const docRef = doc(db, ROUTES_COLLECTION, id);
-      await updateDoc(docRef, clean);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, docPath);
-    }
+  /** Retry reads the latest revision. A concurrent edit requires a user choice. */
+  async updateDraft(
+    id: string,
+    uid: string,
+    expected: number,
+    updates: Partial<RouteModel>,
+  ): Promise<void> {
+    const ref = doc(db, ROUTES_COLLECTION, id);
+    await runTransaction(
+      db,
+      async (tx) => {
+        const snapshot = await tx.get(ref);
+        assertDraftRevision(
+          snapshot.exists() ? (snapshot.data() as RouteModel) : null,
+          uid,
+          expected,
+        );
+        tx.update(ref, stripUndefined(updates) as DocumentData);
+      },
+      { maxAttempts: 2 },
+    );
   },
 
-  /**
-   * Admin-only publication boundary. Only Firestore metadata is written;
-   * GPX/PMTiles bytes must already exist at their validated Storage paths.
-   */
+  /** Admin publication expects both artifacts to exist at the validated Storage paths. */
   async publishRoute(
     id: string,
     artifacts: RoutePublicationArtifacts,

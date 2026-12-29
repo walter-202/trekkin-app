@@ -41,7 +41,9 @@ export function PlanImport({ onImported }: { onImported: () => void }) {
         setError('El archivo contiene varios tramos. Importa un solo tramo continuo.');
         return;
       }
-      const points = waypoints.map(({ lat, lng }) => CoordinatesSchema.parse({ lat, lng }));
+      const points = waypoints.map(({ lat, lng, altitude }) =>
+        CoordinatesSchema.parse({ lat, lng, ...(altitude != null && { altitude }) })
+      );
       // No sobrescribir otro borrador ni un trazado editado mientras se leía el archivo.
       const { plan, setPlanMeta } = usePlanStore.getState();
       if (!plan || plan !== before || plan.startPoint || plan.endPoint || plan.waypoints.length)

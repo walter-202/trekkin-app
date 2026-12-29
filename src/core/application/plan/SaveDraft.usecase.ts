@@ -46,14 +46,12 @@ export async function SaveDraftUseCase(
     description: 'Planificación de nueva ruta (HU-07)',
     region: '',
     startPoint: {
+      ...parsed.start,
       name: parsed.start.name ?? 'Inicio provisional',
-      lat: parsed.start.lat,
-      lng: parsed.start.lng,
     },
     endPoint: {
+      ...parsed.end,
       name: parsed.end.name ?? 'Destino provisional',
-      lat: parsed.end.lat,
-      lng: parsed.end.lng,
     },
     distanceKm: 0,
     durationMinutes: 0,

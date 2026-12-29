@@ -254,6 +254,8 @@ La V1 se considera validada cuando puede demostrarse de extremo a extremo lo sig
 
 ## **11\. Requisitos descartados o postergados para la primera versión**
 
+> **Actualización de implementación del 28 de diciembre de 2026.** Esta sección conserva el plan original de V1. Consulta [Funciones de campo y avances de V2](CAMPO_V11.md) para ver el avance de RF-38 a RF-40, los perfiles de elevación, los reportes, los conflictos de borradores y las estadísticas. El estado de aceptación por historia está en [USER_STORIES.md](USER_STORIES.md).
+
 Con el objetivo de mantener una primera versión funcional, estable y realista, se postergan aquellas funcionalidades que requieren mayor complejidad técnica, fuentes externas de información o pruebas adicionales en campo.
 
 * **Alertas automáticas por desvío de ruta — SHOULD / V1.1:** Se postergó debido a que requieren calcular continuamente la distancia entre la posición GPS del usuario y el trazado de la ruta, definir márgenes de tolerancia y manejar posibles errores de precisión del GPS. Además, necesitan pruebas reales en campo antes de considerarse confiables.  

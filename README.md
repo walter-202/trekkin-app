@@ -1,61 +1,47 @@
-# trekkin-app
+# Trekkin Bolivia
 
-Proyecto Expo SDK 57 con **Clean Architecture** — módulos HU-01…HU-08, HU-10, HU-12 y HU-13
-implementados en código (ninguna HU al 100% sin matriz física + `/ui-review`; ver
-`docs/USER_STORIES.md`). HU-09 = compartir ruta recién grabada (RF-36/RF-37, sin rol moderador).
+Aplicación de senderismo para explorar rutas, descargar mapas, planificar salidas y registrar recorridos GPS en Android, iOS y web. Usa Expo SDK 58, React Native 0.88, TypeScript, Zustand y Firebase.
 
-## Inicio rápido
+**Estado de producto** · [V1.1 y primeras funciones de V2](docs/CAMPO_V11.md) · [13 historias de usuario](docs/USER_STORIES.md) · [Fichas de prueba](docs/hu/README.md) · [Diagramas de flujo](docs/AUDITORIA_E2E.md) · [Pendientes priorizados](docs/BACKLOG.md)
 
-```bash
-npm install
-npx expo start --lan        # Expo Go (misma WiFi) / http://localhost:8081 (web)
+La versión binaria declarada sigue siendo 1.0.1. V1.1 identifica el trabajo de producto de esta rama. Las compilaciones anteriores no incorporan estos cambios.
+
+## Probar la app
+
+Con Node y npm compatibles con Expo SDK 58, instala las versiones fijadas en el repositorio.
+
+```sh
+npm ci
+npm run web
 ```
 
-## Estructura
+Para Metro en la red local usa `npx expo start --lan`. Para probar el arranque web sin conexión ejecuta `npm run export:web`, sirve `dist/` desde la raíz en localhost o HTTPS, entra una vez con red y descarga una ruta compatible. La prueba de GPS con la pantalla bloqueada requiere una compilación nativa y permisos del sistema. Consulta la [guía para iPhone](docs/IPHONE.md) y la [matriz nativa](docs/VALIDACION_NATIVA.md).
 
-- `src/core/` — dominio puro + **50** casos de uso (`activity, admin, auth, explore, offline, plan, route, share`)
-- `src/infrastructure/` — Firebase, `AuthContext`, servicios Firestore/Storage, `location`, `media`, `map`, `share`, `persistence`
-- `src/presentation/` — `views/{activity,auth,downloads,explore,profile,record,_template}` (`HomeView.tsx` eliminado), `components/{layout,map,nav,plan,ui}`, `theme.ts` (`AndeanTheme` + `mapPalette`, 0 hex fuera de `theme.ts`)
-- `docs/` — `ARCHITECTURE.md`, `BACKLOG.md`, `DATABASE.md`, `DESIGN_RULES.md`, `MODULE_GUIDE.md`, `USER_STORIES.md`
-- `firestore.rules` y `storage.rules` — seguridad `users/routes/activities/reviews/accountLogs` + artefactos Storage
+| Para probar | Entra en |
+| --- | --- |
+| Contrastar dos salidas | Explorar → Comparar → elige dos rutas → Ver A o Ver B |
+| Preparar la mochila | Detalle de ruta → Equipo recomendado → terreno y noche |
+| Ver el relieve antes de caminar | Planificar → Crear nueva ruta → Importar GPX, KML o CSV con altitudes |
+| Consultar avances | Historial → Mi progreso → Todo, 7 días o 30 días |
+| Notificar un dato incorrecto | Detalle → Reportar información incorrecta, con sesión iniciada |
+| Revisar avisos | Gestión de usuarios → Reportes de rutas, con una cuenta administradora |
 
-## Crear un módulo nuevo
+## Datos y puesta en servicio
 
-1. Lee `docs/MODULE_GUIDE.md`.
-2. Copia `src/presentation/views/_template/` a `src/presentation/views/<modulo>/`.
-3. Implementa en orden: dominio → schemas → use cases → servicio → vista → `App.tsx`.
+`src/infrastructure/firebase/config.ts` usa el proyecto de `firebase-applet-config.json` y una base Firestore con nombre. Antes de activar esta versión, revisa y prueba [el contrato de datos](docs/DATABASE.md) y las reglas de `firestore.rules` en el entorno de destino. Los borradores transaccionales, la altitud de los extremos y los reportes necesitan las reglas actualizadas. Las pruebas locales usan cuentas ficticias y emuladores. Ejecuta las semillas solo en un entorno de pruebas identificado, con las claves configuradas mediante variables de entorno.
 
-## Comandos
+Los paquetes offline contienen GPX y PMTiles. El GPX de una actividad se sincroniza con Storage privado. Las fotos de las paradas y las listas de equipo se conservan en el dispositivo. Un enlace público requiere una ruta publicada.
 
-```bash
-npm install     # Instala dependencias del proyecto
-npm test        # Ejecuta las 32/32 suites en src/tests/ (+ smoke Firestore en vivo en auth_hu1_hu2.test.ts)
-npm run lint    # Verificación estricta de TypeScript (0 errores)
-npm start       # Inicia Metro Bundler para Expo Go
+## Desarrollo y verificación
+
+```sh
+npm run lint
+npm test
+npx expo-doctor
 ```
 
-## Configuración Firebase & Firestore
+`npm test` encadena 34 programas TypeScript y la prueba del arranque web sin red. Incluye una comprobación de conectividad con Firestore. Para los recorridos completos, consulta [QA web y emuladores](scripts/qa/README.md), [campo](docs/VALIDACION_CAMPO.md) y [GPS en segundo plano](docs/BACKGROUND_GPS.md).
 
-El proyecto se encuentra configurado con Firebase y Cloud Firestore (`ai-studio-trekkingbolivia-1ecbcee3-c0a9-40f1-afd9-79c9d37c0926`):
-- `firebase-applet-config.json`: credenciales del proyecto preconfiguradas.
-- `src/infrastructure/firebase/config.ts`: inicialización con persistencia nativa en `AsyncStorage`.
-- `firestore.rules` y `storage.rules`: reglas activas para `users`, `routes`, `activities`, `reviews`, `accountLogs` y objetos Storage (base nombrada alineada en código; pendiente deploy a Firebase).
-
-## Deploy, seeds y V2 dev-build (Windows PowerShell)
-
-> Diagnóstico de entorno host actual (solo lectura): `node v26.8.2`, `npm 11.19.1`; faltan `firebase`, `java`, `eas`, `adb` y `pmtiles`. `npx expo-doctor`: **21/21** (paquetes Expo SDK 57 alineados con `npx expo install --fix`).
-
-```powershell
-# 1. Reglas e índices (proyecto gen-lang-client-0923763848)
-npm install -g firebase-tools; firebase login
-firebase deploy --only firestore,storage --project gen-lang-client-0923763848
-
-# 2. Seeds QA (sin passwords hardcodeadas)
-$env:SEED_TEST_PASSWORD = "<tu-clave-qa>"; npm run seed:test
-$env:SEED_PASSWORD = "<clave-admin-owner>"; npm run seed:routes
-
-# 3. V2 dev-build (EAS cloud recomendado sin JDK/Android SDK local)
-npm install -g eas-cli; eas login
-eas build --profile development --platform android
-```
-- Ejecuta `npm test` para verificar la conectividad con Firestore y la validez de los casos de uso de autenticación.
+- [Arquitectura](docs/ARCHITECTURE.md) y [guía de módulos](docs/MODULE_GUIDE.md). El dominio y los casos de uso están en `src/core/`, las integraciones en `src/infrastructure/` y las vistas en `src/presentation/`.
+- [Reglas de diseño](docs/DESIGN_RULES.md). Los controles compartidos están en `components/ui` y los de preparación y métricas en `components/field`, dentro de presentación.
+- [Modelo de datos](docs/DATABASE.md). Las reglas de Firestore y Storage se mantienen por separado. Los scripts `seed:test` y `seed:routes` requieren `SEED_TEST_PASSWORD` y `SEED_PASSWORD` respectivamente.

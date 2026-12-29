@@ -1,3 +1,4 @@
+import { ReportInbox } from "./ReportInbox";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Button, EmptyState } from "../../components/ui";
 import {
@@ -223,6 +224,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View style={styles.controls}>
+            <ReportInbox key={currentUser?.uid} />
             {error ? (
               <View style={styles.errorRow}>
                 <Banner tone="error" message={error} />

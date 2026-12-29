@@ -331,7 +331,7 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
   const planDisk = new Map<string, string>();
   const mockStorage = {
     getItem: async (k: string) => planDisk.get(k) ?? null,
-    setItem: async (k: string, v: string) => { planDisk.set(k, v); },
+    setItemStrict: async (k: string, v: string) => { planDisk.set(k, v); },
     removeItem: async (k: string) => { planDisk.delete(k); },
   };
   require.cache[require.resolve('../infrastructure/persistence/storage')] = {
@@ -353,7 +353,7 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
     plan: makePlan({
       waypoints: [
         { lat: -16.51, lng: -68.11 },
-        { lat: -16.52, lng: -68.12 },
+        { lat: -16.52, lng: -68.12, altitude: 3200 },
         { lat: -16.53, lng: -68.13 },
       ],
     }),
@@ -366,11 +366,14 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
   const afterUndo = usePlanStore.getState().plan?.waypoints.length ?? -1;
   usePlanStore.getState().clearWaypoints();
   const afterClear = usePlanStore.getState().plan?.waypoints.length ?? -1;
+  // Wait for the asynchronous write queue to drain before inspecting the mock disk.
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
   const persistedClear = JSON.parse(planDisk.get('trekking_plan_autosave')!) as RoutePlan;
   recordTest(
     'BK-041: usePlanStore soporta undoLastWaypoint, clearWaypoints y moveWaypoint con autosave',
     moved?.lat === -16.525 &&
       moved?.lng === -68.125 &&
+      moved.altitude === undefined &&
       afterInvalidMove?.lat === -16.525 &&
       afterUndo === 2 &&
       afterClear === 0 &&

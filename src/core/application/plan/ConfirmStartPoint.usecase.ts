@@ -1,3 +1,4 @@
+import { nextDraftRevision } from '../../domain/draftVersion';
 import { ConfirmStartPointSchema } from '../../domain/plan.schemas';
 import type { PlannedPoint, RoutePlan } from '../../domain/plan';
 import type { RouteModel } from '../../domain/types';
@@ -23,20 +24,20 @@ export async function ConfirmStartPointUseCase(
     ...args.plan,
     startPoint: parsed.start,
     startPointConfirmed: true,
-    updatedAt: Date.now(),
+    updatedAt: nextDraftRevision(args.plan),
   };
 
   if (updated.id) {
     await ports.updateDraft(updated.id, {
       startPoint: {
+        ...parsed.start,
         name: parsed.start.name ?? 'Inicio confirmado',
-        lat: parsed.start.lat,
-        lng: parsed.start.lng,
       },
       updatedAt: updated.updatedAt,
     });
   }
 
+  if (updated.id) updated.remoteUpdatedAt = updated.updatedAt;
   await ports.saveLocalPlan(updated);
   return updated;
 }

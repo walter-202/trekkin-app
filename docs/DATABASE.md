@@ -16,6 +16,7 @@ Fuente de verdad triple: `src/core/domain/types.ts` (tipos) + `firestore.rules`
 users 1 ─── * routes       (routes.creatorId → users.uid)
 users 1 ─── * activities   (activities.userId → users.uid)
 routes 1 ── * activities   (activities.routeId → routes.id)
+routes 1 ── * routeReports (routeId → routes.id, reporterId y closedBy → users.uid)
 routes 1 ── * reviews      (reviews.routeId → routes.id, solo admin)
 users 1 ─── * accountLogs  (userId, actorId → users.uid, solo admin, inmutable)
 ```
@@ -64,7 +65,7 @@ Actualizar dueño: solo `displayName, username, avatarUrl, summitsCount, gpsAccu
 | `distanceKm` | number | ✅ | ≥ 0. |
 | `description` | string | — | ≤ 5000. |
 | `region` | string | — | ≤ 150. |
-| `startPoint` / `endPoint` | map | — | `{name, lat, lng}` (validado en `firestore.rules`, `BK-031`). |
+| `startPoint` / `endPoint` | map | — | `{name, lat, lng, altitude?}` (validado en `firestore.rules`, `BK-031`). |
 | `durationMinutes` | number | — | ≥ 0. |
 | `elevationGainM` | number | — | Opcional ≥ 0 (validado en `firestore.rules`, `BK-031`). |
 | `modality` | enum | — | `solo` \| `acompañado`. |
@@ -90,6 +91,42 @@ Actualizar = dueño (mismos `id`/`creatorId`, keys permitidas) o admin. Borrar =
 Índices compuestos (`firestore.indexes.json` — pendiente deploy a Firestore):
 - `creatorId ASC + status ASC + updatedAt DESC` (usado por `DraftsView`).
 - `status ASC + createdAt DESC + __name__ ASC` (usado por `routeService.ts:63-74` para catálogo publicado; **ya incluido en `firestore.indexes.json`**, `BK-061` corregido en código).
+
+## Borradores con edición simultánea · HU-07
+
+El documento remoto sigue usando `routes/{id}`, `status = draft`, `creatorId` y `updatedAt` numérico en milisegundos. La copia local guarda `remoteUpdatedAt` como revisión confirmada. Ese campo es exclusivo del dispositivo, al igual que `hasEdits`, `pendingCreate` y la confirmación del punto de partida.
+
+- El alta lee por transacción la ausencia del ID generado. La regla de lectura de un documento inexistente solo se aplica a cuentas autenticadas e identificadores de borrador con el patrón generado por la app. La lectura de documentos existentes mantiene su comprobación de acceso.
+- Antes de actualizar un plan, confirmar el inicio, marcarlo listo o enviar un trazado a revisión, la transacción comprueba el propietario, el estado y la revisión. Ante una edición concurrente se detiene la escritura. El editor ofrece duplicar con otro ID o recuperar la versión actual del servidor. La copia exige confirmar nuevamente el inicio.
+- En los clientes actualizados, el nuevo valor de revisión supera al confirmado aunque el reloj local vaya atrasado. Es un mecanismo de concurrencia de la aplicación, no un bloqueo de clientes antiguos. Los borradores antiguos sin revisión confirmada siguen admitiendo lectura y pueden requerir resolver una discrepancia en el siguiente guardado.
+- Las alturas de inicio, fin y puntos intermedios son opcionales en metros. La lista de equipo usa una clave local con la cuenta y el ID de ruta. El progreso se calcula sobre el historial disponible. Ninguna de estas dos funciones crea una colección.
+
+## `routeReports/{reportId}` · HU-03 y HU-10
+
+Entrada validada en `src/core/domain/routeReport.ts`. El servicio `src/infrastructure/database/routeReports.ts` usa un ID automático y transacciones. Es una bandeja privada de avisos sobre fichas publicadas. Es independiente de `reviews` y de la aprobación editorial de rutas.
+
+| Campo | Formato y origen |
+| --- | --- |
+| `routeId`, `title` | ID de la ruta publicada y título leídos al crear el aviso |
+| `reporterId` | UID autenticado del remitente con cuenta activa |
+| `kind` | `trail`, `access`, `details` u `other` |
+| `note` | Texto recortado de 6 a 500 caracteres, sin adjuntos |
+| `status`, `createdAt` | Estado inicial `open` y hora del servidor |
+| `closedBy`, `closedAt` | Se incorporan al pasar a `closed`, con el UID administrador y la hora del servidor |
+
+Solo una cuenta administradora activa puede consultar reportes y cerrar uno abierto. El cierre conserva el contenido del aviso. La bandeja consulta hasta 25 abiertos y vuelve a consultar tras cada cierre. La aplicación no realiza borrados ni modifica el documento de la ruta al revisar el aviso.
+
+### Activación en el entorno de destino
+
+Se comprobó el flujo en el emulador local. Las reglas de esta rama son un prototipo pendiente de revisión y despliegue. Verificar el acceso por rol en un entorno de prueba con la base nombrada antes de distribuir el cliente, incluyendo la creación de borradores con altitud, los avisos y el acceso al GPX privado en Storage. No se necesitan cambios retroactivos en rutas sin altitud.
+
+
+<details>
+<summary>Nota de revisión de las reglas de Firestore</summary>
+
+I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure for reports on published routes by checking the sender, restricting reads and closures to active administrators, and preserving the original report. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.
+
+</details>
 
 ## `activities/{activityId}` — historial GPS (HU-06)
 

@@ -1,3 +1,4 @@
+import { nextDraftRevision } from '../../domain/draftVersion';
 import type { RouteModel } from '../../domain/types';
 import type { RoutePlan } from '../../domain/plan';
 
@@ -27,12 +28,17 @@ export async function MarkReadyForGpsUseCase(
     throw new Error('Debes confirmar el punto inicial real antes de preparar la grabación.');
   }
 
-  const updated: RoutePlan = { ...plan, status: 'ready_for_gps', updatedAt: Date.now() };
+  const updated: RoutePlan = {
+    ...plan,
+    status: 'ready_for_gps',
+    updatedAt: nextDraftRevision(plan),
+  };
 
   if (updated.id) {
     await ports.updateDraft(updated.id, { updatedAt: updated.updatedAt });
   }
 
+  if (updated.id) updated.remoteUpdatedAt = updated.updatedAt;
   await ports.saveLocalPlan(updated);
   return updated;
 }

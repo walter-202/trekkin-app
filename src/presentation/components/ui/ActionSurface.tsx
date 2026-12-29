@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   type PressableProps,
@@ -67,6 +68,13 @@ export function ActionSurface({
   const card = feedbackMode === "card";
   return (
     <Target
+      // React Native Web maps individual ARIA attributes, not accessibilityState.
+      {...(Platform.OS === "web" && {
+        "aria-checked": rest.accessibilityState?.checked,
+        "aria-expanded": rest.accessibilityState?.expanded,
+        "aria-selected": rest.accessibilityState?.selected,
+        "aria-busy": rest.accessibilityState?.busy,
+      })}
       {...rest}
       disabled={disabled}
       onFocus={(e) => {

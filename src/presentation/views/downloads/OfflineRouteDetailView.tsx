@@ -1,3 +1,5 @@
+import { TrailProfile } from "../../components/field/TrailProfile";
+import { PackingList } from "../../components/field/PackingList";
 import { RouteOverview } from "../explore/RouteOverview";
 import { CheckpointTimeline } from "../explore/CheckpointTimeline";
 import { difficultyLabels } from "../explore/RouteCard";
@@ -227,6 +229,13 @@ export const OfflineRouteDetailView: React.FC<OfflineRouteDetailViewProps> = ({
 
   const narrativeBlock = (
     <View style={styles.narrative}>
+      <PackingList id={record.routeId} route={record} />
+      <TrailProfile
+        distance={record.distanceKm}
+        gain={record.elevationGainM}
+        minutes={record.durationMinutes}
+        points={record.trail}
+      />
       <View style={styles.sectionBlock}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>
           Itinerario
