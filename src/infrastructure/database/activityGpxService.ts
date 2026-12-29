@@ -11,6 +11,7 @@ import type {
   ActivityGpxUploadReceipt,
 } from "../../core/application/activity/activityGpx";
 import { storage } from "../firebase/config";
+import { activityGpxBody } from "./activityGpxBody";
 
 /** Firebase Storage adapter for private activity GPX artifacts. Errors propagate so callers keep local copies for retry. */
 export const activityGpxService: ActivityGpxStoragePort = {
@@ -18,11 +19,7 @@ export const activityGpxService: ActivityGpxStoragePort = {
     input: ActivityGpxUploadInput,
   ): Promise<ActivityGpxUploadReceipt> {
     const objectRef = ref(storage, input.path);
-    const bytes =
-      typeof input.data === "string"
-        ? new TextEncoder().encode(input.data)
-        : input.data;
-    const { metadata } = await uploadBytes(objectRef, bytes, {
+    const { metadata } = await uploadBytes(objectRef, activityGpxBody(input), {
       contentType: input.mimeType,
       contentDisposition: `attachment; filename="${input.fileName}"`,
     });

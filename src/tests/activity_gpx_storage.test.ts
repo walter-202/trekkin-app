@@ -10,6 +10,8 @@ import {
   type ActivityGpxStoragePort,
 } from "../core/application/activity/activityGpx";
 import type { ActivityGpxMetadata } from "../core/domain/types";
+import { activityGpxBody as webBody } from "../infrastructure/database/activityGpxBody";
+import { activityGpxBody as nativeBody } from "../infrastructure/database/activityGpxBody.native";
 import { stripUndefined } from "../infrastructure/database/sanitizeDoc";
 
 class FakeStorage implements ActivityGpxStoragePort {
@@ -213,6 +215,40 @@ async function main() {
   );
   assert.equal(unicode.metadata.byteSize, 13);
   assert.equal(unicode.metadata.status, "uploaded");
+
+  // Native Firebase builds a multipart Blob. RN rejects typed arrays as Blob parts.
+  const xml = "\uFEFF<gpx><name>Montaña 🏔️</name></gpx>\n";
+  const encoded = new TextEncoder().encode(xml);
+  for (const content of [xml, encoded]) {
+    const synced = await SyncActivityGpxUseCase(
+      { ...payload, content },
+      {
+        ...ports(async () => {}),
+        upload: async (input) => {
+          assert.equal(input.data, content);
+          assert.deepEqual(webBody(input), encoded);
+          const blob = nativeBody(input);
+          assert.ok(blob instanceof Blob);
+          assert.equal(blob.type, "application/gpx+xml");
+          assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), encoded);
+          return { byteSize: blob.size };
+        },
+      },
+    );
+    assert.ifError(synced.error);
+    assert.equal(synced.metadata.status, "uploaded");
+    assert.equal(synced.metadata.byteSize, encoded.byteLength);
+  }
+
+  const malformed = await SyncActivityGpxUseCase(
+    { ...payload, content: new Uint8Array([0xc3, 0x28]) },
+    {
+      ...ports(async () => {}),
+      upload: async (input) => ({ byteSize: nativeBody(input).size }),
+    },
+  );
+  assert.ok(malformed.error instanceof TypeError);
+  assert.equal(malformed.metadata.status, "failed");
   const adapterSource = readFileSync(
     resolve(__dirname, "../infrastructure/database/activityGpxService.ts"),
     "utf8",

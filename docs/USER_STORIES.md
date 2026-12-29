@@ -22,6 +22,21 @@ Corte del 28 de diciembre de 2026. La siguiente tabla resume lo disponible en c�
 
 Las novedades de V2 son la comparación de dos rutas y una primera versión de estadísticas privadas. Las fechas que siguen conservan la evidencia de entregas anteriores. Los requisitos descartados en la planificación oficial se mantienen fuera del alcance de esta entrega.
 
+## Validación móvil de Obrajes · 2026-12-29
+
+Se utilizó la base `529476d` con usuarios ficticios en Firebase Emulator Suite. El primer APK de QA se instaló en un emulador Android 11 x86_64. Se conservan los porcentajes de aceptación hasta la verificación en dispositivos físicos.
+
+| Historia | Resultado observado |
+| --- | --- |
+| HU-04, HU-11 | Tras descargar el paquete se retiraron los reenvíos ADB. Con modo avión activo, wifi apagado y sin red predeterminada se cerró el proceso y se volvió a abrir. Descargas conservó el GPX y el mapa vectorial. Funcionaron zoom a 2×, desplazamiento y centrado. |
+| HU-06, HU-08 | La actividad terminó con 26 puntos simulados. El GPX exportado contiene las ocho coordenadas de la prueba de bloqueo. Siete tienen marca de tiempo dentro de los 53,87 segundos entre las comprobaciones de pantalla apagada, incluidas las seis posiciones interiores. El servicio se detuvo al finalizar. |
+| HU-12 | Se otorgaron permisos desde la interfaz del sistema y se confirmó una captura con la cámara virtual. El formulario conservó la parada y su foto. El GPX solo exporta el trazado. |
+| HU-06, HU-08, HU-09 | Al reconectar, Firestore recibió el resumen y falló la subida del GPX. El SDK de Storage incorpora el archivo a un cuerpo multipart. React Native 0.88 rechaza un `Uint8Array` como parte de un `Blob`. El adaptador nativo entrega un `Blob` de texto UTF-8 y la web mantiene los bytes. Se conserva el control del tamaño recibido y el reintento local. |
+
+**Comprobación tras la corrección.** Se actualizó el APK de QA conservando la sesión y la cola de reintentos. Solo cambió el paquete de JavaScript de la aplicación. Al abrir el historial, el mismo documento pasó de `failed` a `uploaded` con `isSynced=true`. El archivo privado en Storage local coincidió byte por byte con los 4.341 bytes exportados antes del ajuste. Dos sesiones nuevas de WebKit recuperaron los 26 puntos, sus elevaciones y sus tiempos. Al volver a exportar desde el navegador, solo cambió el formato de fecha y hora en la descripción. La foto sigue siendo local.
+
+Para repetir el contraste de bloqueo utiliza [el procedimiento de QA](../scripts/qa/README.md) y el GPX exportado de la misma actividad. Las pruebas de WebKit con perfil de iPhone 14 verificaron la aplicación web en Linux. Quedan pendientes la ejecución nativa en iOS, las mediciones de campo con hardware real y la comprobación de las reglas en producción.
+
 ## Interfaz, movimiento y accesibilidad · 2026-12-28
 
 Se revisaron los recorridos de las 23 vistas de producto desde la base `2118213`. La [prueba de transiciones](../scripts/qa/README.md#transiciones-y-foco-del-catálogo) mide cada vuelta mediante teclado.

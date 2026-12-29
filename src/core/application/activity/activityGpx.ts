@@ -130,7 +130,8 @@ export async function SyncActivityGpxUseCase(
   try {
     const receipt = await ports.upload({
       path: uploading.storagePath,
-      data: bytes,
+      // Preserve XML for native upload. Measure the UTF-8 bytes, not UTF-16 code units.
+      data: payload.content,
       mimeType: uploading.mimeType,
       fileName: uploading.fileName,
     });
