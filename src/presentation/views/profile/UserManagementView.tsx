@@ -1,10 +1,9 @@
 import { ReportInbox } from "./ReportInbox";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Banner, Button, EmptyState } from "../../components/ui";
+import { ActionSurface, Banner, Button, EmptyState } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
   FlatList,
   StyleSheet,
   TextInput,
@@ -193,7 +192,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         <>
           <View style={styles.topBar}>
             {onBack ? (
-              <Pressable
+              <ActionSurface
+                dark
                 onPress={onBack}
                 style={({ pressed }) => [styles.back, pressed && styles.pressed]}
                 hitSlop={8}
@@ -201,7 +201,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                 accessibilityLabel="Volver al inicio"
               >
                 <ArrowLeft size={18} color={AndeanTheme.colors.primaryLight} />
-              </Pressable>
+              </ActionSurface>
             ) : null}
             <View style={styles.badge}>
               <ShieldCheck size={12} color={AndeanTheme.colors.amberLight} />
@@ -228,13 +228,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
             {error ? (
               <View style={styles.errorRow}>
                 <Banner tone="error" message={error} />
-                <Pressable
+                <ActionSurface
                   onPress={retryPage}
                   accessibilityRole="button"
                   accessibilityLabel="Reintentar carga de usuarios"
                 >
                   <Text style={styles.actionText}>Reintentar</Text>
-                </Pressable>
+                </ActionSurface>
               </View>
             ) : null}
 
@@ -249,11 +249,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                 returnKeyType="search" accessibilityLabel="Buscar usuarios"
               />
               {texto ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Limpiar búsqueda de usuarios"
+                <ActionSurface accessibilityRole="button" accessibilityLabel="Limpiar búsqueda de usuarios"
                   onPress={() => { setTexto(""); setDebouncedTexto(""); input.current?.focus(); }}
                   style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
                   <X size={18} color={AndeanTheme.colors.inkSecondary} />
-                </Pressable>
+                </ActionSurface>
               ) : null}
             </View>
             <View style={[styles.filters, width >= 720 && styles.sideBySide]}>
@@ -293,7 +293,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                     </Text>
                   </View>
                 ) : (
-                  <Pressable
+                  <ActionSurface
                     onPress={loadNextPage}
                     accessibilityRole="button"
                     accessibilityLabel="Continuar buscando en más usuarios"
@@ -301,7 +301,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                     <Text style={styles.actionText}>
                       Continuar buscando en más usuarios
                     </Text>
-                  </Pressable>
+                  </ActionSurface>
                 )
               ) : null}
             </EmptyState>
@@ -323,13 +323,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                     </Text>
                   </View>
                 ) : (
-                  <Pressable
+                  <ActionSurface
                     onPress={loadNextPage}
                     accessibilityRole="button"
                     accessibilityLabel="Cargar más usuarios"
                   >
                     <Text style={styles.actionText}>Cargar más usuarios</Text>
-                  </Pressable>
+                  </ActionSurface>
                 )
               ) : (
                 <Text
@@ -362,12 +362,12 @@ function UserFilter<T extends string>({ name, options, value, onSelect }: {
       <Text style={sheetStyles.fieldLabel}>{name}</Text>
       <View style={styles.choices}>
         {options.map(({ key, label }) => (
-          <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: value === key }}
+          <ActionSurface key={key} feedbackMode="color" accessibilityRole="button" accessibilityState={{ selected: value === key }}
             accessibilityLabel={`Filtrar por ${name.toLowerCase()}: ${label}`}
             onPress={() => onSelect(key)}
             style={({ pressed }) => [styles.option, value === key && styles.chosen, pressed && styles.pressed]}>
             <Text style={[styles.optionText, value === key && styles.chosenText]}>{label}</Text>
-          </Pressable>
+          </ActionSurface>
         ))}
       </View>
     </View>

@@ -40,6 +40,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   return (
     <Dialog
       visible={visible}
+      accessibilityLabel={title}
       transparent
       onRequestClose={() => { if (!loading) onCancel(); }}
     >

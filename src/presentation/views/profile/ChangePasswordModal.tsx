@@ -41,6 +41,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   return (
     <Dialog
       visible={visible}
+      accessibilityLabel="Cambiar contraseña"
       transparent
       onRequestClose={handleClose}
     >

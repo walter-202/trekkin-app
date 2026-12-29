@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import type { TextInput } from "react-native";
 import type { ZodType } from "zod";
 
+type FormTarget = Pick<React.ComponentRef<typeof TextInput>, "focus">;
+
 export interface AuthFormProps {
   onSuccess: () => void;
   onChange?: () => void;
@@ -21,9 +23,10 @@ export function useAuthForm<Values extends Record<string, string | boolean>>(
   const [validated, setValidated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const inputs = useRef<
-    Partial<Record<keyof Values, React.ComponentRef<typeof TextInput> | null>>
-  >({});
+  const inputs = useRef<Partial<Record<keyof Values, FormTarget | null>>>({});
+  const controlRef = (key: keyof Values) => (target: FormTarget | null) => {
+    inputs.current[key] = target;
+  };
   const submitting = useRef(false);
 
   const validate = () => schema.safeParse(values);
@@ -48,8 +51,20 @@ export function useAuthForm<Values extends Record<string, string | boolean>>(
     const parsed = validate();
     setValidated(true);
     if (!parsed.success) {
-      const first = parsed.error.issues[0]?.path[0] as keyof Values;
-      inputs.current[first]?.focus();
+      // El orden de campos del formulario no siempre coincide con el de Zod.
+      const first = Object.keys(initial).find((key) =>
+        parsed.error.issues.some((issue) => issue.path[0] === key),
+      );
+      if (!first) return;
+      const target = inputs.current[first];
+      target?.focus();
+      // WebKit puede dejar la etiqueta recortada al insertar los errores.
+      requestAnimationFrame(() => {
+        if (target && inputs.current[first] === target &&
+            "scrollIntoView" in target && typeof target.scrollIntoView === "function") {
+          target.scrollIntoView({ block: "center", inline: "nearest" });
+        }
+      });
       return;
     }
     submitting.current = true;
@@ -71,9 +86,7 @@ export function useAuthForm<Values extends Record<string, string | boolean>>(
 
   function field<K extends keyof Values>(key: K, next?: keyof Values) {
     return {
-      inputRef: (input: React.ComponentRef<typeof TextInput> | null) => {
-        inputs.current[key] = input;
-      },
+      inputRef: controlRef(key),
       value: String(values[key]),
       onChangeText: (value: string) => change(key, value as Values[K]),
       error: errors[key],
@@ -84,5 +97,5 @@ export function useAuthForm<Values extends Record<string, string | boolean>>(
         : handleSubmit,
     };
   }
-  return { values, busy, errors, message, field, change, handleSubmit };
+  return { values, busy, errors, message, field, controlRef, change, handleSubmit };
 }

@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import {
   User,
   Mail,
@@ -11,7 +11,7 @@ import {
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
 import { RegisterSchema } from "../../../core/domain/auth.schemas";
-import { Field, Button, Banner } from "../../components/ui";
+import { ActionSurface, Field, Button, Banner } from "../../components/ui";
 
 import { type AuthFormProps, useAuthForm } from "./useAuthForm";
 
@@ -21,11 +21,13 @@ function describeRegistrationError(error: unknown) {
     : "No se pudo crear la cuenta. Verifica tus datos e inténtalo de nuevo.";
 }
 
-export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: string) => void }> = (props) => {
-  const { width } = useWindowDimensions();
-  const wide = width >= 820;
+export const RegisterForm: React.FC<AuthFormProps & {
+  wide: boolean;
+  onRegistered: (email: string) => void;
+}> = (props) => {
+  const { wide } = props;
   const { register } = useAuth();
-  const { field, values, busy, handleSubmit, message, change, errors } =
+  const { field, controlRef, values, busy, handleSubmit, message, change, errors } =
     useAuthForm(
       RegisterSchema,
       {
@@ -101,7 +103,9 @@ export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: stri
         </View>
       </View>
       <View style={styles.termsGroup}>
-        <Pressable
+        <ActionSurface
+          ref={controlRef("acceptTerms")}
+          feedbackMode="color"
           disabled={busy}
           onPress={() => change("acceptTerms", !acceptTerms)}
           style={({ pressed }) => [
@@ -111,6 +115,8 @@ export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: stri
           ]}
           accessibilityRole="checkbox"
           accessibilityLabel="Aceptar términos y normas de seguridad en montaña"
+          accessibilityHint={errors.acceptTerms}
+          aria-invalid={!!errors.acceptTerms}
           accessibilityState={{ checked: acceptTerms }}
         >
           <View
@@ -130,7 +136,7 @@ export const RegisterForm: React.FC<AuthFormProps & { onRegistered: (email: stri
               Bolivia.
             </Text>
           </View>
-        </Pressable>
+        </ActionSurface>
         {errors.acceptTerms ? (
           <View style={styles.termsErrorRow}>
             <AlertCircle size={11} color={AndeanTheme.colors.errorText} />

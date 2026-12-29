@@ -3,30 +3,36 @@ import { isUsableOfflineBasemap } from "../../../core/domain/offline";
 import { getBundledPmtilesCachedPath } from "../../../infrastructure/map/bundledPmtiles";
 import { tileCacheDB } from "../../../infrastructure/persistence/tileCacheDB";
 
-interface LocalMap {
-  id: string;
-  path: string;
-  bundled: boolean;
+interface MapLookup {
+  routeId: string;
+  revision: number;
+  map?: { path: string; bundled: boolean };
 }
 
 /** Resolve the same device map for preparation, recording, results and history. */
 export function useActivityMap(routeId?: string) {
-  const [map, setMap] = useState<LocalMap>();
+  const [result, setResult] = useState<MapLookup>();
   const [revision, update] = useState(0);
+  const lookupId = routeId?.startsWith("free-") ? undefined : routeId;
   useEffect(() => {
-    setMap(undefined);
-    if (!routeId || routeId.startsWith("free-")) return;
+    if (!lookupId) return;
     let active = true;
     void (async () => {
-      const pack = await tileCacheDB.get(routeId).catch(() => null);
+      const pack = await tileCacheDB.get(lookupId).catch(() => null);
       const downloaded = pack && isUsableOfflineBasemap(pack) && pack.pmtilesPath;
-      const path = downloaded || await getBundledPmtilesCachedPath(routeId).catch(() => null);
-      if (active && path) setMap({ id: routeId, path, bundled: !downloaded });
+      const path = downloaded || await getBundledPmtilesCachedPath(lookupId).catch(() => null);
+      if (active) setResult({
+        routeId: lookupId,
+        revision,
+        map: path ? { path, bundled: !downloaded } : undefined,
+      });
     })();
     return () => { active = false; };
-  }, [routeId, revision]);
+  }, [lookupId, revision]);
+  const resolved = result?.routeId === lookupId && result?.revision === revision;
   return {
-    map: map?.id === routeId ? map : undefined,
+    checking: !!lookupId && !resolved,
+    map: resolved ? result?.map : undefined,
     refresh: () => update((v) => v + 1),
   };
 }

@@ -35,7 +35,11 @@ export function CompareRoutes({ routes, close, onOpen, more, loading }: Props) {
     .map((id) => routes.find((r) => r.id === id))
     .filter((r): r is RouteModel => !!r);
   return (
-    <FieldSheet title="Comparar rutas" close={close}>
+    <FieldSheet
+      title="Comparar rutas"
+      close={close}
+      contentKey={selected.length === 2 ? "comparison" : "selection"}
+    >
       {selected.length === 2 ? (
         <View style={{ gap: g.md }}>
           <View style={ui.row}>

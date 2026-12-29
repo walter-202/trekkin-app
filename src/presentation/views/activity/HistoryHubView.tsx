@@ -76,9 +76,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplo
     >
       <HistoryView
         onExplore={onExplore}
-        showHeader={false}
         onSelect={(id) => setDetailId(id)}
-        onBack={onClose}
       />
     </ScreenShell>
   );

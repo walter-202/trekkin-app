@@ -140,7 +140,7 @@ export const sheetStyles = StyleSheet.create({
   searchInput: {
     flex: 1,
     color: AndeanTheme.colors.ink,
-    fontSize: 15,
+    fontSize: AndeanTheme.typography.sizes.input,
     padding: 0,
   },
   chips: {

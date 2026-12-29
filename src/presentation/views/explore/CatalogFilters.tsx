@@ -28,6 +28,7 @@ const {
   typography: { sizes },
 } = AndeanTheme;
 const difficulty = { todas: "Todas", ...difficultyLabels };
+const compactControlsWidth = 380;
 const distances = {
   all: "Todas",
   short: "< 10 km",
@@ -52,7 +53,8 @@ function Choices<T extends string>({
   selected: T;
   choose: (value: T) => void;
 }) {
-
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width / fontScale < compactControlsWidth;
   return (
     <View style={styles.choices}>
       {(Object.keys(labels) as T[]).map((key) => {
@@ -66,6 +68,7 @@ function Choices<T extends string>({
             accessibilityLabel={prefix + " " + labels[key]}
             style={({ pressed, hovered }) => [
               styles.chip,
+              narrow && styles.narrowChip,
               hovered && !active && styles.chipHover,
               active && styles.active,
               pressed && styles.pressed,
@@ -110,6 +113,7 @@ export function CatalogControls({
   const [focused, setFocused] = useState(false);
   const { width, fontScale } = useWindowDimensions();
   const wide = width / fontScale >= 820;
+  const narrow = width / fontScale < compactControlsWidth;
   const { texto, dificultad, distanceRange, durationRange } = value;
   const active =
     Number(distanceRange !== "all") + Number(durationRange !== "all");
@@ -159,7 +163,7 @@ export function CatalogControls({
           />
         </View>
       </View>
-      <View style={styles.toolbar}>
+      <View style={[styles.toolbar, narrow && styles.narrowToolbar]}>
         <ActionSurface
           onPress={onExpand}
           accessibilityLabel="Mostrar u ocultar filtros avanzados de distancia y duración"
@@ -167,17 +171,20 @@ export function CatalogControls({
           accessibilityState={{ expanded }}
           style={({ pressed, hovered }) => [
             styles.control,
+            narrow && styles.narrowControl,
             (hovered || expanded) && styles.controlActive,
             pressed && styles.pressed,
           ]}
         >
-          <SlidersHorizontal size={15} color={colors.cta} />
+          {!narrow && <SlidersHorizontal size={15} color={colors.cta} />}
           <Text style={styles.action}>
             {active ? `Filtros (${active})` : "Filtros"}
           </Text>
-          <RotatingIcon rotated={expanded}>
-            <ChevronDown size={15} color={colors.cta} />
-          </RotatingIcon>
+          {(!narrow || !active) && (
+            <RotatingIcon rotated={expanded}>
+              <ChevronDown size={15} color={colors.cta} />
+            </RotatingIcon>
+          )}
         </ActionSurface>
         {onCompare && (
           <ActionSurface
@@ -186,6 +193,7 @@ export function CatalogControls({
             accessibilityLabel="Comparar rutas"
             style={({ pressed, hovered }) => [
               styles.control,
+              narrow && styles.narrowControl,
               hovered && styles.controlActive,
               pressed && styles.pressed,
             ]}
@@ -201,39 +209,42 @@ export function CatalogControls({
             accessibilityLabel="Limpiar filtros de búsqueda"
             style={({ pressed, hovered }) => [
               styles.control,
+              narrow && styles.narrowControl,
               hovered && styles.controlActive,
               pressed && styles.pressed,
             ]}
           >
-            <X size={15} color={colors.cta} />
+            {!narrow && <X size={15} color={colors.cta} />}
             <Text style={styles.action}>Limpiar</Text>
           </ActionSurface>
         )}
-        {count !== undefined && (
-          <Text style={styles.count} accessibilityLiveRegion="polite">
-            {count === 1 ? "1 ruta" : count + " rutas"}
-            {hasMore ? " en esta lista" : ""}
-          </Text>
-        )}
-        <ActionSurface
-          accessibilityRole="button"
-          accessibilityLabel={
-            compact ? "Ver con fotos" : "Ver en lista compacta"
-          }
-          onPress={onToggle}
-          style={({ pressed, hovered }) => [
-            styles.square,
-            styles.toggle,
-            hovered && styles.toggleHover,
-            pressed && styles.pressed,
-          ]}
-        >
-          {compact ? (
-            <Images size={19} color={colors.cta} />
-          ) : (
-            <List size={20} color={colors.cta} />
+        <View style={styles.listOptions}>
+          {count !== undefined && (
+            <Text style={styles.count} accessibilityLiveRegion="polite">
+              {count === 1 ? "1 ruta" : count + " rutas"}
+              {hasMore ? " en esta lista" : ""}
+            </Text>
           )}
-        </ActionSurface>
+          <ActionSurface
+            accessibilityRole="button"
+            accessibilityLabel={
+              compact ? "Ver con fotos" : "Ver en lista compacta"
+            }
+            onPress={onToggle}
+            style={({ pressed, hovered }) => [
+              styles.square,
+              styles.toggle,
+              hovered && styles.toggleHover,
+              pressed && styles.pressed,
+            ]}
+          >
+            {compact ? (
+              <Images size={19} color={colors.cta} />
+            ) : (
+              <List size={20} color={colors.cta} />
+            )}
+          </ActionSurface>
+        </View>
       </View>
       {expanded && (
         <FadeSlideIn duration={190} offset={6}>
@@ -298,8 +309,9 @@ const styles = StyleSheet.create({
   focused: { borderColor: colors.focus, backgroundColor: colors.sheet },
   input: {
     flex: 1,
+    minWidth: 0,
     minHeight: touchTarget,
-    fontSize: sizes.md,
+    fontSize: sizes.input,
     color: colors.ink,
     padding: 0,
     outlineStyle: "solid",
@@ -323,6 +335,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fieldHover,
     borderColor: colors.fieldBorderStrong,
   },
+  narrowChip: { paddingHorizontal: 0 },
   active: { backgroundColor: colors.cta, borderColor: colors.cta },
   pressed: { opacity: 0.78 },
   chipText: {
@@ -339,12 +352,23 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   control: {
+    minWidth: touchTarget,
     minHeight: touchTarget,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: spacing.xs,
     paddingHorizontal: spacing.sm,
     borderRadius: borderRadius.md,
+  },
+  narrowToolbar: { columnGap: spacing.xs },
+  narrowControl: { paddingHorizontal: spacing.xs },
+  listOptions: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginLeft: "auto",
+    gap: spacing.sm,
+    maxWidth: "100%",
   },
   controlActive: {
     backgroundColor: colors.successBg,
@@ -355,7 +379,7 @@ const styles = StyleSheet.create({
     color: colors.inkSecondary,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
-    marginLeft: "auto",
+    flexShrink: 1,
   },
   filterGroup: { flexGrow: 1, gap: spacing.xs },
   advanced: {

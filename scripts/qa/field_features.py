@@ -100,6 +100,13 @@ def run(args):
             draft(p)
             click(p, "Crear nueva ruta")
             label(p, "Nombre provisional de la ruta").fill(name)
+            # External tiles are blocked. The empty planner must offer recovery and file import.
+            expect(p.get_by_role("tab", name="Inicio", exact=True)).to_have_attribute("aria-selected", "true")
+            retry = label(p, "Reintentar cargar el mapa")
+            retry.wait_for()
+            snap(p, "00-sin-mapa")
+            retry.click()
+            expect(label(p, "Nombre provisional de la ruta")).to_have_value(name)
             heights = [3420, 3432, 3450, 3458, 3457, 3442, 3453, 3468, 3480, 3471]
             points = "".join(
                 f'<trkpt lat="{-16.518 + i * .002:.4f}" lon="-68.114"><ele>{h}</ele></trkpt>'
@@ -117,6 +124,7 @@ def run(args):
             snap(p, "07-elevacion")
             click(p, "GUARDAR BORRADOR")
             label(p, "GUARDAR CAMBIOS").wait_for()
+            expect(p.get_by_role("radio", checked=True)).to_have_count(1)
             other = new_page()
             draft(other)
             click(other, "Abrir borrador " + name)

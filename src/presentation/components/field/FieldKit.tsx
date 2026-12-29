@@ -72,7 +72,7 @@ export const ui = StyleSheet.create({
     borderColor: c.fieldBorderStrong,
     borderWidth: 1,
     borderRadius: radius.md,
-    fontSize: f.md,
+    fontSize: f.input,
     textAlignVertical: "top",
   },
 });
@@ -107,11 +107,14 @@ export function FieldSheet({
   close,
   children,
   locked = false,
+  contentKey,
 }: {
   title: string;
   close: () => void;
   children: React.ReactNode;
   locked?: boolean;
+  /** Remount only the scroll area when moving to a new step. */
+  contentKey?: string;
 }) {
   return (
     <Dialog
@@ -138,6 +141,7 @@ export function FieldSheet({
             </ActionSurface>
           </View>
           <ScrollView
+            key={contentKey}
             contentContainerStyle={ui.content}
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets

@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
+import { ActionSurface } from "../../components/ui";
 import { ChevronRight } from "lucide-react-native";
 import type { UserProfile } from "../../../core/domain/types";
 import { AndeanTheme } from "../../theme";
@@ -14,7 +15,8 @@ export const UserCard: React.FC<{
   const role = admin ? "Administrador" : "Usuario";
   const state = blocked ? "Bloqueado" : "Activo";
   return (
-    <Pressable
+    <ActionSurface
+      feedbackMode="card"
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
       accessibilityRole="button"
@@ -22,7 +24,7 @@ export const UserCard: React.FC<{
       accessibilityLabel={`Ver detalle de ${user.displayName}`}
     >
       <View style={[styles.avatar, admin && styles.adminAvatar]}>
-        <Text style={[styles.initial, admin && styles.admin]}>{user.displayName.charAt(0).toUpperCase()}</Text>
+        <Text style={[styles.initial, admin && styles.admin]}>{Array.from(user.displayName.trim())[0]?.toUpperCase() || "?"}</Text>
       </View>
       <View style={styles.body}>
         <Text style={styles.name} numberOfLines={1}>{user.displayName}</Text>
@@ -34,7 +36,7 @@ export const UserCard: React.FC<{
         </View>
       </View>
       <ChevronRight size={18} color={colors.fieldIcon} />
-    </Pressable>
+    </ActionSurface>
   );
 };
 const { colors, borderRadius, spacing, typography: { sizes } } = AndeanTheme;

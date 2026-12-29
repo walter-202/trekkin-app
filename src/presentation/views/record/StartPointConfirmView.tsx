@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, useWindowDimensions, Pressable } from 'react-native';
 import { Navigation, CheckCircle2, MapPin, Undo2 } from 'lucide-react-native';
-import { TrekMap } from '../../components/map/TrekMap';
+import { RouteMap, type MapStatus } from '../../components/map/RouteMap';
 import { MapThemeSelector } from '../../components/map/MapThemeSelector';
 import { DEFAULT_MAP_THEME, type OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
 import { locationService } from '../../../infrastructure/location/locationService';
@@ -22,6 +22,7 @@ export const StartPointConfirmView: React.FC<StartPointConfirmViewProps> = ({ on
   );
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [status, setStatus] = useState<MapStatus>('loading');
   const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
   const { height } = useWindowDimensions();
   const request = useRef(0);
@@ -63,10 +64,13 @@ export const StartPointConfirmView: React.FC<StartPointConfirmViewProps> = ({ on
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>{plan?.title}</Text>
       <Text style={styles.help}>
-        Conserva el inicio previsto, toca el mapa para moverlo o usa el GPS si ya estás allí.
+        {status === 'trace'
+          ? 'Conserva el inicio previsto o usa tu ubicación actual. Para mover el punto, recarga el mapa.'
+          : 'Conserva el inicio previsto, toca el mapa para moverlo o usa el GPS si ya estás allí.'}
       </Text>
       <View style={styles.mapBlock}>
-        <TrekMap
+        <RouteMap
+          onStatus={setStatus}
           start={target}
           fitTo={target ? [target] : []}
           followUser={selection?.source !== 'map'}
@@ -83,7 +87,7 @@ export const StartPointConfirmView: React.FC<StartPointConfirmViewProps> = ({ on
           accessibilityLabel="Mapa para confirmar punto de inicio"
         >
           <MapThemeSelector value={mapTheme} onChange={setMapTheme} offlinePackActive={false} />
-        </TrekMap>
+        </RouteMap>
       </View>
       <View style={styles.infoCard}>
         <MapPin size={20} color={T.colors.successText} />

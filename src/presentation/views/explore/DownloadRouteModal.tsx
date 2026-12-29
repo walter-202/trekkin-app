@@ -32,9 +32,9 @@ import {
 } from "../../../core/application/offline/CheckOfflineSpace.usecase";
 import {
   DownloadRouteOfflineUseCase,
-  DOWNLOAD_STAGE_LABELS,
+  type DownloadProgressInfo,
 } from "../../../core/application/offline/DownloadRouteOffline.usecase";
-import type { OfflineDownloadStage } from "../../../core/domain/offline";
+import { downloadProgress } from "./downloadProgress";
 import {
   supportsOfflineFiles,
   tileCacheDB,
@@ -75,15 +75,11 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
   onCompleted,
 }) => {
   const [flow, setFlow] = useState<FlowState>("estimate");
-  const [stage, setStage] = useState<OfflineDownloadStage | null>(null);
+  const [progress, setProgress] = useState<DownloadProgressInfo | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [doneRecord, setDoneRecord] = useState<OfflineRoute | null>(null);
   const [space, setSpace] = useState<OfflineSpaceCheck | null>(null);
   const [isReplacing, setIsReplacing] = useState(false);
-  const [bytesWritten, setBytesWritten] = useState<number | null>(null);
-  const [bytesExpected, setBytesExpected] = useState<number | null>(null);
-  const [progressPercent, setProgressPercent] = useState<number | null>(null);
-  const [resumedHint, setResumedHint] = useState(false);
   const attemptIdRef = useRef(0);
 
   const effectiveRoute = route;
@@ -109,15 +105,11 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
   useEffect(() => {
     if (visible) {
       setFlow("estimate");
-      setStage(null);
+      setProgress(null);
       setErrorMsg(null);
       setDoneRecord(null);
       setSpace(null);
       setIsReplacing(false);
-      setBytesWritten(null);
-      setBytesExpected(null);
-      setProgressPercent(null);
-      setResumedHint(false);
     } else {
       attemptIdRef.current += 1;
     }
@@ -148,7 +140,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
       } catch {
         if (alive) {
           setIsReplacing(false);
-          setSpace(null);
+          setSpace({ verdict: "unknown", freeBytes: null, requiredBytes: estimate.totalBytes });
         }
       }
     })();
@@ -177,21 +169,17 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
   const cancelDownload = async () => {
     attemptIdRef.current += 1;
     await tileCacheDB.cancelActiveDownload(route.id);
-    setStage(null);
-    setBytesWritten(null);
-    setBytesExpected(null);
-    setProgressPercent(null);
-    setResumedHint(false);
+    setProgress(null);
     setErrorMsg(null);
     setFlow("estimate");
   };
 
   const startDownload = async () => {
-    if (!supportsOfflineFiles) return;
+    if (!supportsOfflineFiles || spaceBlocked) return;
     const attemptId = ++attemptIdRef.current;
+    setProgress(null);
     setFlow("downloading");
     setErrorMsg(null);
-    setResumedHint(false);
     try {
       const record = await DownloadRouteOfflineUseCase(
         effectiveRoute,
@@ -208,18 +196,8 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
           finalize: (id, r, files) => tileCacheDB.finalize(id, r, files),
         },
         {
-          onStage: (s) => {
-            if (attemptIdRef.current === attemptId) setStage(s);
-          },
-          onProgress: (p) => {
-            if (attemptIdRef.current !== attemptId) return;
-            setStage(p.stage);
-            if (p.bytesWritten !== undefined) setBytesWritten(p.bytesWritten);
-            if (p.bytesExpected !== undefined)
-              setBytesExpected(p.bytesExpected);
-            if (p.progressPercent !== undefined)
-              setProgressPercent(p.progressPercent);
-            if (p.resumed) setResumedHint(true);
+          onProgress: (next) => {
+            if (attemptIdRef.current === attemptId) setProgress(next);
           },
         },
       );
@@ -243,11 +221,10 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
     }
   };
 
-  const spaceBlocked = space?.verdict === "insufficient";
+  const spaceBlocked = !space || space.verdict === "insufficient";
 
-  const stageLabel = stage
-    ? DOWNLOAD_STAGE_LABELS[stage]
-    : "Preparando descarga…";
+  const { label: stageLabel, step, percent } = downloadProgress(progress);
+  const { bytesWritten, bytesExpected } = progress ?? {};
 
   return (
     <Dialog
@@ -354,7 +331,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                   </View>
                 </View>
               ) : null}
-              {spaceBlocked && estimate ? (
+              {space?.verdict === "insufficient" && estimate ? (
                 <View style={styles.errorBox}>
                   <HardDrive size={16} color={AndeanTheme.colors.danger} />
                   <Text style={styles.errorText}>
@@ -399,31 +376,26 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
             <>
               <View style={styles.progressBox}>
                 <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
-                <Text style={styles.progressLabel}>{stageLabel}</Text>
-                <ProgressMeter label={stageLabel} value={progressPercent} />
-                <View style={styles.progressMetaRow}>
-                  <Text style={styles.progressPercent}>
-                    {progressPercent !== null
-                      ? `${progressPercent}%`
-                      : "Descargando…"}
-                  </Text>
-                  {bytesWritten !== null &&
-                  bytesExpected !== null &&
-                  bytesExpected > 0 ? (
-                    <Text style={styles.progressBytes}>
-                      {formatBytes(bytesWritten)} / {formatBytes(bytesExpected)}
-                    </Text>
-                  ) : bytesWritten !== null && bytesWritten > 0 ? (
-                    <Text style={styles.progressBytes}>
-                      {formatBytes(bytesWritten)}
-                    </Text>
-                  ) : null}
-                </View>
-                <Text style={styles.progressHint}>
-                  {resumedHint
-                    ? "Reanudando desde avance guardado…"
-                    : "Descargando mapa, GPX y manifiesto…"}
+                <Text style={styles.progressLabel} accessibilityLiveRegion="polite">
+                  {stageLabel}
                 </Text>
+                {percent !== null && (
+                  <ProgressMeter label={stageLabel} value={percent} />
+                )}
+                <View style={styles.progressMetaRow}>
+                  <Text style={styles.progressPercent}>{step}</Text>
+                  {percent !== null && (
+                    <Text style={styles.progressBytes}>
+                      {bytesWritten != null && bytesExpected
+                        ? `${formatBytes(bytesWritten)} / ${formatBytes(bytesExpected)} · `
+                        : ""}
+                      {percent}%
+                    </Text>
+                  )}
+                </View>
+                {progress?.resumed && (
+                  <Text style={styles.progressHint}>Continuando la descarga guardada…</Text>
+                )}
               </View>
               <View style={styles.downloadBtnRow}>
                 <ActionSurface
@@ -457,9 +429,9 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 <View style={styles.pausedTextWrap}>
                   <Text style={styles.pausedTitle}>Descarga en pausa</Text>
                   <Text style={styles.pausedText}>{errorMsg}</Text>
-                  {stage ? (
+                  {progress ? (
                     <Text style={styles.pausedStage}>
-                      Avance conservado hasta: {DOWNLOAD_STAGE_LABELS[stage]}
+                      {step} · {stageLabel}
                     </Text>
                   ) : null}
                 </View>
@@ -492,7 +464,7 @@ export const DownloadRouteModal: React.FC<DownloadRouteModalProps> = ({
                 />
                 <Text style={styles.doneTitle}>¡Ruta descargada!</Text>
                 <Text style={styles.doneHint}>
-                  Disponible sin conexión en Descargas ·{" "}
+                  En Descargas ·{" "}
                   {formatBytes(doneRecord.gpxBytes + doneRecord.pmtilesBytes)}
                 </Text>
               </View>
@@ -660,24 +632,27 @@ const styles = StyleSheet.create({
   },
   progressBox: { alignItems: "center", gap: 10, paddingVertical: 14 },
   progressLabel: {
+    textAlign: "center",
     color: AndeanTheme.colors.ink,
     fontSize: 14,
     fontWeight: "800",
   },
   progressMetaRow: {
     width: "100%",
+    flexWrap: "wrap",
+    gap: AndeanTheme.spacing.xs,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   progressPercent: {
-    color: AndeanTheme.colors.primaryDark,
+    color: AndeanTheme.colors.successText,
     fontSize: 12,
     fontWeight: "900",
   },
   progressBytes: {
     color: AndeanTheme.colors.inkSecondary,
-    fontSize: 11,
+    fontSize: AndeanTheme.typography.sizes.sm,
     fontWeight: "700",
   },
   progressHint: { color: AndeanTheme.colors.fieldHint, fontSize: 11 },

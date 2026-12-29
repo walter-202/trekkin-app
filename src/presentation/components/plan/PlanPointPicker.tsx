@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { MapPin, Flag, Route, Check } from 'lucide-react-native';
 import { planDistance, coordinateText } from './planSummary';
-import { TrekMap } from '../map/TrekMap';
+import { ActionSurface } from '../ui';
+import { RouteMap, type MapStatus } from '../map/RouteMap';
 import { MapThemeSelector } from '../map/MapThemeSelector';
 import { DEFAULT_MAP_THEME, type OnlineMapTheme } from '../../../infrastructure/map/mapStyle';
 import type { PlannedPoint } from '../../../core/domain/plan';
@@ -39,6 +40,7 @@ export const PlanPointPicker = ({
   const [tab, setTab] = useState<(typeof tabs)[number]>(
     !start ? tabs[0] : !end ? tabs[1] : tabs[2],
   );
+  const [status, setStatus] = useState<MapStatus>('loading');
   const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
   const { height } = useWindowDimensions();
   const trail = useMemo(
@@ -56,16 +58,16 @@ export const PlanPointPicker = ({
   };
   return (
     <View style={styles.picker}>
-      <View style={styles.tabs}>
+      <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Punto que se va a marcar">
         {tabs.map((item) => {
           const active = tab.id === item.id;
           const placed = item.id === 'start' ? !!start : item.id === 'end' ? !!end : false;
           const Icon = placed ? Check : item.icon;
           return (
-            <Pressable
+            <ActionSurface
               key={item.id}
               onPress={() => setTab(item)}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={item.title}
               style={({ pressed }) => [
@@ -76,15 +78,18 @@ export const PlanPointPicker = ({
             >
               <Icon size={14} color={active ? T.colors.white : T.colors.inkSecondary} />
               <Text style={[styles.label, active && styles.selected]}>{item.title}</Text>
-            </Pressable>
+            </ActionSurface>
           );
         })}
       </View>
       <Text accessibilityLiveRegion="polite" style={styles.hint}>
-        {tab.hint}
+        {status === 'trace'
+          ? 'Para marcar puntos, reintenta cargar el mapa.'
+          : tab.hint}
       </Text>
       <View style={styles.mapBlock}>
-        <TrekMap
+        <RouteMap
+          onStatus={setStatus}
           start={start}
           end={end}
           fitTo={trail}
@@ -96,7 +101,7 @@ export const PlanPointPicker = ({
           accessibilityLabel="Mapa para elegir inicio y destino"
         >
           <MapThemeSelector value={mapTheme} onChange={setMapTheme} offlinePackActive={false} />
-        </TrekMap>
+        </RouteMap>
       </View>
       <View style={styles.statusCard}>
         {start && end && (

@@ -25,7 +25,8 @@ import {
   MapPinPlus,
   AlertTriangle,
 } from "lucide-react-native";
-import { RouteMap, type MapStatus } from "../../components/map/RouteMap";
+import type { MapStatus } from "../../components/map/RouteMap";
+import { ActivityMap } from "./ActivityMap";
 import { MapThemeSelector } from "../../components/map/MapThemeSelector";
 import { GetRoutePreviewPointsUseCase } from "../../../core/application/explore/RouteDetailSupport.usecase";
 import { DEFAULT_MAP_THEME, type OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
@@ -94,7 +95,9 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   const [marking, setMarking] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [checkpointPosition, setCheckpointPosition] = useState<Coordinates | null>(null);
-  const gpsWarning = live?.phase === "in_progress" && !watching && !starting;
+  const [watchAttempted, setWatchAttempted] = useState(false);
+  const gpsPending = live?.phase === "in_progress" && !watching && !finishing;
+  const gpsWarning = gpsPending && watchAttempted && !starting;
 
   useEffect(() => {
     const timer = setInterval(() => tick((t) => t + 1), 1000);
@@ -103,9 +106,12 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
 
   useEffect(() => {
     // Navigation alone does not stop GPS. Pause, finish and logout own teardown.
-    if (live?.phase === "in_progress") {
-      void useActivityStore.getState().startWatch(watchOptions);
-    }
+    setWatchAttempted(false);
+    if (live?.phase !== "in_progress") return;
+    let active = true;
+    const settled = () => { if (active) setWatchAttempted(true); };
+    void useActivityStore.getState().startWatch(watchOptions).then(settled, settled);
+    return () => { active = false; };
   }, [live?.id, live?.phase, watchOptions]);
 
   const [compassHeading, setCompassHeading] = useState<number | undefined>(undefined);
@@ -114,7 +120,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
   const packReady = mapStatus === "offline";
   const [routeTrail, setRouteTrail] = useState<Coordinates[]>([]);
-  const { map } = useActivityMap(mode === "free" ? undefined : live?.route.routeId);
+  const mapSource = useActivityMap(mode === "free" ? undefined : live?.route.routeId);
 
   useEffect(() => {
     if (!watching || live?.phase !== "in_progress") return;
@@ -276,7 +282,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   };
 
   const paused = live.phase === "paused";
-  const signalColor = paused || gpsWarning || !lastPoint
+  const signalColor = paused || gpsPending || !lastPoint
     ? AndeanTheme.colors.warningText
     : AndeanTheme.colors.successText;
   const SignalIcon = paused ? Pause : gpsWarning ? AlertTriangle : LocateFixed;
@@ -308,7 +314,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
         )}
 
         <View style={styles.mapBlock}>
-          <RouteMap
+          <ActivityMap
             trail={officialTrail}
             track={mapTrack}
             pointsOfInterest={listedCheckpoints}
@@ -336,7 +342,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
             fitTo={mapFitTo}
             followUser={false}
             mapTheme={mapTheme}
-            offlinePackPath={map?.path}
+            source={mapSource}
             onStatus={setMapStatus}
             height={Math.min(310, Math.max(175, height * 0.31))}
             accessibilityLabel={
@@ -348,7 +354,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               onChange={setMapTheme}
               offlinePackActive={packReady}
             />
-          </RouteMap>
+          </ActivityMap>
         </View>
 
         <View style={styles.mapLegend}>
@@ -380,7 +386,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                   { backgroundColor: AndeanTheme.colors.primary },
                 ]}
               />
-              <Text style={styles.legendBadgeText}>Sin conexión</Text>
+              <Text style={styles.legendBadgeText}>Mapa local</Text>
             </View>
           ) : (
             <View style={styles.legendItem}>
@@ -390,7 +396,9 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                   { backgroundColor: AndeanTheme.colors.amberLight },
                 ]}
               />
-              <Text style={styles.legendBadgeText}>{mapStatus === "loading" ? "Cargando" : mapStatus === "trace" ? "Solo trazado" : "Mapa en línea"}</Text>
+              <Text style={[styles.legendBadgeText, mapStatus !== "online" && styles.legendPending]}>
+                {mapStatus === "loading" ? "Cargando" : mapStatus === "trace" ? "Solo trazado" : "Mapa en línea"}
+              </Text>
             </View>
           )}
         </View>
@@ -411,9 +419,9 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           >
             <SignalIcon size={17} color={signalColor} />
             <Text style={[styles.gpsTitle, { color: signalColor }]}>
-              {live.phase === "paused"
+              {finishing ? "Guardando recorrido…" : live.phase === "paused"
                 ? "GPS en pausa"
-                : starting && !watching
+                : gpsPending && !gpsWarning
                   ? "Activando GPS…"
                   : gpsWarning
                     ? "GPS no disponible"
@@ -555,6 +563,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
         {live.phase === "in_progress" ? (
           <ActionSurface
             onPress={handlePause}
+            disabled={finishing}
             style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Pausar actividad"
@@ -566,6 +575,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           live.phase === "paused" && (
             <ActionSurface
               onPress={handleResume}
+              disabled={finishing}
               style={({ pressed }) => [styles.resumeBtn, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Reanudar actividad"
@@ -957,6 +967,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
   },
+  legendPending: { color: AndeanTheme.colors.warningText },
   offRouteBanner: {
     flexDirection: "row",
     alignItems: "center",

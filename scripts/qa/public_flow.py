@@ -102,13 +102,32 @@ def run(page: Page, url: str, output: Path | None) -> None:
     expect(route).to_be_visible()
     print("OK · recuperación de búsqueda sin resultados")
 
+    # La barra no debe desaparecer con la barra de direcciones de Safari visible.
     page.set_viewport_size({"width": 320, "height": 568})
+    tabs = page.get_by_role("tablist", name="Secciones principales")
+    expect(tabs.get_by_role("tab")).to_have_count(5)
+    check_targets(tabs.get_by_role("tab"))
+    for name, hint in (("Planificar", "planificar una ruta"),
+                       ("Grabar", "grabar un recorrido"),
+                       ("Historial", "consultar tus recorridos")):
+        tab = tabs.get_by_role("tab", name=name, exact=True)
+        tab.press("Enter")
+        expect(dialog.get_by_text(hint, exact=False)).to_be_visible()
+        for label in ("Correo Electrónico", "Contraseña"):
+            expect(dialog.get_by_label(label, exact=True)).to_have_css("font-size", "16px")
+        dialog.get_by_role("button", name="Volver", exact=True).press("Enter")
+        expect(dialog).to_have_count(0)
+        expect(tab).to_be_focused()
+    print("OK · acceso contextual y retorno a las tres pestañas protegidas")
+
     button(page, ADVANCED).click()
     expect(button(page, "Filtrar duración > 6 h")).to_be_visible()
     check_targets(page.get_by_role("button"))
     capture("05-filtros-320")
     button(page, "Abrir menú de navegación").click()
     expect(dialog.get_by_label("Cerrar menú")).to_be_visible()
+    # WebKit monta el diálogo antes de que termine de deslizarse.
+    dialog.get_by_label("Ir al catálogo de rutas", exact=True).click(trial=True)
     check_targets(dialog.get_by_role("button"))
     expect(dialog.get_by_label("Gestión de usuarios y roles")).to_have_count(0)
     capture("06-menu-320")
@@ -117,6 +136,8 @@ def run(page: Page, url: str, output: Path | None) -> None:
     button(page, "Volver al inicio").click()
     expect(cards.first).to_be_visible()
     page.set_viewport_size({"width": 1280, "height": 840})
+    # Al cruzar el umbral de columnas se vuelve a montar la lista.
+    expect(tabs.get_by_role("tab", name="Explorar")).to_be_visible()
     expect(cards.first).to_be_visible()
     check_targets(page.get_by_role("button"))
     if cards.count() > 1:

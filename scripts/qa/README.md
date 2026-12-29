@@ -28,6 +28,20 @@ Puedes elegir otro servidor y guardar capturas fuera del repositorio.
 
 La prueba verifica búsqueda, filtros, detalle, acceso para compartir, registro y retorno como visitante. También cubre la recuperación tras una búsqueda vacía, el menú y la navegación a Descargas. Mide controles de al menos 44 × 44 px a 320, 390 y 1280 px de ancho. Con dos o más rutas comprueba la segunda columna en escritorio. Un fallo devuelve un código distinto de cero.
 
+## Giro y acceso en una pantalla compacta
+
+`public_flow.py` comprueba que las cinco pestañas estén disponibles a 320 × 568, que el acceso explique qué acción requiere una cuenta y que el foco vuelva a la pestaña de origen. Revisa que los campos de correo y contraseña tengan texto de 16 px.
+
+Con Expo Web en el puerto 3000 y Playwright instalado, ejecuta las pruebas de giro. Usan el perfil iPhone 14, datos de ejemplo y un formulario incompleto. No crean cuentas.
+
+```sh
+python -m playwright install webkit
+python scripts/qa/auth_rotation.py --browser webkit
+python scripts/qa/auth_rotation.py --browser chromium
+```
+
+Usa `--url` para cambiar el servidor y `--executable` para elegir un navegador local. La prueba verifica que se conserven los valores y la aceptación de términos en ambas orientaciones y que el primer error reciba el foco.
+
 ## Transiciones y foco del catálogo
 
 Usa una exportación web con varias rutas publicadas, preferiblemente las cinco rutas del emulador. Para ejecutar la segunda prueba instala el motor con `python -m playwright install webkit` y sus dependencias de sistema.
@@ -119,7 +133,8 @@ La segunda ejecución requiere WebKit de Playwright. Si la conexión a Firestore
 | Elegir dos rutas y consultar la primera | Se muestran las métricas comparadas y abre la ficha A |
 | Marcar nieve, noche y un elemento | El control sigue marcado al regresar, también en el árbol de accesibilidad |
 | Intentar enviar un aviso vacío y corregirlo | Se ve el mensaje de validación y después el aviso en la cuenta de administración. Desaparece de los abiertos al cerrar |
-| Importar GPX sintético de 10 puntos | Ambas sesiones muestran 3420 a 3480 m de altitud tras guardar y volver a abrir |
+| Reintentar sin mapa base | El nombre no se borra, Inicio está activo y se puede importar un archivo sin teselas |
+| Importar GPX sintético de 10 puntos | Ambas sesiones muestran 3420 a 3480 m de altitud tras guardar y volver a abrir. El editor tiene una sola dificultad activa |
 | Guardar sobre una versión modificada | Se conserva una copia independiente. En una segunda colisión se comprueba la recuperación remota con confirmación |
 | Grabar y solicitar revisión con `--record` | En la segunda sesión permanece la copia y el original sale de los borradores editables |
 | Cambiar los periodos con `--history` | Se puede consultar el resumen de 7 días y cambiar a 30 días y al total |

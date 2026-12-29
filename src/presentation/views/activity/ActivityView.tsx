@@ -7,7 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
-import { ChevronLeft, Route as RouteIcon, Mountain } from "lucide-react-native";
+import { Mountain } from "lucide-react-native";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
 import { RECORDING_WATCH_OPTIONS } from "../../../infrastructure/location/locationService";
@@ -21,6 +21,7 @@ import { ResultView } from "./ResultView";
 import { HistoryView } from "./HistoryView";
 import { ActivityDetailView } from "./ActivityDetailView";
 import { AndeanTheme } from "../../theme";
+import { ActivityShell } from "./ActivityShell";
 
 /**
  * HU-06 — Hub "Realizar una ruta existente".
@@ -39,7 +40,7 @@ const STEP_TITLES: Record<Step, string> = {
   prepare: "Preparar recorrido",
   tracking: "Actividad en curso",
   result: "Resultado",
-  history: "Historial",
+  history: "Mis actividades",
   detail: "Detalle de actividad",
 };
 
@@ -50,13 +51,18 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
   const error = useActivityStore((s) => s.error);
   const catalogRoutes = useActivityStore((s) => s.catalogRoutes);
 
-  const [step, setStep] = useState<Step>("boot");
+  const [step, setStep] = useState<Step>(() =>
+    live?.phase === "ready" ? "prepare" :
+    live?.phase === "in_progress" || live?.phase === "paused" ? "tracking" : "boot",
+  );
+  const [catalogRequested, setCatalogRequested] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
 
   useEffect(() => {
     const uid = currentUser?.uid;
     if (!uid || (live && live.phase !== "finished") || step !== "boot") return;
+    setCatalogRequested(true);
     void useActivityStore.getState().loadCatalog();
   }, [currentUser?.uid, live, step]);
 
@@ -67,11 +73,12 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
       setStep("tracking");
   }, [live, step]);
 
-  const handleBack = () => {
+  const handleBack = async () => {
     switch (step) {
       case "prepare":
-        // Cancelar la selección sin iniciar y volver al catálogo.
-        useActivityStore.getState().clearLive();
+        // Esperamos al borrado para que el estado «ready» no reabra la preparación.
+        await useActivityStore.getState().clearLive();
+        setCatalogRequested(false);
         setStep("boot");
         break;
       case "history":
@@ -120,27 +127,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={handleBack}
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-          style={styles.navBtn}
-        >
-          <ChevronLeft size={20} color={AndeanTheme.colors.text} />
-        </Pressable>
-        <View style={styles.headerTitleBox}>
-          <RouteIcon size={14} color={AndeanTheme.colors.textSecondary} />
-          <Text style={styles.headerTitle}>{STEP_TITLES[step]}</Text>
-        </View>
-        <View style={styles.navBtn} />
-      </View>
-
-      {/* Hoja blanca: catálogo y todos los pasos viven sobre la hoja clara. */}
-      <View style={styles.sheet}>
+    <ActivityShell step={step} title={STEP_TITLES[step]} onBack={handleBack}>
       {step === "boot" &&
-        (isLoading && catalogRoutes.length === 0 ? (
+        ((!catalogRequested || isLoading) && catalogRoutes.length === 0 ? (
           <View style={styles.center}>
             <ActivityIndicator color={AndeanTheme.colors.primary} />
             <Text style={styles.muted}>Cargando catálogo de rutas…</Text>
@@ -221,10 +210,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
       )}
 
       {step === "history" && (
-        <HistoryView
-          onSelect={handleSelectActivity}
-          onBack={() => handleBack()}
-        />
+        <HistoryView onSelect={handleSelectActivity} />
       )}
 
       {step === "detail" &&
@@ -236,42 +222,11 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
             onBack={() => handleBack()}
           />
         ) : null)}
-      </View>
-    </View>
+    </ActivityShell>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
-  header: {
-    width: "100%", maxWidth: 780, alignSelf: "center",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingTop: 5,
-    paddingBottom: 8,
-    gap: 8,
-  },
-  navBtn: { width: AndeanTheme.touchTarget, height: AndeanTheme.touchTarget, alignItems: "center", justifyContent: "center" },
-  headerTitleBox: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  headerTitle: {
-    color: AndeanTheme.colors.text,
-    fontSize: 17,
-    fontWeight: "800",
-    flexShrink: 1,
-  },
-  sheet: {
-    flex: 1,
-    backgroundColor: AndeanTheme.colors.sheet,
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-  },
   center: {
     flex: 1,
     alignItems: "center",

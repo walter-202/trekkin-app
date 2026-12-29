@@ -1,13 +1,13 @@
 import { calculateTrackDistanceKm } from '../../../core/domain/calculations';
 import { TrailProfile } from '../../components/field/TrailProfile';
 import React, { useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
 import { Save, ChevronRight, Check } from 'lucide-react-native';
 import { SaveDraftSchema, ROUTE_DIFFICULTY_VALUES } from '../../../core/domain/plan.schemas';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import { PlanPointPicker } from '../../components/plan/PlanPointPicker';
 import { WaypointEditor } from '../../components/plan/WaypointEditor';
-import { Banner, Button, Field } from '../../components/ui';
+import { ActionSurface, Banner, Button, Field, useReducedMotion } from '../../components/ui';
 import { sheetStyles } from '../../components/layout';
 import { AndeanTheme as T } from '../../theme';
 import { difficultyLabels } from '../../components/plan/planSummary';
@@ -21,6 +21,7 @@ interface PlanFormProps {
 /** Creación y edición usan el mismo borrador local y la misma validación. */
 export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
   const { plan, setPlanMeta, saveDraft, updatePlan, saving, error } = usePlanStore();
+  const reduced = useReducedMotion();
   const creating = mode === 'create';
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 380;
@@ -37,6 +38,15 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
   }, [plan?.startPoint, plan?.endPoint, plan?.waypoints]);
   if (!plan) return null;
 
+  function guidance() {
+    if (editingPoint) return 'Aplica las coordenadas o cancela la edición para guardar.';
+    if (saving) return 'Guardando…';
+    if (!plan?.startPoint && !plan?.endPoint) return 'Marca el inicio y el destino para guardar.';
+    if (!plan?.startPoint) return 'Falta marcar el inicio de la ruta.';
+    if (!plan.endPoint) return 'Falta marcar el destino de la ruta.';
+    return plan.hasEdits ? 'Cambios locales · Guarda para sincronizar' : 'Borrador sincronizado';
+  }
+
   const save = async (advance: boolean) => {
     if (saving || editingPoint) return;
     setAdvancing(advance);
@@ -48,7 +58,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
     });
     if (!parsed.success) {
       setMessage(parsed.error.issues[0]?.message ?? 'Revisa el nombre y los puntos de la ruta.');
-      scroll.current?.scrollTo({ y: 0 });
+      scroll.current?.scrollTo({ y: 0, animated: !reduced });
       return;
     }
     setMessage(null);
@@ -80,15 +90,15 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
         {!creating && (
           <View style={styles.options}>
             <Text style={sheetStyles.fieldLabel}>Dificultad estimada</Text>
-            <View style={styles.chips}>
+            <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Dificultad estimada">
               {ROUTE_DIFFICULTY_VALUES.map((value) => {
                 const active = plan.difficulty === value;
                 return (
-                  <Pressable
+                  <ActionSurface
                     key={value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setPlanMeta({ difficulty: value })}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    onPress={() => { if (!active) setPlanMeta({ difficulty: value }); }}
                     style={({ pressed }) => [
                       styles.chip,
                       compact && styles.compactChip,
@@ -100,7 +110,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
                     <Text style={[styles.chipText, active && styles.selected]}>
                       {difficultyLabels[value]}
                     </Text>
-                  </Pressable>
+                  </ActionSurface>
                 );
               })}
             </View>
@@ -131,7 +141,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
           onImported={() => {
             setImported(true);
             setMessage(null);
-            scroll.current?.scrollTo({ y: 0 });
+            scroll.current?.scrollTo({ y: 0, animated: !reduced });
           }}
         />
       )}
@@ -160,15 +170,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
       />
       {!error && (
         <Text accessibilityLiveRegion="polite" style={styles.status}>
-          {editingPoint
-            ? 'Aplica las coordenadas o cancela la edición para guardar.'
-            : saving
-              ? 'Guardando…'
-              : plan.hasEdits
-                ? 'Cambios locales · Guarda para sincronizar'
-                : creating
-                  ? 'Marca el inicio y el destino para guardar.'
-                  : 'Borrador sincronizado'}
+          {guidance()}
         </Text>
       )}
     </ScrollView>

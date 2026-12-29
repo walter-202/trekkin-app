@@ -31,6 +31,7 @@ import {
 } from '../core/application/offline/DownloadRouteOffline.usecase';
 import { ListOfflineRoutesUseCase } from '../core/application/offline/ListOfflineRoutes.usecase';
 import { GetOfflineRouteUseCase } from '../core/application/offline/GetOfflineRoute.usecase';
+import { downloadProgress } from '../presentation/views/explore/downloadProgress';
 
 interface TestResult {
   id: string;
@@ -596,6 +597,21 @@ export async function runOfflineAcceptanceTests(): Promise<TestResult[]> {
     'BK-014: DownloadRouteOfflineUseCase propaga progreso por bytes y bandera resumed',
     sawResumed40 && sawTrail50 && sawInfo100,
     `events=${progressEvents.length}, resumed40=${sawResumed40}, trail50=${sawTrail50}, info100=${sawInfo100}`,
+  );
+
+  const displayed = progressEvents.map(downloadProgress);
+  const rounded = downloadProgress({
+    stage: 'map', progressPercent: 100, bytesWritten: 996, bytesExpected: 1000,
+  });
+  recordTest(
+    'La descarga diferencia transferencia, verificación y guardado sin completar antes de tiempo',
+    displayed.some(p => p.percent === 40 && p.step === 'Paso 1 de 3') &&
+      displayed.some(p => p.label === 'Verificando el mapa…' && p.percent === null) &&
+      displayed.some(p => p.percent === 50 && p.step === 'Paso 2 de 3') &&
+      displayed.some(p => p.label === 'Verificando el recorrido GPX…' && p.percent === null) &&
+      displayed.some(p => p.label === 'Guardando la ruta…' && p.step === 'Paso 3 de 3') &&
+      displayed.every(p => p.percent !== 100) && rounded.percent === 99,
+    displayed.map(p => p.label).join(' · '),
   );
 
   return results;

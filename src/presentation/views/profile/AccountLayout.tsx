@@ -34,12 +34,12 @@ export function AccountLayout({
   children,
   scrollRef,
 }: Props) {
-  const { width } = useWindowDimensions();
-  const compact = width < 360;
-  const wide = width >= 860;
+  const { width, height, fontScale } = useWindowDimensions();
+  const wide = width / fontScale >= 860;
+  const compact = !wide && (width < 360 || height < 720);
 
   const identityHeader = (
-    <View style={[styles.header, wide && styles.side]}>
+    <View style={[styles.header, compact && styles.compactHeader, wide && styles.side]}>
       <Contour />
       <View style={[styles.column, compact && styles.compact, wide && styles.sideInner]}>
         <View style={styles.row}>
@@ -97,7 +97,7 @@ export function AccountLayout({
   );
 
   const sheetPane = (
-    <View style={[styles.sheet, wide && styles.sheetWide]}>
+    <View style={[styles.sheet, compact && styles.compactSheet, wide && styles.sheetWide]}>
       <View style={[styles.column, compact && styles.compact, wide && styles.sheetWideInner]}>
         {children}
       </View>
@@ -115,17 +115,10 @@ export function AccountLayout({
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        {wide ? (
-          <FadeSlideIn duration={200} offset={8} style={styles.shell}>
-            {identityHeader}
-            {sheetPane}
-          </FadeSlideIn>
-        ) : (
-          <>
-            {identityHeader}
-            {sheetPane}
-          </>
-        )}
+        <FadeSlideIn duration={200} offset={8} style={wide ? styles.shell : styles.content}>
+          {identityHeader}
+          {sheetPane}
+        </FadeSlideIn>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -206,6 +199,8 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   compact: { paddingHorizontal: spacing.lg, gap: spacing.md },
+  compactHeader: { paddingBottom: spacing.md },
+  compactSheet: { paddingVertical: spacing.md },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
   wideIdentity: { gap: spacing.md },
   back: {

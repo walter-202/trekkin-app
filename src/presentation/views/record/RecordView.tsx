@@ -1,6 +1,6 @@
 import { ResolveDraft } from './ResolveDraft';
 import React, { useEffect, useState } from 'react';
-import { ActionSurface, ProgressMeter } from '../../components/ui';
+import { ActionSurface, FadeSlideIn, ProgressMeter } from '../../components/ui';
 import { View, Text, StyleSheet } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
 import { useAuth } from '../../../infrastructure/auth/AuthContext';
@@ -214,7 +214,7 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange
       </View>
 
       {/* Hoja blanca: todos los pasos viven sobre la hoja clara (capas duales). */}
-      <View style={styles.sheet}>
+      <FadeSlideIn key={step} style={styles.sheet} duration={AndeanTheme.motion.exit} offset={5}>
         {step === 'drafts' && <DraftsView onCreate={() => openPlan()} onOpen={openPlan} />}
         {step === 'create' && <CreateRouteView onSaved={handleSaved} />}
         {step === 'editor' && <PlanEditorView onContinue={() => setStep('confirm')} />}
@@ -247,7 +247,7 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange
         {step === 'detail' && lastSaved && (
           <ActivityDetailView activity={lastSaved} onBack={() => setStep('summary')} />
         )}
-      </View>
+      </FadeSlideIn>
 
       {plan?.creatorId === currentUser.uid && draftConflict && (
         <ResolveDraft done={() => setStep('editor')} />

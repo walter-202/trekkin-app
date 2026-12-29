@@ -22,7 +22,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({ onBack, onSucc
     displayName: currentUser?.displayName ?? "",
     username: currentUser?.username || currentUser?.email.split("@")[0] || "",
   };
-  const { values, field, busy, message, handleSubmit, change } = useAuthForm(
+  const { values, field, busy, message, errors, handleSubmit, change } = useAuthForm(
     UpdateProfileSchema, initial,
     { onSuccess: () => { setSaved(true); top(); }, onFailure: top },
     updateProfile,
@@ -51,7 +51,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({ onBack, onSucc
           onChangeText={(v) => change("username", v.replace(/^@/, ""))}
           placeholder="caminante_bolivia" autoComplete="username" editable={!locked}
           onSubmitEditing={submit} icon={<AtSign size={17} color={colors.fieldIcon} />} />
-        <Text style={styles.hint}>De 3 a 80 caracteres. Usa letras, números, puntos o guion bajo.</Text>
+        {!errors.username && <Text style={styles.hint}>De 3 a 80 caracteres. Usa letras, números, puntos o guion bajo.</Text>}
       </View>
       <AccountEmail email={currentUser.email} />
       <Button title="Guardar cambios" onPress={submit} loading={busy} disabled={!changed || locked}

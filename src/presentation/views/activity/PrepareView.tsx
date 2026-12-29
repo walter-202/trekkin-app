@@ -8,6 +8,7 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  useWindowDimensions,
   Image,
 } from "react-native";
 import {
@@ -22,7 +23,8 @@ import {
   WifiOff,
   Download,
 } from "lucide-react-native";
-import { RouteMap, type MapStatus } from "../../components/map/RouteMap";
+import type { MapStatus } from "../../components/map/RouteMap";
+import { ActivityMap } from "./ActivityMap";
 import { MapThemeSelector } from "../../components/map/MapThemeSelector";
 import { GetRoutePreviewPointsUseCase, hasDownloadPackage } from "../../../core/application/explore/RouteDetailSupport.usecase";
 import { DEFAULT_MAP_THEME, type OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
@@ -67,6 +69,7 @@ function toPlannedPoint(p: {
 }
 
 export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
+  const { height } = useWindowDimensions();
   const live = useActivityStore((s) => s.live);
   const [beginning, setBeginning] = useState(false);
   const [locationAttempt, setLocationAttempt] = useState(0);
@@ -84,7 +87,8 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
   const [routeTrail, setRouteTrail] = useState<Coordinates[]>([]);
 
   // HU-04: Verificación pre-flight offline
-  const { map, refresh } = useActivityMap(live?.route.routeId);
+  const mapSource = useActivityMap(live?.route.routeId);
+  const { map, checking, refresh } = mapSource;
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [remoteRoute, setRemoteRoute] = useState<RouteModel | null>(null);
   const [showFarConfirm, setShowFarConfirm] = useState(false);
@@ -230,9 +234,9 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
     <>
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.mapBlock}>
-        <RouteMap
+        <ActivityMap
           onStatus={setMapStatus}
-          offlinePackPath={map?.path}
+          source={mapSource}
           trail={trail}
           pointsOfInterest={route.checkpoints}
           start={toPlannedPoint(route.startPoint)}
@@ -249,7 +253,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
           fitTo={fitTo}
           followUser={false}
           mapTheme={mapTheme}
-          height={260}
+          height={Math.min(260, Math.max(185, height * 0.34))}
           accessibilityLabel={`Mapa de ${route.routeTitle}`}
         >
           <MapThemeSelector
@@ -257,11 +261,11 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
             onChange={setMapTheme}
             offlinePackActive={Boolean(map)}
           />
-        </RouteMap>
+        </ActivityMap>
       </View>
 
       {/* 2. Badge de estado offline o alerta de pre-flight */}
-      {map && mapStatus === "trace" ? (
+      {checking ? null : map && mapStatus === "trace" ? (
         <View style={styles.offlineWarningCard}>
           <WifiOff size={16} color={AndeanTheme.colors.warningText} />
           <Text style={[styles.offlineWarningText, { flex: 1 }]}>

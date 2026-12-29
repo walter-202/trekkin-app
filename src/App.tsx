@@ -12,7 +12,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import * as Linking from "expo-linking";
-import { AppNavigation, Brand, RecordingShortcut } from "./presentation/components/nav/AppNavigation";
+import { AppNavigation, Brand, RecordingShortcut, tabId } from "./presentation/components/nav/AppNavigation";
 import { Menu, LogIn } from "lucide-react-native";
 import { AuthProvider, useAuth } from "./infrastructure/auth/AuthContext";
 import { AuthView } from "./presentation/views/auth/AuthView";
@@ -28,7 +28,7 @@ import { useRecordingLifecycle } from "./presentation/views/activity/useRecordin
 import { ActivityView } from "./presentation/views/activity/ActivityView";
 import { HistoryHubView } from "./presentation/views/activity/HistoryHubView";
 import { Drawer, type DrawerRoute } from "./presentation/components/nav/Drawer";
-import { ActionSurface, Banner, ROUTE_TRANSITION_IDS } from "./presentation/components/ui";
+import { ActionSurface, Banner, FadeSlideIn, focusRouteTarget, ROUTE_TRANSITION_IDS } from "./presentation/components/ui";
 import { AndeanTheme } from "./presentation/theme";
 import { clearRouteLink, watchRouteLinks } from "./infrastructure/share/routeLinks";
 import { parseShareLink } from "./core/domain/share.schemas";
@@ -72,8 +72,16 @@ const menuFor: Record<Screen, DrawerRoute> = {
 
 type AuthIntent =
   | { kind: "login"; fromMenu?: boolean }
-  | { kind: "navigate"; screen: Screen }
+  | { kind: "navigate"; screen: Screen; fromMenu: boolean }
   | { kind: "share" | "start"; routeId: string };
+
+const accessHints: Partial<Record<Screen, string>> = {
+  record: "Inicia sesión para planificar una ruta y guardar tus borradores.",
+  "free-record": "Inicia sesión para grabar un recorrido desde tu ubicación.",
+  history: "Inicia sesión para consultar tus recorridos y tu progreso.",
+  activity: "Inicia sesión para seguir una ruta con GPS.",
+  profile: "Inicia sesión para ver y editar tu perfil.",
+};
 
 function Gate() {
   const { currentUser, loading, isAdmin, isGuest, continueAsGuest } = useAuth();
@@ -195,7 +203,7 @@ function Gate() {
 
   const requestLogin = () => setAuthIntent({ kind: "login" });
 
-  const handleNavigate = (route: DrawerRoute) => {
+  const handleNavigate = (route: DrawerRoute, fromMenu = false) => {
     if (route === "login")
       return setAuthIntent({ kind: "login", fromMenu: true });
     const session = useActivityStore.getState().live;
@@ -204,7 +212,7 @@ function Gate() {
     const target = route === "free-record" && hasSession ? "activity" : destinations[route];
     if (target === "users" && !isAdmin) return;
     if (!currentUser && target !== "explore" && target !== "downloads") {
-      setAuthIntent({ kind: "navigate", screen: target });
+      setAuthIntent({ kind: "navigate", screen: target, fromMenu });
       return;
     }
     setPendingRouteId(null);
@@ -217,12 +225,13 @@ function Gate() {
 
   const cancelAuth = () => {
     setAuthIntent(null);
-    if (
-      authIntent?.kind === "navigate" ||
-      (authIntent?.kind === "login" && authIntent.fromMenu)
-    ) {
-      // El elemento previo del menú ya no está montado.
+    if (authIntent?.kind !== "navigate" && authIntent?.kind !== "login") return;
+    if (authIntent.fromMenu) {
       requestAnimationFrame(() => menuButton.current?.focus());
+    } else if (authIntent.kind === "navigate") {
+      // El diálogo oculta las pestañas. Restaurar el foco una vez montadas.
+      const id = tabId(menuFor[authIntent.screen]);
+      requestAnimationFrame(() => focusRouteTarget(id));
     }
   };
 
@@ -392,7 +401,7 @@ function Gate() {
       {/* Contenido principal */}
       {screen !== "activity" && screen !== "free-record" && !(screen === "record" && nested) &&
         <RecordingShortcut uid={uid} onReturn={() => handleNavigate("actividad")} />}
-      <View style={styles.content}>
+      <FadeSlideIn key={screen} style={styles.content} offset={4} duration={160}>
         {startError ? <Banner tone="error" message={startError} /> : null}
         {pendingStart ? (
           <Text style={styles.loadingText} accessibilityLiveRegion="polite">
@@ -400,8 +409,8 @@ function Gate() {
           </Text>
         ) : null}
         {mainContent}
-      </View>
-      {!wide && showShortcuts && height >= 610 && fontScale <= 1.3 && (
+      </FadeSlideIn>
+      {!wide && showShortcuts && height >= 540 && fontScale <= 1.3 && (
         <AppNavigation guest={!currentUser} active={menuFor[screen]} onNavigate={handleNavigate} />
       )}
 
@@ -411,6 +420,10 @@ function Gate() {
           onBack={cancelAuth}
           onSuccess={handleAuthSuccess}
           sharing={authIntent.kind === "share"}
+          destinationHint={
+            authIntent.kind === "navigate" ? accessHints[authIntent.screen]
+              : authIntent.kind === "start" ? accessHints.activity : undefined
+          }
         />
       ) : null}
       {!authIntent ? (
@@ -419,7 +432,7 @@ function Gate() {
           active={menuFor[screen]}
           currentUser={currentUser}
           isAdmin={isAdmin}
-          onNavigate={handleNavigate}
+          onNavigate={(route) => handleNavigate(route, true)}
           onClose={() => setDrawerOpen(false)}
         />
       ) : null}

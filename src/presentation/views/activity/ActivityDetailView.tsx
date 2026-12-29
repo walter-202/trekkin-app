@@ -25,7 +25,7 @@ import {
   type PhotoResult,
 } from "../../../infrastructure/media/photoService";
 import { ActivitySyncBanner } from "./ActivitySyncBanner";
-import { RouteMap } from "../../components/map/RouteMap";
+import { ActivityMap } from "./ActivityMap";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
 import { DownloadActivityGpxUseCase } from "../../../core/application/activity/activityGpx";
@@ -114,7 +114,6 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
   const [loading, setLoading] = useState(initialActivity ? false : true);
   const [remotePoints, setRemotePoints] = useState<Coordinates[] | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [gpxLoading, setGpxLoading] = useState(false);
   const [gpxError, setGpxError] = useState<string | null>(null);
 
   const storeActivity = useActivityStore((s) =>
@@ -124,7 +123,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
       : null,
   );
   const displayActivity = storeActivity ?? activity;
-  const { map } = useActivityMap(displayActivity?.routeId);
+  const mapSource = useActivityMap(displayActivity?.routeId);
 
   useEffect(() => {
     if (initialActivity) {
@@ -151,7 +150,6 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
   }, [currentUser?.uid, id, initialActivity, attempt]);
 
   useEffect(() => {
-    setGpxLoading(false);
     setRemotePoints(null);
     setGpxError(null);
     if (
@@ -162,7 +160,6 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
       return;
     }
     let active = true;
-    setGpxLoading(true);
     void (async () => {
       try {
         const { activityGpxService } = await import(
@@ -189,8 +186,6 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         setGpxError(
           "No se pudo recuperar el trazado GPX completo. Verifica tu conexión y vuelve a intentarlo.",
         );
-      } finally {
-        if (active) setGpxLoading(false);
       }
     })();
     return () => {
@@ -242,6 +237,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
     displayActivity.recordedPoints.length > 0
       ? displayActivity.recordedPoints
       : (remotePoints ?? []);
+  const gpxLoading = displayActivity.gpx?.status === "uploaded" && !trackPoints.length && !gpxError;
   const checkpoints = displayActivity.checkpoints ?? [];
   const first = trackPoints[0];
   const last = trackPoints[trackPoints.length - 1];
@@ -310,8 +306,8 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
         </Text>
       )}
       {trackPoints.length > 0 && (
-        <RouteMap
-          offlinePackPath={map?.path}
+        <ActivityMap
+          source={mapSource}
           track={trackPoints}
           pointsOfInterest={checkpoints}
           start={

@@ -22,6 +22,21 @@ Corte del 28 de diciembre de 2026. La siguiente tabla resume lo disponible en c�
 
 Las novedades de V2 son la comparación de dos rutas y una primera versión de estadísticas privadas. Las fechas que siguen conservan la evidencia de entregas anteriores. Los requisitos descartados en la planificación oficial se mantienen fuera del alcance de esta entrega.
 
+## Interfaz web para iPhone · 2026-12-29
+
+Revisión transversal sobre `2ac7d32`. Se conservan los porcentajes de aceptación. Las pruebas públicas se ejecutaron contra Expo Web en el puerto 3000. Los recorridos privados usaron una exportación web con Firebase Emulator Suite y cuentas ficticias. [Cómo repetir las pruebas](../scripts/qa/README.md).
+
+| Historias | Evidencia de la revisión |
+| --- | --- |
+| HU-01, HU-02 | `auth_rotation.py` conserva correo, nombre y términos al girar, enfoca el primer error y permite salir como visitante. Se verificó el cambio de alias con una cuenta local. |
+| HU-03, HU-05, HU-13 | `public_flow.py` revisa las pestañas a 320 × 568, el acceso contextual y la devolución del foco. Al elegir dos rutas se muestra el inicio de la comparación. En los cinco escenarios de `view_transitions.py` por motor, WebKit y Chromium conservaron la posición y el foco al volver. |
+| HU-04, HU-11 | `offline_hu4.test.ts` distingue el avance del archivo del guardado final. El navegador abrió el mapa vectorial de Obrajes sin red y permitió seguir la ruta hasta marcar una visita. Se reconectó antes del guardado. |
+| HU-06, HU-08, HU-09, HU-12 | `ActivityShell` unifica la navegación y `ActivityMap` espera el paquete local. Con GPS y cámara simulados se probaron pausa, reanudación, parada con foto, resumen, historial, exportación y recuperación del GPX. |
+| HU-07 | Los cuatro pasos se probaron con mapa en línea, errores por coordenada, recuperación del mapa al reconectar y reapertura del borrador. `field_features.py` verifica la importación sin mapa y los conflictos entre dos sesiones. |
+| HU-10 | El reporte ficticio llegó a la bandeja local y se comprobó su cierre. Se verificaron los filtros, la protección de la cuenta propia y la cancelación de cambios de rol y bloqueo. |
+
+En WebKit se necesitó recargar para reconocer el permiso de ubicación tras denegarlo. Durante la recarga se interrumpieron dos escuchas del emulador de Firestore. El mapa público pudo pasar al esquema sin mapa base. Falta verificar en un iPhone físico el teclado, VoiceOver, los permisos, la cámara y el funcionamiento con la pantalla bloqueada. Esta ronda web no certifica Expo Go ni una compilación nativa.
+
 ## Validación móvil de Obrajes · 2026-12-29
 
 Se utilizó la base `529476d` con usuarios ficticios en Firebase Emulator Suite. El primer APK de QA se instaló en un emulador Android 11 x86_64. Se conservan los porcentajes de aceptación hasta la verificación en dispositivos físicos.

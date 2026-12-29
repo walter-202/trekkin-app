@@ -79,6 +79,8 @@ export const AndeanTheme = {
       xs: 11,
       sm: 13,
       md: 15,
+      // Safari amplía el formulario al enfocar caracteres menores de 16 px.
+      input: 16,
       lg: 18,
       xl: 22,
       xxl: 28,

@@ -8,7 +8,7 @@ import {
   ScrollView,
   Platform,
 } from "react-native";
-import { ArrowLeft, Crosshair, AlertTriangle } from "lucide-react-native";
+import { Crosshair, AlertTriangle } from "lucide-react-native";
 import * as Location from "expo-location";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { useActivityStore } from "../../../infrastructure/persistence/useActivityStore";
@@ -29,6 +29,7 @@ import { HistoryView } from "../activity/HistoryView";
 import { ActivityDetailView } from "../activity/ActivityDetailView";
 import { freeRecordingBootAction } from "./freeRecordingBoot";
 import { AndeanTheme } from "../../theme";
+import { ActivityShell } from "../activity/ActivityShell";
 
 /**
  * HU-08 — Grabación libre: GRABAR RUTA sin plan, borrador ni destino.
@@ -42,7 +43,7 @@ const TITLES: Record<FreeStep, string> = {
   locating: "Grabación libre",
   tracking: "Grabación libre",
   result: "Resumen de ruta",
-  history: "Historial",
+  history: "Mis actividades",
   detail: "Detalle del recorrido",
 };
 
@@ -77,7 +78,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
           setPermissionDenied(true);
           setLocError(
             Platform.OS === "web"
-              ? "Permiso de ubicación denegado. Habilita la ubicación en los permisos de este sitio y vuelve a intentarlo."
+              ? "Permiso de ubicación denegado. Permite la ubicación para este sitio y reintenta. Si el aviso persiste, recarga la página y vuelve a Grabar."
               : "Permiso de ubicación denegado. Activa la ubicación de Trekkin en Ajustes y vuelve a intentarlo.",
           );
           return;
@@ -201,143 +202,91 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={goBack}
-          style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
-          accessibilityLabel="Volver"
-        >
-          <ArrowLeft size={18} color={AndeanTheme.colors.text} />
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.headerTitle}>
-          {TITLES[step]}
-        </Text>
-      </View>
+    <ActivityShell step={step} title={TITLES[step]} onBack={goBack}>
+      {step === "locating" && (
+        <ScrollView contentContainerStyle={styles.center}>
+          {locating || !locError ? (
+            <>
+              <ActivityIndicator color={AndeanTheme.colors.primaryDark} size="large" />
+              <Text style={styles.centerTitle}>Obteniendo tu ubicación GPS…</Text>
+              <Text style={styles.centerText}>
+                Quédate al aire libre unos segundos para mejorar la precisión.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Crosshair size={32} color={AndeanTheme.colors.fieldIcon} />
+              <Text style={styles.centerTitle}>Graba desde donde estás</Text>
+              <Text style={styles.centerText}>
+                Usaremos tu ubicación GPS actual como punto inicial. No necesitas planificar ni
+                elegir destino.
+              </Text>
+              <View accessibilityRole="alert" style={styles.errorBanner}>
+                <AlertTriangle size={14} color={AndeanTheme.colors.errorText} />
+                <Text style={styles.errorText}>{locError}</Text>
+              </View>
+              {permissionDenied && <ForegroundLocationSettings onGranted={requestFixAndStart} />}
+              <Pressable
+                onPress={requestFixAndStart}
+                style={({ pressed }) => [styles.startBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Obtener ubicación e iniciar grabación"
+              >
+                <Text style={styles.startBtnText}>Reintentar</Text>
+              </Pressable>
+            </>
+          )}
+        </ScrollView>
+      )}
 
-      {/* Hoja blanca: locating/tracking/result/detail sobre hoja clara. */}
-      <View style={styles.sheet}>
-        {step === "locating" && (
-          <ScrollView contentContainerStyle={styles.center}>
-            {locating ? (
-              <>
-                <ActivityIndicator color={AndeanTheme.colors.primaryDark} size="large" />
-                <Text style={styles.centerTitle}>Obteniendo tu ubicación GPS…</Text>
-                <Text style={styles.centerText}>
-                  Quédate al aire libre unos segundos para mejorar la precisión.
-                </Text>
-              </>
-            ) : (
-              <>
-                <Crosshair size={32} color={AndeanTheme.colors.fieldIcon} />
-                <Text style={styles.centerTitle}>Graba desde donde estás</Text>
-                <Text style={styles.centerText}>
-                  Usaremos tu ubicación GPS actual como punto inicial. No necesitas planificar ni
-                  elegir destino.
-                </Text>
-                {locError && (
-                  <View accessibilityRole="alert" style={styles.errorBanner}>
-                    <AlertTriangle size={14} color={AndeanTheme.colors.errorText} />
-                    <Text style={styles.errorText}>{locError}</Text>
-                  </View>
-                )}
-                {permissionDenied && <ForegroundLocationSettings onGranted={requestFixAndStart} />}
-                <Pressable
-                  onPress={requestFixAndStart}
-                  style={({ pressed }) => [styles.startBtn, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Obtener ubicación e iniciar grabación"
-                >
-                  <Text style={styles.startBtnText}>
-                    {locError ? "Reintentar" : "Obtener ubicación e iniciar"}
-                  </Text>
-                </Pressable>
-              </>
-            )}
-          </ScrollView>
-        )}
+      {step === "tracking" && (
+        <TrackingView
+          onFinish={handleFinished}
+          watchOptions={RECORDING_WATCH_OPTIONS}
+          mode="free"
+        />
+      )}
 
-        {step === "tracking" && (
-          <TrackingView
-            onFinish={handleFinished}
-            watchOptions={RECORDING_WATCH_OPTIONS}
-            mode="free"
-          />
-        )}
+      {step === "result" && lastSaved && (
+        <ResultView
+          saved={lastSaved}
+          onViewTrack={() => {
+            setDetailId(null);
+            setDetailFromHistory(false);
+            setStep("detail");
+          }}
+          onGoHistory={() => setStep("history")}
+          onClose={handleDone}
+        />
+      )}
 
-        {step === "result" && lastSaved && (
-          <ResultView
-            saved={lastSaved}
-            onViewTrack={() => {
+      {step === "history" && (
+        <HistoryView
+          onSelect={(id) => {
+            setDetailId(id);
+            setDetailFromHistory(true);
+            setStep("detail");
+          }}
+        />
+      )}
+
+      {step === "detail" &&
+        (detailId ? (
+          <ActivityDetailView
+            id={detailId}
+            onBack={() => {
               setDetailId(null);
-              setDetailFromHistory(false);
-              setStep("detail");
+              setStep("history");
             }}
-            onGoHistory={() => setStep("history")}
-            onClose={handleDone}
           />
-        )}
-
-        {step === "history" && (
-          <HistoryView
-            onSelect={(id) => {
-              setDetailId(id);
-              setDetailFromHistory(true);
-              setStep("detail");
-            }}
-            onBack={() => setStep("result")}
-          />
-        )}
-
-        {step === "detail" &&
-          (detailId ? (
-            <ActivityDetailView
-              id={detailId}
-              onBack={() => {
-                setDetailId(null);
-                setStep("history");
-              }}
-            />
-          ) : lastSaved ? (
-            <ActivityDetailView activity={lastSaved} onBack={() => setStep("result")} />
-          ) : null)}
-      </View>
-    </View>
+        ) : lastSaved ? (
+          <ActivityDetailView activity={lastSaved} onBack={() => setStep("result")} />
+        ) : null)}
+    </ActivityShell>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: AndeanTheme.colors.background },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 12,
-  },
-  headerBtn: {
-    width: AndeanTheme.touchTarget,
-    height: AndeanTheme.touchTarget,
-    borderRadius: AndeanTheme.borderRadius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: AndeanTheme.colors.card,
-    borderWidth: 1,
-    borderColor: AndeanTheme.colors.border,
-  },
-  headerTitle: {
-    flex: 1,
-    color: AndeanTheme.colors.text,
-    fontSize: 18,
-    fontWeight: "800",
-  },
-  sheet: {
-    flex: 1,
-    backgroundColor: AndeanTheme.colors.sheet,
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-  },
   center: {
     flexGrow: 1,
     alignSelf: "center",

@@ -1,10 +1,9 @@
 import { PersonalStats } from "./PersonalStats";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { ActionSurface, Button, EmptyState } from "../../components/ui";
 import {
   View,
   Text,
-  Pressable,
   StyleSheet,
   FlatList,
   ScrollView,
@@ -14,7 +13,6 @@ import {
 import {
   History,
   ChevronRight,
-  ArrowUp,
   CloudOff,
   Route,
   Clock3,
@@ -35,16 +33,11 @@ import { sheetStyles } from "../../components/layout";
 interface HistoryViewProps {
   onSelect: (id: string) => void;
   onExplore?: () => void;
-  onBack: () => void;
-  /** Oculta el título de sección cuando el padre ya lo muestra (p. ej. HistoryHubView). */
-  showHeader?: boolean;
 }
 
 export const HistoryView: React.FC<HistoryViewProps> = ({
   onSelect,
   onExplore,
-  onBack,
-  showHeader = true,
 }) => {
   const { width, fontScale } = useWindowDimensions();
   const columns = width / fontScale >= 820 ? 2 : 1;
@@ -55,22 +48,25 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const isLoading = useActivityStore((s) => s.isLoading);
   const error = useActivityStore((s) => s.error);
 
+  const [loadedUid, setLoadedUid] = useState<string>();
+
   useEffect(() => {
     if (!uid) return;
-    useActivityStore.getState().listActivities(uid);
+    let active = true;
+    void useActivityStore.getState().listActivities(uid).then(() => {
+      if (active) setLoadedUid(uid);
+    });
+    return () => { active = false; };
   }, [uid]);
 
+  // Si no hay registros locales, el historial remoto aún puede estar en tránsito.
+  const checking = !activities.length && (isLoading || loadedUid !== uid);
   return (
     <View style={styles.container}>
-      {showHeader ? (
-        <View style={styles.headerRow}>
-          <Text style={sheetStyles.sectionTitle}>Mis actividades</Text>
-        </View>
-      ) : null}
-
-      {isLoading ? (
+      {checking ? (
         <View style={styles.center}>
           <ActivityIndicator color={AndeanTheme.colors.primaryDark} />
+          <Text accessibilityLiveRegion="polite" style={sheetStyles.muted}>Cargando actividades…</Text>
         </View>
       ) : error && activities.length === 0 ? (
         <ScrollView contentContainerStyle={styles.center}>
@@ -188,25 +184,12 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           }}
         />
       )}
-
-      {showHeader && (
-        <Pressable
-          onPress={onBack}
-          style={styles.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-        >
-          <ArrowUp size={14} color={AndeanTheme.colors.inkSecondary} />
-          <Text style={styles.backText}>Volver</Text>
-        </Pressable>
-      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  headerRow: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 4 },
   list: {
     alignSelf: "center",
     width: "100%",
@@ -291,14 +274,5 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 24,
   },
-  backBtn: {
-    minHeight: AndeanTheme.touchTarget,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    paddingVertical: 12,
-  },
-  backText: { color: AndeanTheme.colors.inkSecondary, fontSize: 12 },
   pressed: { backgroundColor: AndeanTheme.colors.successBg },
 });

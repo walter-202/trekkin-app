@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
@@ -20,7 +19,7 @@ import { userProfileService } from "../../../infrastructure/database/userProfile
 import { accountLogService } from "../../../infrastructure/database/accountLogService";
 import { useAuth } from "../../../infrastructure/auth/AuthContext";
 import { AndeanTheme } from "../../theme";
-import { Banner, Button } from "../../components/ui";
+import { ActionSurface, Banner, Button } from "../../components/ui";
 import { ScreenShell, sheetStyles } from "../../components/layout";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 import { formatDate } from "../../utils/format";
@@ -198,14 +197,14 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       <View style={styles.center}>
         <Banner tone="error" message={error ?? "Usuario no encontrado."} />
         <Button title="Reintentar" onPress={load} />
-        <Pressable
+        <ActionSurface
           onPress={onBack}
           style={styles.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Volver a la lista de usuarios"
         >
           <Text style={styles.backBtnText}>Volver a la lista</Text>
-        </Pressable>
+        </ActionSurface>
       </View>
     );
   }
@@ -217,7 +216,8 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
       header={
         <>
           <View style={styles.topBar}>
-            <Pressable
+            <ActionSurface
+              dark
               onPress={onBack}
               hitSlop={8}
               style={({ pressed }) => [styles.link, pressed && styles.pressed]}
@@ -226,7 +226,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
             >
               <ArrowLeft size={16} color={AndeanTheme.colors.primaryLight} />
               <Text style={styles.linkText}>Usuarios</Text>
-            </Pressable>
+            </ActionSurface>
             <View style={styles.badge}>
               <ShieldCheck size={12} color={AndeanTheme.colors.amberLight} />
               <Text style={styles.badgeText}>ADMINISTRACIÓN</Text>
@@ -277,7 +277,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
             {ROLE_OPTIONS.map((opt) => {
               const active = user.role === opt.role;
               return (
-                <Pressable
+                <ActionSurface
                   key={opt.role}
                   onPress={() => setConfirm({ type: "role", role: opt.role })}
                   disabled={active}
@@ -291,13 +291,13 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
                   >
                     {active ? `Rol actual · ${opt.label}` : opt.label}
                   </Text>
-                </Pressable>
+                </ActionSurface>
               );
             })}
           </View>
 
           <View style={sheetStyles.actions}>
-            <Pressable
+            <ActionSurface
               onPress={() =>
                 setConfirm({ type: user.isBlocked ? "unblock" : "block" })
               }
@@ -318,7 +318,7 @@ export const UserDetailView: React.FC<UserDetailViewProps> = ({
               <Text style={[styles.actionBtnText, !user.isBlocked && styles.dangerText]}>
                 {user.isBlocked ? "Desbloquear cuenta" : "Bloquear cuenta"}
               </Text>
-            </Pressable>
+            </ActionSurface>
           </View>
         </>
       )}

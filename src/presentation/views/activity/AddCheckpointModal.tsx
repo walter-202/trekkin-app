@@ -326,7 +326,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     color: AndeanTheme.colors.ink,
-    fontSize: 13,
+    fontSize: AndeanTheme.typography.sizes.input,
   },
   notes: { minHeight: 72, textAlignVertical: "top" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

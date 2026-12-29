@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { CoordinatesSchema } from '../../../core/domain/activity.schemas';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import { AndeanTheme as T } from '../../theme';
-import { Button, Field } from '../ui';
+import { ActionSurface, Button, Field } from '../ui';
 import {
   ArrowUp,
   ArrowDown,
@@ -37,7 +37,7 @@ export const WaypointEditor = ({
   const point = points[index];
   const [confirm, setConfirm] = useState(false);
   const [coords, setCoords] = useState<{ lat: string; lng: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ lat?: string; lng?: string } | null>(null);
   const editing = coords !== null;
   useEffect(() => {
     onEditingChange(editing);
@@ -53,7 +53,11 @@ export const WaypointEditor = ({
   const move = (lat: number, lng: number) => {
     const result = CoordinatesSchema.safeParse({ lat, lng });
     if (!result.success) {
-      setError('Revisa la latitud y longitud del punto.');
+      const invalid = result.error.flatten().fieldErrors;
+      setError({
+        lat: invalid.lat ? 'Escribe una latitud entre −90 y 90.' : undefined,
+        lng: invalid.lng ? 'Escribe una longitud entre −180 y 180.' : undefined,
+      });
       return;
     }
     moveWaypoint(index, result.data);
@@ -64,7 +68,7 @@ export const WaypointEditor = ({
     <View style={styles.card}>
       <View style={styles.pager}>
         {points.length > 1 && (
-          <Pressable
+          <ActionSurface
             accessibilityRole="button"
             accessibilityLabel="Anterior"
             disabled={index === 0}
@@ -76,13 +80,13 @@ export const WaypointEditor = ({
               size={18}
               color={index === 0 ? T.colors.fieldBorderStrong : T.colors.cta}
             />
-          </Pressable>
+          </ActionSurface>
         )}
         <Text style={styles.title} accessibilityLiveRegion="polite">
           Punto intermedio {index + 1} de {points.length}
         </Text>
         {points.length > 1 && (
-          <Pressable
+          <ActionSurface
             accessibilityRole="button"
             accessibilityLabel="Siguiente"
             disabled={index === points.length - 1}
@@ -94,13 +98,13 @@ export const WaypointEditor = ({
               size={18}
               color={index === points.length - 1 ? T.colors.fieldBorderStrong : T.colors.cta}
             />
-          </Pressable>
+          </ActionSurface>
         )}
       </View>
-      <Pressable
+      <ActionSurface
         style={({ pressed }) => [styles.control, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={`Editar coordenadas del punto ${index + 1}`}
+        accessibilityLabel={editing ? 'Cancelar edición' : `Editar coordenadas del punto ${index + 1}`}
         accessibilityState={{ expanded: !!coords }}
         onPress={() => {
           setError(null);
@@ -112,7 +116,7 @@ export const WaypointEditor = ({
         <Text style={styles.text} accessibilityLiveRegion="polite">
           {coords ? 'Cancelar edición' : coordinateText(point)}
         </Text>
-      </Pressable>
+      </ActionSurface>
       {coords ? (
         <>
           {(['lat', 'lng'] as const).map((axis) => (
@@ -120,9 +124,11 @@ export const WaypointEditor = ({
               key={axis}
               label={axis === 'lat' ? 'Latitud' : 'Longitud'}
               value={coords[axis]}
+              error={error?.[axis]}
+              keyboardType="numbers-and-punctuation"
               accessibilityLabel={axis === 'lat' ? 'Latitud' : 'Longitud'}
               onChangeText={(value) => {
-                setError(null);
+                setError((prev) => prev && { ...prev, [axis]: undefined });
                 setCoords({ ...coords, [axis]: value });
               }}
             />
@@ -132,7 +138,7 @@ export const WaypointEditor = ({
       ) : (
         <View style={styles.row}>
           {DIRECTIONS.map(([dir, dLat, dLng, Icon]) => (
-            <Pressable
+            <ActionSurface
               key={dir}
               accessibilityLabel={`Mover punto ${index + 1} al ${dir}`}
               accessibilityRole="button"
@@ -143,21 +149,21 @@ export const WaypointEditor = ({
             >
               <Icon size={15} color={T.colors.cta} />
               <Text style={styles.text}>{dir}</Text>
-            </Pressable>
+            </ActionSurface>
           ))}
         </View>
       )}
-      {error && (
+      {!editing && error && (
         <Text accessibilityRole="alert" style={styles.error}>
-          {error}
+          {error.lat ?? error.lng}
         </Text>
       )}
-      {confirm && (
+      {!editing && confirm && (
         <Text accessibilityRole="alert" style={styles.error}>
           ¿Eliminar todos los puntos intermedios?
         </Text>
       )}
-      <View style={styles.row}>
+      {!editing && <View style={styles.row}>
         <Button
           variant="outline-muted"
           accessibilityLabel={confirm ? 'Cancelar' : 'Deshacer último punto'}
@@ -173,7 +179,7 @@ export const WaypointEditor = ({
           title={confirm ? 'Confirmar' : 'Limpiar'}
           onPress={() => (confirm ? clearWaypoints() : setConfirm(true))}
         />
-      </View>
+      </View>}
     </View>
   );
 };

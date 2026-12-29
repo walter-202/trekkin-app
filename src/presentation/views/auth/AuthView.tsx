@@ -20,15 +20,18 @@ interface AuthViewProps {
   onBack: () => void;
   onSuccess: () => void;
   sharing: boolean;
+  destinationHint?: string;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({
   onBack,
   onSuccess,
   sharing,
+  destinationHint,
 }) => {
-  const { width } = useWindowDimensions();
-  const wide = width >= 820;
+  const { width, height, fontScale } = useWindowDimensions();
+  const wide = width / fontScale >= 820;
+  const compactLandscape = wide && height / fontScale < 460;
   const [initialEmail, setInitialEmail] = useState("");
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,7 +50,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     ? "Guarda tus rutas y registra tus caminatas."
     : sharing
       ? "Inicia sesión para compartir esta ruta."
-      : "Accede a tus recorridos y rutas guardadas.";
+      : destinationHint ?? "Accede a tus recorridos y rutas guardadas.";
   const formProps = { onBusyChange: setBusy, onFailure: scrollToTop };
 
   const headerPane = (
@@ -96,7 +99,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   const formPane = (
     <View style={[styles.sheet, wide && styles.card]}>
-      <View style={[styles.form, wide && styles.formWide]}>
+      <View style={[styles.form, wide && styles.formWide, compactLandscape && styles.compactForm]}>
         <FadeSlideIn
           key={registering ? "register" : "login"}
           duration={190}
@@ -111,6 +114,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           {registering ? (
             <RegisterForm
               {...formProps}
+              wide={wide}
               onRegistered={setInitialEmail}
               onSuccess={() => switchMode(false, true)}
             />
@@ -177,20 +181,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
         >
           <ScrollView
             ref={scroll}
-            contentContainerStyle={[styles.content, wide && styles.desktop]}
+            contentContainerStyle={[
+              styles.content,
+              wide && styles.desktop,
+              compactLandscape && styles.compactDesktop,
+            ]}
             keyboardShouldPersistTaps="handled"
           >
-            {wide ? (
-              <FadeSlideIn duration={210} offset={8} style={styles.shell}>
-                {headerPane}
-                {formPane}
-              </FadeSlideIn>
-            ) : (
-              <>
-                {headerPane}
-                {formPane}
-              </>
-            )}
+            {/* Conserva los campos, errores y foco al girar el dispositivo. */}
+            <View style={wide ? styles.shell : styles.content}>
+              {headerPane}
+              {formPane}
+            </View>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -332,6 +334,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.xl,
   },
+  compactDesktop: { paddingVertical: spacing.xs },
+  compactForm: { paddingVertical: spacing.sm },
   secondary: { marginTop: spacing.md, marginBottom: spacing.sm },
   link: {
     minHeight: theme.touchTarget,

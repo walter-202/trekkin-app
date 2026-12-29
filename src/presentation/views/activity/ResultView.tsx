@@ -15,7 +15,7 @@ import {
   CheckCircle2,
 } from "lucide-react-native";
 import { ActivitySyncBanner } from "./ActivitySyncBanner";
-import { RouteMap } from "../../components/map/RouteMap";
+import { ActivityMap } from "./ActivityMap";
 import { formatDate } from "../../utils/format";
 import {
   calculatePaceMinPerKm,
@@ -57,7 +57,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
     (s.lastResult?.id === initialSaved.id ? s.lastResult : null)
   );
   const saved = storeActivity ?? initialSaved;
-  const { map } = useActivityMap(saved.routeId);
+  const mapSource = useActivityMap(saved.routeId);
   const completed = saved.status === "completed";
   const first = saved.recordedPoints[0];
   const last = saved.recordedPoints[saved.recordedPoints.length - 1];
@@ -184,8 +184,8 @@ export const ResultView: React.FC<ResultViewProps> = ({
       <ActivityMetrics distance={saved.distanceCoveredKm} seconds={saved.durationSeconds} points={saved.recordedPoints.length} />
       <ActivitySyncBanner activity={saved} />
 
-      {saved.recordedPoints.length > 0 && <RouteMap
-        offlinePackPath={map?.path}
+      {saved.recordedPoints.length > 0 && <ActivityMap
+        source={mapSource}
         track={saved.recordedPoints}
         start={
           first

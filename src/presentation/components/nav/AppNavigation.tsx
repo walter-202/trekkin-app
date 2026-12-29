@@ -28,6 +28,8 @@ const shortcuts = [
   ["descargas", "Descargas", FolderDown],
 ] as const;
 
+export const tabId = (route: DrawerRoute) => "trekkin-tab-" + route;
+
 interface NavigationProps {
   active?: DrawerRoute;
   guest: boolean;
@@ -61,6 +63,7 @@ export function AppNavigation({
         return (
           <ActionSurface
             key={id}
+            nativeID={tabId(id)}
             dark={wide}
             feedbackMode="color"
             onPress={() => {

@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: theme.touchTarget,
-    fontSize: sizes.md,
+    fontSize: sizes.input,
     color: colors.ink,
     padding: 0,
   },
