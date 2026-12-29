@@ -50,12 +50,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
   const isLoading = useActivityStore((s) => s.isLoading);
   const error = useActivityStore((s) => s.error);
   const catalogRoutes = useActivityStore((s) => s.catalogRoutes);
-
-  const [step, setStep] = useState<Step>(() =>
-    live?.phase === "ready" ? "prepare" :
-    live?.phase === "in_progress" || live?.phase === "paused" ? "tracking" : "boot",
-  );
   const [catalogRequested, setCatalogRequested] = useState(false);
+
+  const [step, setStep] = useState<Step>("boot");
   const [detailId, setDetailId] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
 
@@ -66,12 +63,13 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
     void useActivityStore.getState().loadCatalog();
   }, [currentUser?.uid, live, step]);
 
-  useEffect(() => {
-    if (step !== "boot" || !live) return;
+  // Una sesión ya cargada y una restaurada después del montaje siguen la misma
+  // regla. Salir de boot antes de montar el catálogo evita mostrarlo un instante.
+  if (step === "boot" && live) {
     if (live.phase === "ready") setStep("prepare");
     else if (live.phase === "in_progress" || live.phase === "paused")
       setStep("tracking");
-  }, [live, step]);
+  }
 
   const handleBack = async () => {
     switch (step) {
