@@ -140,3 +140,12 @@ La segunda ejecución requiere WebKit de Playwright. Si la conexión a Firestore
 | Cambiar los periodos con `--history` | Se puede consultar el resumen de 7 días y cambiar a 30 días y al total |
 
 `field_flow.py` también comprueba la aparición y retirada del aviso de desvío sin red. Para los umbrales, cobertura, datos faltantes, aislamiento de estadísticas, validación de reportes y conflictos ejecuta `npx tsx src/tests/field_features.test.ts`.
+
+## Regresión de las ocho ramas
+
+- En `shared_flow.py`, comprueba los extremos del tramo, un error de portapapeles, el reintento y la persistencia del enlace completo durante el acceso.
+- En `field_flow.py`, con el navegador sin red, alterna entre **Centrar en mi ubicación** y **Ver recorrido completo**. Comprueba el aviso de desvío, la subida única al recuperar red y la preparación de una nueva salida desde el historial.
+- En `activity_flow.py`, comprueba el diagnóstico en pausa y la repetición de un trazado personal. El GPX recuperado debe conservar puntos y cortes. El botón de inicio debe seguir disponible hasta confirmar.
+- En `field_features.py`, valida que terreno, clima y notas pasan a una segunda sesión y que se pueden resolver versiones divergentes.
+- En Planificar, fija inicio y fin, inserta dos puntos, selecciona el segundo, arrástralo y comprueba sus coordenadas. Elimínalo, deshaz, limpia y vuelve a deshacer. Guarda y vuelve a abrir el borrador. Comprueba que al comenzar otro plan no se recuperen los puntos del anterior.
+- Para repetir las pruebas JVM, usa los dos comandos de `android_gpx.kt` con `ANDROID_JAR` apuntando al archivo `android.jar` del SDK instalado. En una compilación propia de Android, abre un GPX desde un proveedor de documentos. Comprueba cancelación, sesión cerrada, permiso caducado, archivo de más de 2 MiB y borrador con puntos. Solo debe importar en un borrador vacío tras confirmación. Expo Go no incluye este módulo local.

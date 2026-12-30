@@ -22,6 +22,10 @@ Corte del 28 de diciembre de 2026. La siguiente tabla resume lo disponible en c�
 
 Las novedades de V2 son la comparación de dos rutas y una primera versión de estadísticas privadas. Las fechas que siguen conservan la evidencia de entregas anteriores. Los requisitos descartados en la planificación oficial se mantienen fuera del alcance de esta entrega.
 
+## Integración de ocho ramas · 2026-12-29
+
+La [matriz de integración por rama](INTEGRACION_RAMAS.md) registra los cambios desde `a42e467` y la evidencia de las HU-03 a HU-09 y HU-13. Se recuperaron la edición por punto, el diagnóstico GPS, la repetición de trazados, las condiciones del plan y el manejo de archivos y enlaces. Se conservan los porcentajes de aceptación hasta completar las pruebas en teléfonos. La edición de terreno y clima en producción requiere actualizar las reglas de Firestore.
+
 ## Interfaz web para iPhone · 2026-12-29
 
 Revisión transversal sobre `2ac7d32`. Se conservan los porcentajes de aceptación. Las pruebas públicas se ejecutaron contra Expo Web en el puerto 3000. Los recorridos privados usaron una exportación web con Firebase Emulator Suite y cuentas ficticias. [Cómo repetir las pruebas](../scripts/qa/README.md).
