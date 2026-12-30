@@ -31,7 +31,8 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "FOREGROUND_SERVICE_LOCATION",
+        "VIBRATE"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",

@@ -289,10 +289,13 @@ function paintScene(
   if (
     shouldFitBounds(scene.bounds, scene.followUser, map.__trekkinFirstFitDone)
   ) {
-    map.fitBounds(scene.bounds!, { padding: 40, duration: 400, maxZoom: 15 });
-    if (scene.followUser === false) {
-      map.__trekkinFirstFitDone = true;
-    }
+    map.fitBounds(scene.bounds!, {
+      padding: 40,
+      duration: scene.followUser === true ? 0 : 400,
+      maxZoom: 15,
+    });
+    // Leaving GPS focus fits the complete route once, then respects manual pans.
+    map.__trekkinFirstFitDone = scene.followUser === false;
   }
 }
 

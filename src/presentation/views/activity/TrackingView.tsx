@@ -12,11 +12,13 @@ import {
   useWindowDimensions,
   ActivityIndicator,
   AccessibilityInfo,
+  Vibration,
   Platform,
 } from "react-native";
 import {
   ChevronDown,
   LocateFixed,
+  Maximize,
   Pause,
   Play,
   Flag,
@@ -118,6 +120,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   const headingRef = useRef<number | undefined>(undefined);
   const [mapTheme, setMapTheme] = useState<OnlineMapTheme>(DEFAULT_MAP_THEME);
   const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
+  const [followLocation, setFollowLocation] = useState(false);
   const packReady = mapStatus === "offline";
   const [routeTrail, setRouteTrail] = useState<Coordinates[]>([]);
   const mapSource = useActivityMap(mode === "free" ? undefined : live?.route.routeId);
@@ -229,6 +232,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
     if (next === outside) return;
     setOutside(next);
     if (active && Platform.OS !== "web") {
+      if (next) Vibration.vibrate(400);
       AccessibilityInfo.announceForAccessibility(
         next ? "Estás fuera del trazado. Comprueba tu ubicación." : "De nuevo cerca del trazado.",
       );
@@ -339,8 +343,8 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
                   : undefined
             }
             currentLocation={currentLocation}
-            fitTo={mapFitTo}
-            followUser={false}
+            fitTo={followLocation && currentLocation ? [currentLocation] : mapFitTo}
+            followUser={followLocation && Boolean(currentLocation)}
             mapTheme={mapTheme}
             source={mapSource}
             onStatus={setMapStatus}
@@ -349,6 +353,19 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
               mode === "free" ? "Mapa de grabación libre" : "Mapa del recorrido"
             }
           >
+            {currentLocation && (
+              <ActionSurface
+                accessibilityRole="button"
+                accessibilityLabel={followLocation ? "Ver recorrido completo" : "Centrar en mi ubicación"}
+                accessibilityState={{ selected: followLocation }}
+                onPress={() => setFollowLocation(follow => !follow)}
+                style={styles.locate}
+              >
+                {followLocation
+                  ? <Maximize size={19} color={AndeanTheme.colors.primaryLight} />
+                  : <LocateFixed size={20} color={AndeanTheme.colors.text} />}
+              </ActionSurface>
+            )}
             <MapThemeSelector
               value={mapTheme}
               onChange={setMapTheme}
@@ -667,6 +684,19 @@ const styles = StyleSheet.create({
   mapBlock: {
     borderRadius: AndeanTheme.borderRadius.lg,
     overflow: "hidden",
+  },
+  locate: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    width: AndeanTheme.touchTarget,
+    height: AndeanTheme.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: AndeanTheme.colors.overlay,
+    borderRadius: AndeanTheme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: AndeanTheme.colors.border,
   },
   warningBanner: {
     backgroundColor: AndeanTheme.colors.warningBg,

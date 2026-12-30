@@ -457,9 +457,7 @@ export function buildTrekMapHtml(
               duration: scene.followUser === true ? 0 : 400,
               maxZoom: 15,
             });
-            if (scene.followUser === false) {
-              firstFitDone = true;
-            }
+            firstFitDone = scene.followUser === false;
           } catch (e) {}
         }
       }

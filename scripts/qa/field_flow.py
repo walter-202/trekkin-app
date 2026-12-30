@@ -140,6 +140,16 @@ def run(port: int, executable: str | None, output: Path) -> None:
                 ctx.set_geolocation(position(i))
                 page.wait_for_timeout(1500)
             capture("03-gps")
+            label("Centrar en mi ubicación").click()
+            label("Ver recorrido completo").wait_for()
+            page.wait_for_timeout(450)
+            focused = canvas.screenshot()
+            capture("03a-ubicacion")
+            label("Ver recorrido completo").click()
+            label("Centrar en mi ubicación").wait_for()
+            page.wait_for_timeout(700)
+            assert focused != canvas.screenshot(), "No se recuperó la vista del recorrido"
+            assert not page.evaluate("navigator.onLine")
             # Cross the threshold, then return to the first known point, still offline.
             ctx.set_geolocation({**position(0), "latitude": position(0)["latitude"] + .0013})
             warning = page.get_by_text("del trazado. Comprueba tu ubicación.", exact=False)

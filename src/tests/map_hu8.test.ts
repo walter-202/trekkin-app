@@ -28,6 +28,17 @@ assert.equal(
   false,
 );
 
+const focusedScene = buildTrekMapScene({
+  track: [first, second],
+  currentLocation: second,
+  fitTo: [second],
+  followUser: true,
+});
+assert.deepEqual(focusedScene.track, freeScene.track);
+assert.notDeepEqual(focusedScene.bounds, freeScene.bounds);
+assert.deepEqual(focusedScene.bounds, buildTrekMapScene({ fitTo: [second] }).bounds);
+assert.equal(shouldFitBounds(focusedScene.bounds, focusedScene.followUser, true), true);
+
 const guidedScene = buildTrekMapScene({
   trail: [first, second],
   fitTo: [first, second],
