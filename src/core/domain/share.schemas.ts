@@ -40,7 +40,10 @@ export type SharedRouteLink = z.infer<typeof SharedRouteLinkSchema>;
  * propio o https). El patrón es determinístico y no depende del prefijo.
  */
 export function parseShareLink(url: string): SharedRouteLink | null {
-  const match = /\/r\/([a-zA-Z0-9_-]+)/.exec(url.trim());
+  const [path, hash] = url.trim().split("#", 2);
+  const target = hash?.startsWith("/r/") ? hash : path;
+  // Require the complete final segment so "abc.extra" cannot resolve as "abc".
+  const match = /\/r\/([a-zA-Z0-9_-]+)\/?$/.exec(target.split("?", 1)[0]);
   if (!match) return null;
   const parsed = SharedRouteLinkSchema.safeParse({ routeId: match[1] });
   return parsed.success ? parsed.data : null;

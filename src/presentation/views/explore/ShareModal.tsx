@@ -94,7 +94,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ route, onClose }) => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route.id, route.status, route.title, attempt]);
+  }, [route.id, route.status, route.title, route.region, route.distanceKm,
+    route.durationMinutes, route.difficulty, attempt]);
 
   const handleCopy = async () => {
     if (!payload) return;

@@ -21,22 +21,19 @@ export const shareService = {
   },
 
   async copyToClipboard(text: string): Promise<void> {
-    await Clipboard.setStringAsync(text);
+    if (!(await Clipboard.setStringAsync(text))) {
+      throw new Error("No se pudo copiar el enlace.");
+    }
   },
 
   async openShareSheet(payload: SharePayload): Promise<ShareSheetResult> {
     if (Platform.OS === "web") return "dismissed";
-    try {
-      const result = await Share.share({
-        // El enlace va dentro del mensaje: garantiza envío en Android y evita
-        // que iOS rechace esquemas no-http en `url`.
-        message: `${payload.message}\n${payload.url}`,
-        title: "Compartir ruta",
-      });
-      return result.action === "sharedAction" ? "shared" : "dismissed";
-    } catch {
-      return "dismissed";
-    }
+    // El enlace en el mensaje conserva los esquemas nativos en ambas plataformas.
+    const result = await Share.share({
+      message: `${payload.message}\n${payload.url}`,
+      title: "Compartir ruta",
+    });
+    return result.action === Share.sharedAction ? "shared" : "dismissed";
   },
 
   /**

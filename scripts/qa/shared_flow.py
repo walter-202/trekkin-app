@@ -39,14 +39,34 @@ def run(port: int, chromium: str | None):
             click("Iniciar sesión o registrarse")
             login()
             detail = "Ver detalle de " + ROUTE
+            expect(page.get_by_label(detail, exact=True).first).to_contain_text("→", timeout=15000)
             click(detail)
             click("Compartir ruta")
+            # Simula el rechazo de la API y del respaldo de Expo en el navegador.
+            page.evaluate("""() => {
+                navigator.clipboard.writeText = async () => { throw new Error('cancelado') };
+                document.execCommand = () => { throw new Error('cancelado') };
+            }""")
             click("Copiar enlace de la ruta")
+            failed = page.get_by_text("No se pudo copiar el enlace. Intenta nuevamente.", exact=True)
+            expect(failed).to_be_visible()
+            expect(page.get_by_text("Enlace copiado", exact=True)).to_have_count(0)
+            page.evaluate("""() => {
+                delete navigator.clipboard.writeText;
+                delete document.execCommand;
+            }""")
+            click("Copiar enlace de la ruta")
+            expect(failed).to_have_count(0)
             page.get_by_text("Enlace copiado", exact=True).wait_for()
             link = page.evaluate("navigator.clipboard.readText()")
             assert link.startswith(origin + "/#/r/")
             page.context.close()
 
+            page = fresh()
+            page.goto(link + ".extra", wait_until="domcontentloaded")
+            page.get_by_label(detail, exact=True).wait_for()
+            expect(page.get_by_label("Volver al catálogo", exact=True)).to_have_count(0)
+            page.context.close()
             page = fresh()
             response = page.goto(link, wait_until="domcontentloaded")
             assert response and response.ok
@@ -64,7 +84,7 @@ def run(port: int, chromium: str | None):
             page.get_by_label("Volver al catálogo", exact=True).wait_for()
             page.go_back()
             page.get_by_label(detail, exact=True).wait_for()
-            print("OK · enlace compartido, acceso, regreso, recarga y retroceso")
+            print("OK · tramo, copia fallida y reintento, enlace íntegro, acceso, regreso, recarga y retroceso")
         finally:
             browser.close()
 

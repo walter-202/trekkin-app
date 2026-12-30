@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { RouteModel } from "../../domain/types";
+import { formatDurationMinutes } from "../../domain/routeCatalog";
 import { RouteSchema } from "../../domain/route.schemas";
 import {
   SharePayloadSchema,
+  SharedRouteLinkSchema,
   type SharePayload,
 } from "../../domain/share.schemas";
 
@@ -20,7 +22,7 @@ export interface ShareRoutePorts {
 /** Subconjunto mínimo de la Route necesario para compartir (sin duplicar el modelo). */
 const ShareRouteInputSchema = z.object({
   route: z.object({
-    id: RouteSchema.shape.id,
+    id: SharedRouteLinkSchema.shape.routeId,
     status: RouteSchema.shape.status,
     title: RouteSchema.shape.title,
     region: RouteSchema.shape.region,
@@ -40,9 +42,7 @@ const difficultyLabel: Record<RouteModel["difficulty"], string> = {
 function composeShareMessage(
   route: z.infer<typeof ShareRouteInputSchema>["route"],
 ): string {
-  const hours = Math.round(route.durationMinutes / 60);
-  const time =
-    hours > 0 ? `~${hours} h` : `${Math.round(route.durationMinutes)} min`;
+  const time = formatDurationMinutes(route.durationMinutes);
   return [
     `Ruta en Trekkin App: ${route.title}`,
     route.region ? `(${route.region})` : null,

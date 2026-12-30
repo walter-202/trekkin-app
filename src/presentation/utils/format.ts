@@ -22,14 +22,7 @@ export function formatDate(timestamp?: number): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
-export function formatDurationMinutes(totalMinutes: number): string {
-  const safe = Math.max(0, Math.round(totalMinutes));
-  const h = Math.floor(safe / 60);
-  const m = safe % 60;
-  if (h === 0) return `${m} min`;
-  if (m === 0) return `${h} h`;
-  return `${h} h ${m} min`;
-}
+export { formatDurationMinutes } from "../../core/domain/routeCatalog";
 
 /**
  * Formatea un ritmo numérico (min/km) como "mm'ss"/km.

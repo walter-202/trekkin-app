@@ -18,3 +18,13 @@ export function formatModalityLabel(modality: unknown): string {
   if (modality === "acompañado") return "Acompañado";
   return "Modalidad no especificada";
 }
+
+/** Use the same precision in catalog cards, details and the shared message. */
+export function formatDurationMinutes(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  if (h === 0) return `${m} min`;
+  if (m === 0) return `${h} h`;
+  return `${h} h ${m} min`;
+}

@@ -103,6 +103,14 @@ export async function runShareAcceptanceTests(): Promise<TestResult[]> {
     `Mensaje: ${payload.message}`,
   );
 
+  for (const [minutes, expected] of [[45, "45 min"], [95, "1 h 35 min"]] as const) {
+    const timed = await ShareRouteUseCase(
+      { route: { ...publishedRoute, durationMinutes: minutes } },
+      { buildShareUrl },
+    );
+    recordTest("HU-05", `C7: El mensaje mantiene ${expected}`, timed.message.includes(expected), timed.message);
+  }
+
   // C7: el enlace permite identificar la ruta correcta
   const parsed = parseShareLink(payload.url);
   recordTest(
@@ -195,12 +203,36 @@ export async function runShareAcceptanceTests(): Promise<TestResult[]> {
     "El fragmento es compatible con la entrada de enlace compartido",
   );
 
+  recordTest(
+    "HU-05",
+    "C4: El enlace nativo y el estático admiten parámetros sin cambiar el identificador",
+    parseShareLink("trekkin-app://r/AbC_9-0?via=expo")?.routeId === "AbC_9-0" &&
+      parseShareLink("https://example.com/?lang=es#/r/AbC_9-0?via=safari")?.routeId === "AbC_9-0",
+    "El ID se obtiene de la ruta o del fragmento",
+  );
+
+  let invalidRouteBlocked = false;
+  try {
+    await ShareRouteUseCase({ route: makePublishedRoute("abc.extra") }, { buildShareUrl });
+  } catch {
+    invalidRouteBlocked = true;
+  }
+  recordTest(
+    "HU-05",
+    "C4: Generar un enlace y abrirlo usan el mismo formato de identificador",
+    invalidRouteBlocked,
+    "El generador no emite enlaces que el receptor no podría resolver.",
+  );
+
   // parseShareLink rechaza enlaces sin patrón r/{routeId}
   recordTest(
     "HU-05",
     "C4: El parseador rechaza enlaces sin ruta válida",
     parseShareLink("https://example.com/home") === null &&
-      parseShareLink("exp://x/--/foo/bar") === null,
+      parseShareLink("exp://x/--/foo/bar") === null &&
+      parseShareLink("https://example.com/?url=/r/otra-ruta") === null &&
+      parseShareLink("https://example.com/#/r/abc.extra") === null &&
+      parseShareLink("trekkin-app://r/abc/extra") === null,
     "Enlaces inválidos devuelven null",
   );
 
