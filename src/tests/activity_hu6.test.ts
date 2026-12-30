@@ -395,6 +395,23 @@ async function runActivityAcceptanceTests(): Promise<TestResult[]> {
     traced.completedCheckpoints.includes("cp-1"),
     `Visitados: ${traced.completedCheckpoints.join(", ")}`,
   );
+  const distant = await RecordPointUseCase(began, { ...viaCheckpoint, lat: viaCheckpoint.lat + 0.01 });
+  const jumped = await RecordPointUseCase(distant, viaCheckpoint);
+  recordTest(
+    "Un salto GPS descartado no valida una parada que está a más de un kilómetro",
+    jumped.recordedPoints.length === 1 && jumped.completedCheckpoints.length === 0,
+    "Se conserva la última posición fiable y la parada sigue pendiente",
+  );
+  // A ambos lados del radio de visita, con una separación menor a la de muestreo.
+  const edge = ACTIVITY_CONFIG.CHECKPOINT_RADIUS_M / 111195;
+  const outside = await RecordPointUseCase(began, { ...viaCheckpoint, lat: viaCheckpoint.lat + edge + 0.00002 });
+  const inside = await RecordPointUseCase(outside, { ...viaCheckpoint, lat: viaCheckpoint.lat + edge - 0.00002 });
+  recordTest(
+    "Entrar al radio de visita sin superar el umbral de movimiento valida la parada",
+    outside.completedCheckpoints.length === 0 && inside.completedCheckpoints.includes("cp-1") &&
+      inside.recordedPoints.length === 1,
+    "El punto cercano no infla la distancia recorrida",
+  );
   const pausedLive = await PauseActivityUseCase(began);
   recordTest(
     "RecordPointUseCase rechaza registrar puntos mientras la actividad está pausada",
