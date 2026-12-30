@@ -40,6 +40,8 @@ export type SharedRouteLink = z.infer<typeof SharedRouteLinkSchema>;
  * propio o https). El patrón es determinístico y no depende del prefijo.
  */
 export function parseShareLink(url: string): SharedRouteLink | null {
+  // Los documentos recibidos por Android nunca son enlaces de ruta.
+  if (/^(?:content|file):/i.test(url.trim())) return null;
   const [path, hash] = url.trim().split("#", 2);
   const target = hash?.startsWith("/r/") ? hash : path;
   // Require the complete final segment so "abc.extra" cannot resolve as "abc".

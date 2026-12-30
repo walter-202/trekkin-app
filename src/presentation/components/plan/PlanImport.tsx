@@ -1,25 +1,41 @@
-import React, { useState } from 'react';
+import React, { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react-native';
 import { ImportTrackFileUseCase } from '../../../core/application/plan/ImportTrackFile.usecase';
 import { CoordinatesSchema } from '../../../core/domain/activity.schemas';
 import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import { AndeanTheme as T } from '../../theme';
 import { Banner, Button } from '../ui';
+import { IncomingGpxContext } from './IncomingGpxProvider';
 import { pickPlanFile } from './pickPlanFile';
 
 /** El plan admite un trazado continuo con un máximo de 5000 puntos intermedios. */
 export function PlanImport({ onImported }: { onImported: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const incoming = useContext(IncomingGpxContext);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const importPlan = async () => {
     if (busy) return;
     const before = usePlanStore.getState().plan;
+    if (!before || before.startPoint || before.endPoint || before.waypoints.length) return;
+    if (incoming && before.creatorId !== incoming.ownerId) return;
     setBusy(true);
     setError(null);
     try {
-      const file = await pickPlanFile();
+      const file = incoming
+        ? {
+            name: 'Ruta importada.gpx',
+            // El receptor Android limita la lectura a 2 MB incluso si el proveedor no da el tamaño.
+            size: undefined,
+            text: () => incoming.readFor(before.creatorId),
+          }
+        : await pickPlanFile();
       if (!file) return;
-      if (file.size > 2 * 1024 * 1024) {
+      if (file.size != null && file.size > 2 * 1024 * 1024) {
         setError('El archivo supera 2 MB. Reduce su tamaño e inténtalo de nuevo.');
         return;
       }
@@ -28,8 +44,14 @@ export function PlanImport({ onImported }: { onImported: () => void }) {
         setError('Elige un archivo GPX, KML o CSV.');
         return;
       }
+      const fileContent = await file.text();
+      if (!mounted.current) return;
+      if (!fileContent) {
+        setError('No pudimos leer el archivo. Comprueba el permiso de lectura y el límite de 2 MB.');
+        return;
+      }
       const { title, waypoints, description } = ImportTrackFileUseCase({
-        fileContent: await file.text(),
+        fileContent,
         fileExtension: ext,
         simplify: false,
       });
@@ -67,12 +89,15 @@ export function PlanImport({ onImported }: { onImported: () => void }) {
   return (
     <>
       <Button
-        title="Importar GPX, KML o CSV"
+        title={incoming ? "Leer e importar GPX" : "Importar GPX, KML o CSV"}
         variant="outline-muted"
         loading={busy}
         onPress={importPlan}
         icon={<FileUp size={17} color={T.colors.cta} />}
       />
+      {incoming && (
+        <Button title="Descartar GPX recibido" variant="outline-muted" onPress={incoming.discard} />
+      )}
       {error && <Banner tone="error" message={error} />}
     </>
   );

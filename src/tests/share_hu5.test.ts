@@ -232,6 +232,8 @@ export async function runShareAcceptanceTests(): Promise<TestResult[]> {
       parseShareLink("exp://x/--/foo/bar") === null &&
       parseShareLink("https://example.com/?url=/r/otra-ruta") === null &&
       parseShareLink("https://example.com/#/r/abc.extra") === null &&
+      parseShareLink("content://documents/r/abc") === null &&
+      parseShareLink("file:///r/abc") === null &&
       parseShareLink("trekkin-app://r/abc/extra") === null,
     "Enlaces inválidos devuelven null",
   );

@@ -19,6 +19,7 @@ import { AuthView } from "./presentation/views/auth/AuthView";
 import { ProfileView, EditProfileView } from "./presentation/views/profile";
 import { ExploreView } from "./presentation/views/explore/ExploreView";
 import { RouteDetailView } from "./presentation/views/explore/RouteDetailView";
+import { IncomingGpxProvider } from "./presentation/components/plan/IncomingGpxProvider";
 import { RecordView } from "./presentation/views/record/RecordView";
 import { FreeRecordView } from "./presentation/views/record/FreeRecordView";
 import { UserManagementView } from "./presentation/views/profile/UserManagementView";
@@ -402,15 +403,20 @@ function Gate() {
       {/* Contenido principal */}
       {screen !== "activity" && screen !== "free-record" && !(screen === "record" && nested) &&
         <RecordingShortcut uid={uid} onReturn={() => handleNavigate("actividad")} />}
-      <FadeSlideIn key={screen} style={styles.content} offset={4} duration={160}>
-        {startError ? <Banner tone="error" message={startError} /> : null}
-        {pendingStart ? (
-          <Text style={styles.loadingText} accessibilityLiveRegion="polite">
-            Preparando recorrido…
-          </Text>
-        ) : null}
-        {mainContent}
-      </FadeSlideIn>
+      <IncomingGpxProvider
+        onPlan={showShortcuts && !drawerOpen && !pendingStart && screen !== "record"
+          ? () => handleNavigate("record") : undefined}
+      >
+        <FadeSlideIn key={screen} style={styles.content} offset={4} duration={160}>
+          {startError ? <Banner tone="error" message={startError} /> : null}
+          {pendingStart ? (
+            <Text style={styles.loadingText} accessibilityLiveRegion="polite">
+              Preparando recorrido…
+            </Text>
+          ) : null}
+          {mainContent}
+        </FadeSlideIn>
+      </IncomingGpxProvider>
       {!wide && showShortcuts && height >= 540 && fontScale <= 1.3 && (
         <AppNavigation guest={!currentUser} active={menuFor[screen]} onNavigate={handleNavigate} />
       )}
