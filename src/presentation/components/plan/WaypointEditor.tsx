@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Pencil,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import { coordinateText } from './planSummary';
@@ -26,16 +27,20 @@ const DIRECTIONS = [
 
 /** Un punto editable por vez, incluso para trazados largos. */
 export const WaypointEditor = ({
+  index,
+  onSelect,
   onEditingChange,
 }: {
+  index: number;
+  onSelect: (next: number | null) => void;
   onEditingChange: (editing: boolean) => void;
 }) => {
-  const { plan, undoLastWaypoint, clearWaypoints, moveWaypoint } = usePlanStore();
+  const { plan, waypointHistory, undoWaypointEdit, removeWaypoint, clearWaypoints, moveWaypoint } = usePlanStore();
+  const canUndo = waypointHistory.length > 0;
   const points = plan?.waypoints ?? [];
-  const [selected, setSelected] = useState<number | null>(null);
-  const index = Math.min(selected ?? points.length - 1, points.length - 1);
   const point = points[index];
-  const [confirm, setConfirm] = useState(false);
+  const [clearTarget, setClearTarget] = useState<typeof points | null>(null);
+  const confirm = clearTarget === points;
   const [coords, setCoords] = useState<{ lat: string; lng: string } | null>(null);
   const [error, setError] = useState<{ lat?: string; lng?: string } | null>(null);
   const editing = coords !== null;
@@ -43,13 +48,25 @@ export const WaypointEditor = ({
     onEditingChange(editing);
     return () => onEditingChange(false);
   }, [editing, onEditingChange]);
-  if (!point) return null;
   const select = (next: number | null) => {
-    setSelected(next);
+    onSelect(next);
     setCoords(null);
-    setConfirm(false);
+    setClearTarget(null);
     setError(null);
   };
+  const undo = (
+    <Button
+      variant="outline-muted"
+      title="Deshacer"
+      accessibilityLabel="Deshacer cambio de puntos"
+      disabled={!canUndo}
+      onPress={() => {
+        undoWaypointEdit();
+        select(index < 0 ? null : index);
+      }}
+    />
+  );
+  if (!point) return canUndo ? <View style={styles.card}>{undo}</View> : null;
   const move = (lat: number, lng: number) => {
     const result = CoordinatesSchema.safeParse({ lat, lng });
     if (!result.success) {
@@ -101,22 +118,37 @@ export const WaypointEditor = ({
           </ActionSurface>
         )}
       </View>
-      <ActionSurface
-        style={({ pressed }) => [styles.control, pressed && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityLabel={editing ? 'Cancelar edición' : `Editar coordenadas del punto ${index + 1}`}
-        accessibilityState={{ expanded: !!coords }}
-        onPress={() => {
-          setError(null);
-          setConfirm(false);
-          setCoords(coords ? null : { lat: point.lat.toFixed(6), lng: point.lng.toFixed(6) });
-        }}
-      >
-        {coords ? <X color={T.colors.cta} size={16} /> : <Pencil color={T.colors.cta} size={16} />}
-        <Text style={styles.text} accessibilityLiveRegion="polite">
-          {coords ? 'Cancelar edición' : coordinateText(point)}
-        </Text>
-      </ActionSurface>
+      <View style={styles.pager}>
+        <ActionSurface
+          style={({ pressed }) => [styles.control, styles.direction, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel={editing ? 'Cancelar edición' : `Editar coordenadas del punto ${index + 1}`}
+          accessibilityState={{ expanded: !!coords }}
+          onPress={() => {
+            setError(null);
+            setClearTarget(null);
+            setCoords(coords ? null : { lat: point.lat.toFixed(6), lng: point.lng.toFixed(6) });
+          }}
+        >
+          {coords ? <X color={T.colors.cta} size={16} /> : <Pencil color={T.colors.cta} size={16} />}
+          <Text style={[styles.text, styles.coordinates]} accessibilityLiveRegion="polite">
+            {coords ? 'Cancelar edición' : coordinateText(point)}
+          </Text>
+        </ActionSurface>
+        {!editing && !confirm && (
+          <ActionSurface
+            accessibilityLabel={`Quitar punto intermedio ${index + 1}`}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.control, pressed && styles.pressed]}
+            onPress={() => {
+              removeWaypoint(index);
+              select(index === points.length - 1 ? null : index);
+            }}
+          >
+            <Trash2 size={18} color={T.colors.errorText} />
+          </ActionSurface>
+        )}
+      </View>
       {coords ? (
         <>
           {(['lat', 'lng'] as const).map((axis) => (
@@ -163,23 +195,33 @@ export const WaypointEditor = ({
           ¿Eliminar todos los puntos intermedios?
         </Text>
       )}
-      {!editing && <View style={styles.row}>
-        <Button
-          variant="outline-muted"
-          accessibilityLabel={confirm ? 'Cancelar' : 'Deshacer último punto'}
-          title={confirm ? 'Cancelar' : 'Deshacer'}
-          onPress={() => {
-            if (!confirm) undoLastWaypoint();
-            select(null);
-          }}
-        />
-        <Button
-          variant="outline-danger"
-          accessibilityLabel={confirm ? 'Confirmar' : 'Limpiar puntos intermedios'}
-          title={confirm ? 'Confirmar' : 'Limpiar'}
-          onPress={() => (confirm ? clearWaypoints() : setConfirm(true))}
-        />
-      </View>}
+      {!editing && (
+        <View style={styles.row}>
+          {confirm ? (
+            <>
+              <Button variant="outline-muted" title="Cancelar" onPress={() => setClearTarget(null)} />
+              <Button
+                variant="outline-danger"
+                title="Confirmar"
+                onPress={() => {
+                  clearWaypoints();
+                  select(null);
+                }}
+              />
+            </>
+          ) : (
+            <>
+              {undo}
+              <Button
+                variant="outline-danger"
+                accessibilityLabel="Limpiar puntos intermedios"
+                title="Limpiar"
+                onPress={() => setClearTarget(points)}
+              />
+            </>
+          )}
+        </View>
+      )}
     </View>
   );
 };
@@ -214,5 +256,6 @@ const styles = StyleSheet.create({
     backgroundColor: T.colors.sheet,
   },
   direction: { flex: 1, minWidth: T.touchTarget },
+  coordinates: { flexShrink: 1, textAlign: 'center' },
   pressed: { backgroundColor: T.colors.successBorder },
 });

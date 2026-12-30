@@ -138,6 +138,8 @@ export function buildTrekMapScene(props: TrekMapProps): TrekMapScene {
     trail,
     track,
     markers,
+    editableWaypoint:
+      props.interactive !== false && props.onMoveWaypoint ? props.editableWaypoint : undefined,
     userLocation,
     bounds: boundsFromPoints(fitPoints),
     interactive: props.interactive !== false,

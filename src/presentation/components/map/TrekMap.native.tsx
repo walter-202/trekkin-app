@@ -6,6 +6,7 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { AndeanTheme } from "../../theme";
 import type { TrekMapProps } from "./TrekMap.types";
 import { buildTrekMapScene } from "./buildTrekMapScene";
+import { sameWaypoint } from "./waypointHandle";
 import { buildTrekMapHtml } from "./trekMapDocument";
 import type { MapToHostEvent } from "../../../infrastructure/map/mapBridge";
 
@@ -91,6 +92,13 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
           apply();
         }
         if (msg.type === "mapReady") onMapReady?.(Boolean(msg.payload?.offlinePackReady));
+        return;
+      }
+      if (msg.type === "waypointMove" && interactive) {
+        const { from, lat, lng } = msg.payload;
+        if (sameWaypoint(from, scene.editableWaypoint)) {
+          props.onMoveWaypoint?.(from.index, { lat, lng });
+        }
         return;
       }
       if (msg.type === "mapPress" && interactive) {

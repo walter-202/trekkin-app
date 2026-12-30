@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
 import { Save, ChevronRight, Check } from 'lucide-react-native';
 import { SaveDraftSchema, ROUTE_DIFFICULTY_VALUES } from '../../../core/domain/plan.schemas';
-import { usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
+import { MAX_WAYPOINTS, usePlanStore } from '../../../infrastructure/persistence/usePlanStore';
 import { PlanPointPicker } from '../../components/plan/PlanPointPicker';
 import { WaypointEditor } from '../../components/plan/WaypointEditor';
 import { ActionSurface, Banner, Button, Field, useReducedMotion } from '../../components/ui';
@@ -21,11 +21,12 @@ interface PlanFormProps {
 
 /** Creación y edición usan el mismo borrador local y la misma validación. */
 export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
-  const { plan, setPlanMeta, saveDraft, updatePlan, saving, error } = usePlanStore();
+  const { plan, setPlanMeta, saveDraft, updatePlan, saving, error, addWaypoint, moveWaypoint } = usePlanStore();
   const reduced = useReducedMotion();
   const creating = mode === 'create';
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 380;
+  const [selection, setSelection] = useState<number | null>(null);
   const [editingPoint, setEditingPoint] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [imported, setImported] = useState(false);
@@ -38,6 +39,8 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
     return points.some(p => p.altitude != null) ? points : null;
   }, [plan?.startPoint, plan?.endPoint, plan?.waypoints]);
   if (!plan) return null;
+  const lastIndex = plan.waypoints.length - 1;
+  const activeIndex = Math.min(selection ?? lastIndex, lastIndex);
 
   function guidance() {
     if (editingPoint) return 'Aplica las coordenadas o cancela la edición para guardar.';
@@ -125,18 +128,27 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
           waypoints={plan.waypoints}
           onStartChange={(startPoint) => setPlanMeta({ startPoint })}
           onEndChange={(endPoint) => setPlanMeta({ endPoint })}
-          onAddWaypoint={(point) =>
-            plan.waypoints.length < 5000 && setPlanMeta({ waypoints: [...plan.waypoints, point] })
-          }
+          activeIndex={activeIndex}
+          editing={editingPoint}
+          onMoveWaypoint={moveWaypoint}
+          onAddWaypoint={(point) => {
+            if (plan.waypoints.length >= MAX_WAYPOINTS) return;
+            addWaypoint(point);
+            setSelection(null);
+          }}
         />
-        {plan.waypoints.length >= 5000 && (
+        {plan.waypoints.length >= MAX_WAYPOINTS && (
           <Banner
             tone="error"
-            message="Límite de 5000 puntos intermedios alcanzado. Deshaz el último punto para añadir otro."
+            message="Límite de 5000 puntos intermedios alcanzado. Elimina un punto para añadir otro."
           />
         )}
         {track && <TrailProfile points={track} distance={calculateTrackDistanceKm(track)} minutes={0} />}
-        {plan.waypoints.length > 0 && <WaypointEditor onEditingChange={setEditingPoint} />}
+        <WaypointEditor
+          index={activeIndex}
+          onSelect={setSelection}
+          onEditingChange={setEditingPoint}
+        />
       </View>
       {creating && !plan.startPoint && !plan.endPoint && !plan.waypoints.length && (
         <PlanImport

@@ -1,5 +1,5 @@
 import { DraftConflict, duplicateDraft } from '../../core/domain/draftVersion';
-import { create } from 'zustand';
+import { create, type StoreApi } from 'zustand';
 import type { PlannedPoint, RoutePlan } from '../../core/domain/plan';
 import type { Coordinates, RouteModel } from '../../core/domain/types';
 import { CoordinatesSchema } from '../../core/domain/activity.schemas';
@@ -21,6 +21,8 @@ import { MarkReadyForGpsUseCase } from '../../core/application/plan/MarkReadyFor
  * según corresponda a través de los casos de uso.
  */
 const AUTOSAVE_KEY = 'trekking_plan_autosave';
+const MAX_UNDO_HISTORY = 10;
+export const MAX_WAYPOINTS = 5000;
 
 // Keep rapid edits, cloud acknowledgements and resets in the same order on slow devices.
 let pendingWrite = Promise.resolve();
@@ -75,6 +77,10 @@ interface PlanState {
   newDraftPlan: (uid: string, creatorName: string) => Promise<boolean>;
   setPoints: (start: PlannedPoint, end: PlannedPoint) => Promise<boolean>;
   setPlanMeta: (updates: PlanEdits) => void;
+  waypointHistory: Coordinates[][];
+  addWaypoint: (point: Coordinates, index?: number) => void;
+  removeWaypoint: (index: number) => void;
+  undoWaypointEdit: () => void;
   undoLastWaypoint: () => void;
   clearWaypoints: () => void;
   moveWaypoint: (index: number, coord: Coordinates) => void;
@@ -88,8 +94,41 @@ interface PlanState {
   clearError: () => void;
 }
 
+// The undo stack lives only in memory. Reuse immutable point arrays, never persist
+// old coordinates in the draft or roll back unrelated fields such as title or start.
+function editLocalPlan(
+  set: StoreApi<PlanState>['setState'],
+  get: StoreApi<PlanState>['getState'],
+  updates: PlanEdits,
+  undo = false,
+) {
+  const { plan, saving, waypointHistory } = get();
+  if (!plan || saving) return;
+  let history = waypointHistory;
+  if (updates.waypoints) {
+    if (undo) history = waypointHistory.slice(0, -1);
+    else if (updates.startPoint || updates.endPoint) history = []; // Imported track
+    else history = [...waypointHistory, plan.waypoints].slice(-MAX_UNDO_HISTORY);
+  }
+  const changedStart = updates.startPoint && (
+    updates.startPoint.lat !== plan.startPoint?.lat || updates.startPoint.lng !== plan.startPoint?.lng
+  );
+  const next: LocalPlan = {
+    ...plan, ...updates, hasEdits: true,
+    ...(changedStart ? { startPointConfirmed: false, status: 'planning' as const } : {}),
+    updatedAt: Date.now(),
+  };
+  void saveLocalPlan(next).catch(() => {
+    if (get().plan === next) {
+      set({ error: 'No se guardaron los últimos cambios en el dispositivo. Guarda el borrador antes de salir.' });
+    }
+  });
+  set({ plan: next, waypointHistory: history, error: null, lastSavedAt: null });
+}
+
 export const usePlanStore = create<PlanState>((set, get) => ({
   plan: null,
+  waypointHistory: [],
   conflict: null,
   dismissConflict: () => set({ conflict: null }),
   resolveConflict: async (choice) => {
@@ -111,7 +150,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
         set({ saving: false, conflict: null, error: 'No se pudo crear la copia local.' });
         return false;
       }
-      set({ plan: copy, conflict: null, error: null, saving: false });
+      set({ waypointHistory: [], plan: copy, conflict: null, error: null, saving: false });
       return get().saveDraft();
     }
     try {
@@ -120,7 +159,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
         { getDraft: routeService.getLatestDraft, loadLocalPlan: async () => null }
       );
       await saveLocalPlan(fresh);
-      set({ plan: fresh, conflict: null, error: null, saving: false });
+      set({ waypointHistory: [], plan: fresh, conflict: null, error: null, saving: false });
       return true;
     } catch {
       set({
@@ -141,7 +180,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const plan = await InitializePlanUseCase({ uid, creatorName, forceNew }, { loadLocalPlan });
-      set({ plan, conflict: null, isLoading: false, lastSavedAt: null });
+      set({ waypointHistory: [], plan, conflict: null, isLoading: false, lastSavedAt: null });
     } catch (err: any) {
       set({ error: err?.message ?? 'Error al iniciar la planificación', isLoading: false });
     }
@@ -151,7 +190,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     try {
       const plan = await InitializePlanUseCase({ uid, creatorName, forceNew: true }, { loadLocalPlan });
       await saveLocalPlan(plan);
-      set({ plan, conflict: null, error: null, lastSavedAt: null });
+      set({ waypointHistory: [], plan, conflict: null, error: null, lastSavedAt: null });
       return true;
     } catch {
       set({ error: 'No se pudo guardar el nuevo borrador en el dispositivo. Revisa el espacio disponible.' });
@@ -173,28 +212,34 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     }
   },
 
-  setPlanMeta: (updates) => {
-    const plan = get().plan;
-    if (!plan || get().saving) return;
-    const changedStart = updates.startPoint && (
-      updates.startPoint.lat !== plan.startPoint?.lat || updates.startPoint.lng !== plan.startPoint?.lng
-    );
-    const next: LocalPlan = {
-      ...plan, ...updates, hasEdits: true,
-      ...(changedStart ? { startPointConfirmed: false, status: 'planning' as const } : {}),
-      updatedAt: Date.now(),
-    };
-    void saveLocalPlan(next).catch(() => {
-      if (get().plan === next) {
-        set({ error: 'No se guardaron los últimos cambios en el dispositivo. Guarda el borrador antes de salir.' });
-      }
-    });
-    set({ plan: next, error: null, lastSavedAt: null });
+  setPlanMeta: (updates) => editLocalPlan(set, get, updates),
+
+  addWaypoint: (point, index) => {
+    const points = get().plan?.waypoints;
+    if (!points || points.length >= MAX_WAYPOINTS) return;
+    const at = index ?? points.length;
+    if (!Number.isInteger(at) || at < 0 || at > points.length) return;
+    const parsed = CoordinatesSchema.safeParse(point);
+    if (!parsed.success) return;
+    const next = points.slice();
+    next.splice(at, 0, parsed.data);
+    get().setPlanMeta({ waypoints: next });
+  },
+
+  removeWaypoint: (index) => {
+    const points = get().plan?.waypoints;
+    if (!Number.isInteger(index) || !points?.[index]) return;
+    get().setPlanMeta({ waypoints: points.filter((_, i) => i !== index) });
+  },
+
+  undoWaypointEdit: () => {
+    const previous = get().waypointHistory.at(-1);
+    if (previous) editLocalPlan(set, get, { waypoints: previous }, true);
   },
 
   undoLastWaypoint: () => {
     const plan = get().plan;
-    if (plan?.waypoints.length) get().setPlanMeta({ waypoints: plan.waypoints.slice(0, -1) });
+    if (plan?.waypoints.length) get().removeWaypoint(plan.waypoints.length - 1);
   },
 
   clearWaypoints: () => {
@@ -203,7 +248,9 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
   moveWaypoint: (index, coord) => {
     const plan = get().plan;
-    if (!plan?.waypoints[index] || !CoordinatesSchema.safeParse(coord).success) return;
+    if (!Number.isInteger(index) || !plan?.waypoints[index] || !CoordinatesSchema.safeParse(coord).success) return;
+    const current = plan.waypoints[index];
+    if (current.lat === coord.lat && current.lng === coord.lng) return;
     get().setPlanMeta({
       waypoints: plan.waypoints.map((wp, i) =>
         i === index ? { lat: coord.lat, lng: coord.lng } : wp
@@ -271,7 +318,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
         { uid, id },
         { getDraft: routeService.getRoute, loadLocalPlan }
       );
-      set({ plan, conflict: null, isLoading: false });
+      set({ waypointHistory: [], plan, conflict: null, isLoading: false });
       return true;
     } catch (err: any) {
       set({ error: err?.message ?? 'No se pudo abrir el borrador', isLoading: false });
@@ -336,7 +383,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   },
 
   clearPlan: async () => {
-    set({ plan: null, conflict: null, error: null, lastSavedAt: null });
+    set({ waypointHistory: [], plan: null, conflict: null, error: null, lastSavedAt: null });
     await enqueueWrite(() => appStorage.removeItem(AUTOSAVE_KEY));
   },
 

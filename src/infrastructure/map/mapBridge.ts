@@ -34,7 +34,15 @@ export interface SceneLines {
   }>;
 }
 
+/** Only the point chosen in the planner has a draggable handle, even on long tracks. */
+export interface EditableWaypoint {
+  index: number;
+  lat: number;
+  lng: number;
+}
+
 export interface TrekMapScene {
+  editableWaypoint?: EditableWaypoint;
   trail: SceneLines;
   track: SceneLines;
   markers: SceneMarker[];
@@ -63,5 +71,6 @@ export type MapToHostEvent =
   | { type: "requestScene" }
   | { type: "mapReady"; payload?: { offlinePackReady?: boolean } }
   | { type: "packRange"; payload: { requestId: number; offset: number; length: number } }
+  | { type: "waypointMove"; payload: { from: EditableWaypoint; lat: number; lng: number } }
   | { type: "mapPress"; payload: { lat: number; lng: number } }
   | { type: "error"; payload: { message: string } };

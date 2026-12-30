@@ -8,6 +8,7 @@ import {
   type OnlineMapTheme,
 } from "../../../infrastructure/map/mapStyle";
 import { AndeanTheme } from "../../theme";
+import { WAYPOINT_CSS } from "./waypointHandle";
 import { CALLOUT_CSS, MARKER_ROLE_LABEL } from "./markerCallout";
 
 /**
@@ -42,6 +43,7 @@ export function buildTrekMapHtml(
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: ${bg}; }
     .maplibregl-ctrl-attrib { font-size: 10px; }
     ${CALLOUT_CSS}
+    ${WAYPOINT_CSS}
     .trekkin-user-puck {
       position: relative;
       width: 48px;
@@ -400,6 +402,29 @@ export function buildTrekMapHtml(
         }
       }
 
+      var waypointPin = null;
+      var waypointOrigin = null;
+      function updateWaypoint(from) {
+        if (from && waypointOrigin && from.index === waypointOrigin.index &&
+            from.lat === waypointOrigin.lat && from.lng === waypointOrigin.lng) return;
+        if (waypointPin) waypointPin.remove();
+        waypointPin = null;
+        waypointOrigin = from;
+        if (!from) return;
+        var el = document.createElement("div");
+        el.className = "trekkin-waypoint";
+        el.dataset.number = String(from.index + 1);
+        el.setAttribute("aria-label", "Punto intermedio " + el.dataset.number);
+        el.addEventListener("click", function (event) { event.stopPropagation(); });
+        var pin = new maplibregl.Marker({ element: el, draggable: true, clickTolerance: 6 });
+        pin.setLngLat([from.lng, from.lat]).addTo(map);
+        pin.on("dragend", function () {
+          var coord = pin.getLngLat().wrap();
+          post({ type: "waypointMove", payload: { from: from, lat: coord.lat, lng: coord.lng } });
+        });
+        waypointPin = pin;
+      }
+
       function paintScene(scene) {
         if (!scene) return;
         addLayers();
@@ -416,6 +441,7 @@ export function buildTrekMapHtml(
           }
         }
         updateUserPuck(userLoc);
+        updateWaypoint(scene.editableWaypoint);
         map.dragPan.enable();
         map.scrollZoom.enable();
         map.touchZoomRotate.enable();

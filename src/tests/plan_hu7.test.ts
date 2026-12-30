@@ -22,6 +22,8 @@ import {
   ROUTE_DIFFICULTY_VALUES,
 } from '../core/domain/plan.schemas';
 import type { RoutePlan, PlannedPoint } from '../core/domain/plan';
+import { buildTrekMapScene } from '../presentation/components/map/buildTrekMapScene';
+import { sameWaypoint } from '../presentation/components/map/waypointHandle';
 import type { RouteModel } from '../core/domain/types';
 import { SaveDraftUseCase, makeDraftId } from '../core/application/plan/SaveDraft.usecase';
 import { GetDraftUseCase } from '../core/application/plan/GetDraft.usecase';
@@ -379,6 +381,71 @@ export async function runPlanAcceptanceTests(): Promise<TestResult[]> {
       afterClear === 0 &&
       persistedClear.waypoints.length === 0,
     `moved=(${moved?.lat},${moved?.lng}) afterUndo=${afterUndo} afterClear=${afterClear}`,
+  );
+
+  const store = usePlanStore.getState;
+  const waypointState = () => store().plan!.waypoints;
+  store().undoWaypointEdit(); // clear
+  store().undoWaypointEdit(); // delete last
+  store().undoWaypointEdit(); // move
+  const restored = waypointState();
+  recordTest(
+    'BK-041: deshacer recupera un trazado con la elevación previa a la edición',
+    restored.length === 3 && restored[1]?.altitude === 3200 && restored[1]?.lat === -16.52 &&
+      store().waypointHistory.length === 0,
+    `restored=${restored.length}`,
+  );
+  store().addWaypoint({ lat: -16.515, lng: -68.115 }, 1);
+  const inserted = waypointState();
+  store().removeWaypoint(2);
+  const removed = waypointState();
+  store().setPlanMeta({ title: 'Edición posterior' });
+  store().undoWaypointEdit();
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  const savedUndo = JSON.parse(planDisk.get('trekking_plan_autosave')!);
+  recordTest(
+    'BK-041: insertar y quitar por índice conserva el orden, el título y el autoguardado',
+    inserted.length === 4 && inserted[1]?.lat === -16.515 && removed.length === 3 &&
+      removed[2]?.lat === -16.53 && savedUndo.title === 'Edición posterior' &&
+      savedUndo.waypoints[2]?.altitude === 3200 && !('waypointHistory' in savedUndo),
+    `inserted=${inserted.length} removed=${removed.length}`,
+  );
+  const historyBefore = store().waypointHistory;
+  store().moveWaypoint(0, inserted[0]);
+  store().removeWaypoint(-1);
+  store().addWaypoint({ lat: 99, lng: 0 });
+  store().addWaypoint({ lat: 0, lng: 0 }, 10);
+  usePlanStore.setState({ saving: true });
+  store().undoWaypointEdit();
+  store().removeWaypoint(0);
+  usePlanStore.setState({ saving: false });
+  recordTest(
+    'BK-041: un índice inválido, posición idéntica o guardado en curso no consume el historial',
+    store().waypointHistory === historyBefore && waypointState() === inserted,
+    `history=${historyBefore.length}`,
+  );
+  for (let i = 1; i <= 12; i++) store().moveWaypoint(0, { lat: i, lng: -68 });
+  const historySize = store().waypointHistory.length;
+  for (let i = 0; i < 12; i++) store().undoWaypointEdit();
+  const earliest = waypointState()[0]?.lat;
+  store().clearWaypoints();
+  await store().newDraftPlan('other-user', 'Otro senderista');
+  store().undoWaypointEdit();
+  recordTest(
+    'BK-041: se conservan diez cambios y nunca se restauran puntos de otro borrador',
+    historySize === 10 && earliest === 2 && !store().waypointHistory.length && !waypointState().length,
+    `history=${historySize} earliest=${earliest}`,
+  );
+  const active = { index: 1, lat: -16, lng: -68 };
+  const options = { editableWaypoint: active, onMoveWaypoint: () => {} };
+  const marker = buildTrekMapScene(options).editableWaypoint;
+  recordTest(
+    'BK-041: solo se admite el arrastre del punto activo en un mapa editable',
+    sameWaypoint(marker, active) && !sameWaypoint(marker, { ...active, index: 0 }) &&
+      !sameWaypoint(marker, { ...active, lat: 10 }) && !sameWaypoint(marker, undefined) &&
+      !buildTrekMapScene({ ...options, interactive: false }).editableWaypoint &&
+      !buildTrekMapScene({ editableWaypoint: active }).editableWaypoint,
+    'Transferencia de selección por MapLibre y descarte de eventos tardíos',
   );
 
   usePlanStore.setState({ plan: makePlan({ id: '', startPointConfirmed: true, status: 'ready_for_gps' }) });

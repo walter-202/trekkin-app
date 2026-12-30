@@ -1,5 +1,6 @@
 import type { StyleProp, ViewStyle } from "react-native";
 import type { Coordinates } from "../../../core/domain/types";
+import type { EditableWaypoint } from "../../../infrastructure/map/mapBridge";
 import type { OnlineMapTheme } from "../../../infrastructure/map/mapStyle";
 
 export interface MapMarker {
@@ -43,6 +44,8 @@ export interface TrekMapProps {
    * Default "light". El pack offline HU-04 no se toca.
    */
   mapTheme?: OnlineMapTheme;
+  editableWaypoint?: EditableWaypoint;
+  onMoveWaypoint?: (index: number, point: Coordinates) => void;
   onPressCoordinate?: (coords: { lat: number; lng: number }) => void;
   onPress?: (coords: { lat: number; lng: number }) => void;
   /** Lifecycle hooks for views that need a truthful renderer fallback. */

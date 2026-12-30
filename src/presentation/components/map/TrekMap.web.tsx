@@ -13,6 +13,7 @@ import {
   shouldFitBounds,
   type TrekMapScene,
 } from "../../../infrastructure/map/mapBridge";
+import { WAYPOINT_CSS, sameWaypoint } from "./waypointHandle";
 import { buildCalloutHtml, CALLOUT_CSS } from "./markerCallout";
 
 const PUCK_CSS = `
@@ -320,6 +321,33 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
   sceneRef.current = scene;
   const pressRef = useRef({ onPress, onPressCoordinate, interactive });
   pressRef.current = { onPress, onPressCoordinate, interactive };
+  const waypointRef = useRef<import("maplibre-gl").Marker | null>(null);
+  const moveRef = useRef(props.onMoveWaypoint);
+  moveRef.current = props.onMoveWaypoint;
+  const syncWaypoint = () => {
+    waypointRef.current?.remove();
+    waypointRef.current = null;
+    const from = sceneRef.current.editableWaypoint;
+    const map = mapRef.current;
+    if (!from || !map || !mapLoadedRef.current) return;
+    const el = document.createElement("div");
+    el.className = "trekkin-waypoint";
+    el.dataset.number = String(from.index + 1);
+    el.setAttribute("aria-label", "Punto intermedio " + el.dataset.number);
+    el.addEventListener("click", event => event.stopPropagation());
+    const pin: import("maplibre-gl").Marker = new maplibreRef.current.Marker({
+      element: el, draggable: true, clickTolerance: 6,
+    });
+    pin.setLngLat([from.lng, from.lat]).addTo(map);
+    pin.on("dragend", () => {
+      if (!sameWaypoint(from, sceneRef.current.editableWaypoint)) return;
+      const { lat, lng } = pin.getLngLat().wrap();
+      moveRef.current?.(from.index, { lat, lng });
+    });
+    waypointRef.current = pin;
+  };
+  const selected = scene.editableWaypoint;
+  useEffect(syncWaypoint, [selected?.index, selected?.lat, selected?.lng]);
   const callbacksRef = useRef({ onMapReady, onMapError });
   callbacksRef.current = { onMapReady, onMapError };
   const offlineKey = packUrlOf(scene);
@@ -471,7 +499,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
 
     void (async () => {
       try {
-        const maplibregl = await loadMapLibre(CALLOUT_CSS + PUCK_CSS);
+        const maplibregl = await loadMapLibre(CALLOUT_CSS + PUCK_CSS + WAYPOINT_CSS);
         maplibreRef.current = maplibregl;
         if (cancelled || !hostRef.current) return;
         const initialPack = packUrlOf(sceneRef.current);
@@ -491,6 +519,7 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
         map.on("load", () => {
           if (cancelled) return;
           mapLoadedRef.current = true;
+          syncWaypoint();
           checkedPackRef.current = null;
           paintScene(map, sceneRef.current, maplibreRef.current, puckRef);
           if (initialPack) {
@@ -585,6 +614,8 @@ export const TrekMap: React.FC<TrekMapProps> = (props) => {
       cleanupPendingStyleRef.current = null;
       switchingRef.current = false;
       mapLoadedRef.current = false;
+      waypointRef.current?.remove();
+      waypointRef.current = null;
       puckRef.current?.marker?.remove?.();
       puckRef.current = null;
       mapRef.current?.remove?.();

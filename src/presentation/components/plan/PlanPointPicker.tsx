@@ -13,6 +13,9 @@ interface PlanPointPickerProps {
   start: PlannedPoint | null;
   end: PlannedPoint | null;
   waypoints: PlannedPoint[];
+  activeIndex: number;
+  editing: boolean;
+  onMoveWaypoint: (index: number, point: PlannedPoint) => void;
   onStartChange: (point: PlannedPoint) => void;
   onEndChange: (point: PlannedPoint) => void;
   onAddWaypoint: (point: PlannedPoint) => void;
@@ -33,6 +36,9 @@ export const PlanPointPicker = ({
   start,
   end,
   waypoints,
+  activeIndex,
+  editing,
+  onMoveWaypoint,
   onStartChange,
   onEndChange,
   onAddWaypoint,
@@ -47,7 +53,9 @@ export const PlanPointPicker = ({
     () => [start, ...waypoints, end].filter((pt): pt is PlannedPoint => !!pt),
     [start, waypoints, end],
   );
+  const selected = tab.id === 'via' && !editing ? waypoints[activeIndex] : undefined;
   const selectPoint = (point: PlannedPoint) => {
+    if (editing) return;
     if (tab.id === 'start') {
       onStartChange({ ...point, name: 'Inicio provisional' });
       setTab(end ? tabs[2] : tabs[1]);
@@ -85,7 +93,11 @@ export const PlanPointPicker = ({
       <Text accessibilityLiveRegion="polite" style={styles.hint}>
         {status === 'trace'
           ? 'Para marcar puntos, reintenta cargar el mapa.'
-          : tab.hint}
+          : editing
+            ? 'Aplica las coordenadas o cancela para volver al mapa.'
+            : selected
+              ? `Arrastra el punto ${activeIndex + 1} o toca el mapa para añadir otro.`
+              : tab.hint}
       </Text>
       <View style={styles.mapBlock}>
         <RouteMap
@@ -97,6 +109,8 @@ export const PlanPointPicker = ({
           followUser={false}
           mapTheme={mapTheme}
           onPressCoordinate={selectPoint}
+          editableWaypoint={selected ? { index: activeIndex, lat: selected.lat, lng: selected.lng } : undefined}
+          onMoveWaypoint={onMoveWaypoint}
           height={Math.max(200, Math.min(300, Math.round(height * 0.29)))}
           accessibilityLabel="Mapa para elegir inicio y destino"
         >
