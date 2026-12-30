@@ -192,27 +192,35 @@ export function calculateSpeedKmh(distanceKm: number, durationSeconds: number): 
 /** Calcula el ritmo promedio en min/km (formato "mm:ss"). */
 export function calculatePaceMinPerKm(distanceKm: number, durationSeconds: number): string {
   if (distanceKm <= 0 || durationSeconds <= 0) return "--:--";
-  const paceSeconds = durationSeconds / distanceKm;
+  // Redondear antes de separar minutos y segundos evita lecturas como 4:60.
+  const paceSeconds = Math.round(durationSeconds / distanceKm);
   const mins = Math.floor(paceSeconds / 60);
-  const secs = Math.round(paceSeconds % 60);
+  const secs = paceSeconds % 60;
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
 /** Calcula el desnivel acumulado (positivo y negativo) entre puntos con altitud. */
-export function calculateElevationDeltaM(points: Coordinates[]): { gainM: number; lossM: number } {
+export function calculateElevationDeltaM(points: readonly Coordinates[]): { gainM: number; lossM: number } {
+  return measuredElevationDeltaM(points) ?? { gainM: 0, lossM: 0 };
+}
+
+/** Un tramo llano y un recorrido sin lecturas consecutivas no son equivalentes. */
+export function measuredElevationDeltaM(points: readonly Coordinates[]) {
+  let measured = false;
   let gainM = 0;
   let lossM = 0;
   for (let i = 1; i < points.length; i++) {
     if (points[i].segmentStart) continue;
     const prevAlt = points[i - 1].altitude;
     const currAlt = points[i].altitude;
-    if (prevAlt != null && currAlt != null) {
+    if (prevAlt != null && currAlt != null && Number.isFinite(prevAlt) && Number.isFinite(currAlt)) {
+      measured = true;
       const delta = currAlt - prevAlt;
       if (delta > 0) gainM += delta;
       else lossM += Math.abs(delta);
     }
   }
-  return { gainM: Math.round(gainM), lossM: Math.round(lossM) };
+  return measured ? { gainM: Math.round(gainM), lossM: Math.round(lossM) } : null;
 }
 
 /* ------------------------------------------------------------------ */

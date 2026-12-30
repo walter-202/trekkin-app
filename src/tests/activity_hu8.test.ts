@@ -38,6 +38,7 @@ import {
   calculatePaceMinPerKm,
   calculateSpeedKmh,
   calculateElevationDeltaM,
+  measuredElevationDeltaM,
   haversineDistanceKm,
 } from "../core/domain/calculations";
 import type { LiveActivity } from "../core/domain/activity";
@@ -232,6 +233,12 @@ async function runTests() {
     recordTest("calculatePaceMinPerKm calcula ritmo", false, e.message);
   }
 
+  recordTest(
+    "El ritmo redondea un minuto completo sin mostrar 60 segundos",
+    calculatePaceMinPerKm(2.001, 600) === "5:00" && calculatePaceMinPerKm(0, 0) === "--:--",
+    "2,001 km en 600 segundos y actividad sin desplazamiento",
+  );
+
   // 8. Cálculo de velocidad (speed km/h)
   try {
     // 10 km en 3600 s (1 h) -> 10 km/h
@@ -262,6 +269,18 @@ async function runTests() {
   } catch (e: any) {
     recordTest("calculateElevationDeltaM calcula desnivel", false, e.message);
   }
+
+  const atSea = { lat: 0, lng: 0, altitude: 0 };
+  const next = { ...atSea, lat: 0.001 };
+  const resumed = { ...next, altitude: 200, segmentStart: true };
+  recordTest(
+    "El desnivel distingue llano, falta de datos y cambios de tramo",
+    measuredElevationDeltaM([atSea, next])?.gainM === 0 &&
+      measuredElevationDeltaM([atSea, { lat: 0, lng: 0.001 }]) === null &&
+      measuredElevationDeltaM([atSea, resumed]) === null &&
+      measuredElevationDeltaM([atSea, resumed, { ...next, altitude: 205 }])?.gainM === 5,
+    "Solo se acumulan medidas consecutivas del mismo tramo",
+  );
 
   // 10. Validación de TrekkinActivitySchema
   try {

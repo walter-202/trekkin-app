@@ -20,7 +20,7 @@ import { formatDate } from "../../utils/format";
 import {
   calculatePaceMinPerKm,
   calculateSpeedKmh,
-  calculateElevationDeltaM,
+  measuredElevationDeltaM,
   suggestRouteDifficulty,
 } from "../../../core/domain/calculations";
 import { usePlanStore } from "../../../infrastructure/persistence/usePlanStore";
@@ -61,11 +61,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
   const completed = saved.status === "completed";
   const first = saved.recordedPoints[0];
   const last = saved.recordedPoints[saved.recordedPoints.length - 1];
-  const elevation = calculateElevationDeltaM(saved.recordedPoints);
-  const hasAltitude = saved.recordedPoints.some(
-    (p, i, track) =>
-      i > 0 && !p.segmentStart && p.altitude != null && track[i - 1].altitude != null,
-  );
+  const elevation = measuredElevationDeltaM(saved.recordedPoints);
   const plan = usePlanStore((s) => s.plan);
   const [savingPlan, setSavingPlan] = useState(false);
   const [savedPlanSuccess, setSavedPlanSuccess] = useState(false);
@@ -117,7 +113,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
     try {
       const difficulty = suggestRouteDifficulty(
         saved.distanceCoveredKm,
-        elevation.gainM,
+        elevation?.gainM,
       );
       await routeService.updateDraft(
         plan.id,
@@ -128,7 +124,7 @@ export const ResultView: React.FC<ResultViewProps> = ({
           distanceKm: saved.distanceCoveredKm,
           durationMinutes: Math.max(1, Math.round(saved.durationSeconds / 60)),
           difficulty,
-          ...(hasAltitude && { elevationGainM: elevation.gainM }),
+          ...(elevation && { elevationGainM: elevation.gainM }),
           status: "in_review",
           updatedAt: Date.now(),
         },
@@ -231,13 +227,13 @@ export const ResultView: React.FC<ResultViewProps> = ({
         <View style={styles.metricRow}>
           <Text style={styles.metricKey}>Desnivel estimado</Text>
           <Text style={styles.metricValue}>
-            {hasAltitude ? `+${elevation.gainM} / −${elevation.lossM} m` : "Sin datos"}
+            {elevation ? `+${elevation.gainM} / −${elevation.lossM} m` : "Sin datos"}
           </Text>
         </View>
         <View style={styles.metricRow}>
           <Text style={styles.metricKey}>Dificultad estimada</Text>
           <Text style={styles.metricValue}>
-            {difficultyLabels[suggestRouteDifficulty(saved.distanceCoveredKm, elevation.gainM)]}
+            {difficultyLabels[suggestRouteDifficulty(saved.distanceCoveredKm, elevation?.gainM)]}
           </Text>
         </View>
         <View style={styles.metricRow}>
