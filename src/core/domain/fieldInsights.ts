@@ -6,6 +6,17 @@ export function deviationAlert(meters: number, alreadyOutside: boolean): boolean
   return meters > (alreadyOutside ? 35 : 50);
 }
 
+/** Isolated samples can report a measured high without inventing a continuous profile. */
+export function highestObservedAltitude(points: readonly Coordinates[]): number | undefined {
+  let highest: number | undefined;
+  for (const { altitude } of points) {
+    if (altitude != null && Number.isFinite(altitude) && (highest == null || altitude > highest)) {
+      highest = altitude;
+    }
+  }
+  return highest;
+}
+
 type TraceSample = { km: number; altitude: number; start: boolean };
 
 /** Distances follow the track. A pause or missing altitude breaks the profile. */

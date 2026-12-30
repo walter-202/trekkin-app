@@ -3,6 +3,7 @@ import { calculateElevationDeltaM } from "../core/domain/calculations";
 import {
   deviationAlert,
   elevationProfile,
+  highestObservedAltitude,
   trailEffort,
   gearFor,
   personalStats,
@@ -28,6 +29,10 @@ function testElevation() {
   });
   assert.equal(elevationProfile([point(0), point(1, 20)]), null);
   assert.equal(elevationProfile([point(0, 1), point(1, 2, true)]), null);
+  assert.equal(highestObservedAltitude([point(0), point(1, NaN), point(2, Infinity)]), undefined);
+  assert.equal(highestObservedAltitude([point(0), point(1, 0)]), 0);
+  assert.equal(highestObservedAltitude([point(0, -8), point(1), point(2, -12)]), -8);
+  assert.equal(highestObservedAltitude([point(0, 4630), point(1, 5120, true)]), 5120);
   const input = [
     point(0, 100),
     point(1, 111),

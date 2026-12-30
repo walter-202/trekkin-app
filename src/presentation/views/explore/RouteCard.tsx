@@ -58,6 +58,7 @@ export const RouteCard = memo(function RouteCard({
   const endpoints = [route.startPoint?.name, route.endPoint?.name]
     .filter(Boolean)
     .join(" → ");
+  const showEndpoints = !!endpoints && endpoints !== route.region && endpoints !== route.title;
   const level = (
     <View
       style={s.badge}
@@ -80,7 +81,7 @@ export const RouteCard = memo(function RouteCard({
         distance,
         duration,
         modality,
-        endpoints,
+        showEndpoints ? endpoints : undefined,
       ]
         .filter(Boolean)
         .join(". ")}
@@ -145,9 +146,17 @@ export const RouteCard = memo(function RouteCard({
           </Text>
         </View>
       </View>
-      {compact && endpoints ? (
-        <Text style={[s.secondary, s.ends]}>{endpoints}</Text>
-      ) : null}
+      {showEndpoints && (
+        compact ? (
+          <Text style={[s.secondary, s.ends]}>{endpoints}</Text>
+        ) : (
+          <View style={[s.row, s.ends]}>
+            <Text numberOfLines={1} style={s.secondary}>{route.startPoint?.name}</Text>
+            {route.startPoint?.name && route.endPoint?.name ? <Text style={s.secondary}>→</Text> : null}
+            <Text numberOfLines={1} style={s.secondary}>{route.endPoint?.name}</Text>
+          </View>
+        )
+      )}
     </ActionSurface>
   );
 });

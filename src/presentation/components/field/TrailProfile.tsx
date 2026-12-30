@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import Svg, { Path, Line } from "react-native-svg";
 import { Mountain } from "lucide-react-native";
 import type { Coordinates } from "../../../core/domain/types";
-import { elevationProfile, trailEffort } from "../../../core/domain/fieldInsights";
+import { elevationProfile, highestObservedAltitude, trailEffort } from "../../../core/domain/fieldInsights";
 import { calculateElevationDeltaM } from "../../../core/domain/calculations";
 import { difficultyLabels } from "../plan/planSummary";
 import { ui, c } from "./FieldKit";
@@ -20,6 +20,10 @@ export function TrailProfile({
   gain?: number;
 }) {
   const profile = useMemo(() => elevationProfile(points), [points]);
+  const isolatedHigh = useMemo(
+    () => profile ? undefined : highestObservedAltitude(points),
+    [points, profile],
+  );
   const ascent = gain ?? (profile ? calculateElevationDeltaM(points).gainM : undefined);
   const effort = trailEffort(distance, ascent, minutes, profile?.peakGrade);
   const path = profile?.plot
@@ -90,6 +94,9 @@ export function TrailProfile({
         </>
       ) : (
         <Text style={ui.body}>
+          {isolatedHigh != null && (
+            <Text style={ui.link}>Máxima observada de {Math.round(isolatedHigh)} m. </Text>
+          )}
           Sin muestras suficientes para dibujar el perfil.
           {ascent != null ? " Ascenso registrado de " + Math.round(ascent) + " m." : ""}
         </Text>
