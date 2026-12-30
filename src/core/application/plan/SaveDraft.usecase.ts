@@ -33,6 +33,9 @@ export async function SaveDraftUseCase(
   const parsed = SaveDraftSchema.parse({
     title,
     difficulty: plan.difficulty,
+    description: plan.description,
+    terrainType: plan.terrainType,
+    weather: plan.weather,
     start: plan.startPoint,
     end: plan.endPoint,
   });
@@ -43,7 +46,9 @@ export async function SaveDraftUseCase(
   const route: RouteModel = {
     id,
     title: parsed.title,
-    description: 'Planificación de nueva ruta (HU-07)',
+    description: parsed.description ?? '',
+    terrainType: parsed.terrainType,
+    weather: parsed.weather,
     region: '',
     startPoint: {
       ...parsed.start,

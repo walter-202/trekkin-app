@@ -1,4 +1,4 @@
-import type { Coordinates, RouteDifficulty } from './types';
+import type { Coordinates, RouteConditions, RouteDifficulty } from './types';
 
 /**
  * Clean Architecture — Dominio Planificación (HU-07).
@@ -15,7 +15,8 @@ export interface PlannedPoint {
   altitude?: number;
 }
 
-export interface RoutePlan {
+export interface RoutePlan extends RouteConditions {
+  description?: string;
   id: string;
   creatorId: string;
   creatorName: string;

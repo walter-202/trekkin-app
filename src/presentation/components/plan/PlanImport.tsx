@@ -28,7 +28,7 @@ export function PlanImport({ onImported }: { onImported: () => void }) {
         setError('Elige un archivo GPX, KML o CSV.');
         return;
       }
-      const { title, waypoints } = ImportTrackFileUseCase({
+      const { title, waypoints, description } = ImportTrackFileUseCase({
         fileContent: await file.text(),
         fileExtension: ext,
         simplify: false,
@@ -49,6 +49,7 @@ export function PlanImport({ onImported }: { onImported: () => void }) {
       if (!plan || plan !== before || plan.startPoint || plan.endPoint || plan.waypoints.length)
         return;
       setPlanMeta({
+        description: plan.description || description?.slice(0, 5000),
         title:
           plan.title.trim() ||
           (title === 'Ruta Importada' ? file.name.replace(/\.[^.]+$/, '') : title).slice(0, 200),

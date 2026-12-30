@@ -54,7 +54,7 @@ export function hasPendingPlanChanges(plan: LocalPlan): boolean {
   );
 }
 
-type PlanEdits = Partial<Pick<RoutePlan, 'title' | 'difficulty' | 'waypoints' | 'startPoint' | 'endPoint'>>;
+type PlanEdits = Partial<Pick<RoutePlan, 'title' | 'difficulty' | 'description' | 'weather' | 'terrainType' | 'waypoints' | 'startPoint' | 'endPoint'>>;
 
 function guardedUpdate(plan: LocalPlan) {
   return (id: string, patch: Partial<RouteModel>) =>

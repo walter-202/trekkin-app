@@ -10,6 +10,13 @@ export type RouteDifficulty = "facil" | "moderado" | "dificil" | "experto";
 
 export type RouteModality = "solo" | "acompañado";
 
+export const TERRAIN_TYPES = ["asfalto", "sendero", "piedra", "arena", "roca", "mixto"] as const;
+export const WEATHER_TYPES = ["soleado", "nublado", "lluvia", "viento", "nevado", "caliente"] as const;
+export interface RouteConditions {
+  terrainType?: typeof TERRAIN_TYPES[number] | null;
+  weather?: typeof WEATHER_TYPES[number] | null;
+}
+
 export type RouteStatus = "draft" | "in_review" | "published" | "rejected";
 
 /** Published route artifacts are metadata only; bytes live in Firebase Storage. */
@@ -121,7 +128,7 @@ export interface Checkpoint {
   createdAt: number;
 }
 
-export interface RouteModel {
+export interface RouteModel extends RouteConditions {
   id: string;
   title: string;
   description: string;

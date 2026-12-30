@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PlanDetailsSchema } from "./plan.schemas";
 import { RoutePreviewSchema } from "./routePreview.schemas";
 
 /**
@@ -41,6 +42,8 @@ export const RouteSchema = z.object({
     .trim()
     .min(3, "El nombre debe tener al menos 3 caracteres")
     .max(200),
+  terrainType: PlanDetailsSchema.shape.terrainType,
+  weather: PlanDetailsSchema.shape.weather,
   description: z.string().trim().max(5000).default(""),
   region: z.string().trim().max(150).default(""),
   startPoint: pointSchema,

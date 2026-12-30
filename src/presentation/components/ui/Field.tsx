@@ -12,6 +12,8 @@ import { AndeanTheme as theme } from "../../theme";
 
 interface FieldProps extends Pick<
   TextInputProps,
+  | "maxLength"
+  | "multiline"
   | "autoComplete"
   | "returnKeyType"
   | "onSubmitEditing"
@@ -58,7 +60,7 @@ export const Field: React.FC<FieldProps> = ({
         <TextInput
           {...input}
           ref={inputRef}
-          style={styles.input}
+          style={[styles.input, input.multiline && styles.multiline]}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholderTextColor={theme.colors.fieldHint}
@@ -141,6 +143,7 @@ const styles = StyleSheet.create({
     color: colors.ink,
     padding: 0,
   },
+  multiline: { minHeight: 92, paddingVertical: spacing.sm, textAlignVertical: "top" },
   toggle: {
     minWidth: theme.touchTarget,
     minHeight: theme.touchTarget,

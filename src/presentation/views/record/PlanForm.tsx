@@ -11,6 +11,7 @@ import { ActionSurface, Banner, Button, Field, useReducedMotion } from '../../co
 import { sheetStyles } from '../../components/layout';
 import { AndeanTheme as T } from '../../theme';
 import { difficultyLabels } from '../../components/plan/planSummary';
+import { PlanDetails } from '../../components/plan/PlanDetails';
 import { PlanImport } from '../../components/plan/PlanImport';
 
 interface PlanFormProps {
@@ -51,6 +52,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
     if (saving || editingPoint) return;
     setAdvancing(advance);
     const parsed = SaveDraftSchema.safeParse({
+      ...plan,
       title: plan.title,
       difficulty: plan.difficulty,
       start: plan.startPoint,
@@ -145,6 +147,7 @@ export const PlanForm = ({ mode, onNext }: PlanFormProps) => {
           }}
         />
       )}
+      <PlanDetails key={plan.id} plan={plan} disabled={saving} onChange={setPlanMeta} />
       {error && <Banner tone="error" message={error} />}
       {!error && savedAt === plan.updatedAt && (
         <Banner tone="success" message="Cambios guardados." />

@@ -1,3 +1,4 @@
+import { PlanDetailsSchema } from '../../domain/plan.schemas';
 import { nextDraftRevision } from '../../domain/draftVersion';
 import type { RouteModel } from '../../domain/types';
 import type { RoutePlan } from '../../domain/plan';
@@ -33,6 +34,7 @@ export async function UpdatePlanUseCase(
 
   if (updated.id && updated.startPoint && updated.endPoint) {
     await ports.updateDraft(updated.id, {
+      ...PlanDetailsSchema.parse(updated),
       title: updated.title,
       difficulty: updated.difficulty,
       startPoint: {

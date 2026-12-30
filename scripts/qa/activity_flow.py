@@ -139,6 +139,12 @@ def run(port: int, chromium: str | None, out: Path):
             save("08-exportado")
             press("Volver al historial")
             expect(page.get_by_text("Mis actividades", exact=True)).to_be_visible()
+            page.locator('[aria-label^="Actividad Ruta grabada"]').first.click()
+            press("Repetir mi trazado")
+            expect(page.get_by_text("Preparar recorrido", exact=True)).to_be_visible()
+            expect(page.get_by_text("Guía personal basada", exact=False)).to_be_visible()
+            expect(page.get_by_label("Pausar actividad", exact=True)).to_have_count(0)
+            save("09-repetir-personal")
             assert not errors, errors
             print(f"OK · {points} puntos en dos tramos. GPX idéntico en ambos navegadores.")
         finally:

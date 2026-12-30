@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TERRAIN_TYPES, WEATHER_TYPES } from './types';
 
 /**
  * Clean Architecture — Dominio Planificación (HU-07).
@@ -32,7 +33,13 @@ export const SetPlanPointsSchema = z.object({
 /**
  * T4 — Guardar borrador. Ambos puntos y título/dificultad son requeridos.
  */
-export const SaveDraftSchema = z.object({
+export const PlanDetailsSchema = z.object({
+  terrainType: z.enum(TERRAIN_TYPES).nullish(),
+  weather: z.enum(WEATHER_TYPES).nullish(),
+  description: z.string().max(5000, 'Las notas superan los 5000 caracteres.').optional(),
+});
+
+export const SaveDraftSchema = PlanDetailsSchema.extend({
   title: z.string().trim().min(1, 'Escribe un nombre para el borrador').max(200, 'El nombre es demasiado largo'),
   difficulty: DifficultySchema,
   start: PlannedPointSchema,

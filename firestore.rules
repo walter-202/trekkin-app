@@ -75,6 +75,10 @@ service cloud.firestore {
              data.status in ['draft', 'in_review', 'published', 'rejected'] &&
              data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
              data.distanceKm is number && data.distanceKm >= 0 &&
+             (!('terrainType' in data) || data.terrainType == null ||
+               data.terrainType in ['asfalto', 'sendero', 'piedra', 'arena', 'roca', 'mixto']) &&
+             (!('weather' in data) || data.weather == null ||
+               data.weather in ['soleado', 'nublado', 'lluvia', 'viento', 'nevado', 'caliente']) &&
              (!('description' in data) || (data.description is string && data.description.size() <= 5000)) &&
              (!('region' in data) || (data.region is string && data.region.size() <= 150)) &&
              (!('startPoint' in data) || isValidRoutePoint(data.startPoint)) &&
@@ -280,7 +284,7 @@ service cloud.firestore {
                           incoming().id == existing().id &&
                           existing().status in ['draft', 'rejected'] &&
                           incoming().status in ['draft', 'in_review'] &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'waypoints', 'checkpoints', 'photos', 'coverImageUrl', 'updatedAt', 'startPoint', 'endPoint', 'distanceKm', 'durationMinutes', 'elevationGainM', 'difficulty', 'modality', 'region', 'isPrivate', 'isOfflineCached', 'estimatedOfflineSizeMB']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'terrainType', 'weather', 'status', 'waypoints', 'checkpoints', 'photos', 'coverImageUrl', 'updatedAt', 'startPoint', 'endPoint', 'distanceKm', 'durationMinutes', 'elevationGainM', 'difficulty', 'modality', 'region', 'isPrivate', 'isOfflineCached', 'estimatedOfflineSizeMB']))
                          || isAdmin()
                        );
       allow delete: if isSignedIn() &&
