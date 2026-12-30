@@ -28,7 +28,7 @@ import {
 import { BeginTrackingUseCase } from "../../core/application/activity/BeginTracking.usecase";
 import {
   RecordPointUseCase,
-  classifyPointDiscard,
+  type PointDiscardReason,
 } from "../../core/application/activity/RecordPoint.usecase";
 import { PauseActivityUseCase } from "../../core/application/activity/PauseActivity.usecase";
 import { ResumeActivityUseCase } from "../../core/application/activity/ResumeActivity.usecase";
@@ -378,12 +378,12 @@ export interface GpsStats {
   discardedTooFar: number;
   discardedInvalid: number;
   discardedStale: number;
-  lastReason: string | null;
+  lastReason: PointDiscardReason | "stale" | null;
 }
 
 export interface GpsEvent {
   t: string;
-  type: string;
+  type: "paused" | "resumed";
 }
 
 export const EMPTY_GPS_STATS: GpsStats = {
@@ -401,7 +401,7 @@ function diagTime(): string {
   return new Date().toLocaleTimeString("es-BO", { hour12: false });
 }
 
-function pushDiagEvent(prev: GpsEvent[], type: string): GpsEvent[] {
+function pushDiagEvent(prev: GpsEvent[], type: GpsEvent["type"]): GpsEvent[] {
   return [...prev.slice(-19), { t: diagTime(), type }];
 }
 
@@ -593,12 +593,12 @@ async function appendReading(
   const segment = live && startsSegment ? { ...live, recordedPoints: [] } : live;
   const verdict = !segment || segment.phase !== "in_progress"
     ? "invalid_phase"
-    : stale ? "stale" : classifyPointDiscard(segment, point);
+    : stale ? "stale" : resolvePointPersistence(segment, point).reason;
   const state = get();
   const stats: GpsStats = {
     ...state.gpsStats,
     received: state.gpsStats.received + 1,
-    lastReason: verdict.toUpperCase(),
+    lastReason: verdict,
   };
   if (verdict === "accepted") stats.accepted += 1;
   else if (verdict === "low_accuracy") stats.discardedAccuracy += 1;
@@ -609,12 +609,11 @@ async function appendReading(
   set({ gpsStats: stats });
   if (!live || !segment || live.phase !== "in_progress" || stale || verdict === "invalid_schema") return;
   try {
-    const persistence = resolvePointPersistence(segment, point);
     const sampled = await RecordPointUseCase(segment, point);
     const updated = startsSegment
       ? { ...sampled, recordedPoints: [...live.recordedPoints, ...sampled.recordedPoints] }
       : sampled;
-    if (persistence.action === "insert") {
+    if (verdict === "accepted") {
       const mapPoint: Coordinates = {
         ...(startsSegment ? { segmentStart: true } : {}),
         lat: point.lat,

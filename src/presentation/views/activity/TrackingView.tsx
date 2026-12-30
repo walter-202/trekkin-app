@@ -1,4 +1,5 @@
 import { ActivityMetrics } from "./ActivityMetrics";
+import { GpsDetails } from "./GpsDetails";
 import { ConfirmActionModal } from "../profile/ConfirmActionModal";
 import { useActivityMap } from "./useActivityMap";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -86,7 +87,6 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
   const finishing = useActivityStore((s) => s.finishing);
   const watching = useActivityStore((s) => Boolean(s.watch));
   const starting = useActivityStore((s) => s.watchStarting);
-  const gpsStats = useActivityStore((s) => s.gpsStats);
   const { height } = useWindowDimensions();
   const [showGpsDetails, setShowGpsDetails] = useState(false);
 
@@ -437,18 +437,7 @@ export const TrackingView: React.FC<TrackingViewProps> = ({
           </ActionSurface>
           {showGpsDetails && (
             <FadeSlideIn offset={4} duration={AndeanTheme.motion.feedback}>
-              <Text style={styles.diagText}>
-                Lecturas GPS · {gpsStats.received} recibidas, {gpsStats.accepted} aceptadas.
-                {"\n"}
-                Descartadas por baja precisión · {gpsStats.discardedAccuracy}
-                {"\n"}
-                Muy cerca · {gpsStats.discardedTooClose} · Saltos ·{" "}
-                {gpsStats.discardedTooFar} · Inválidas · {gpsStats.discardedInvalid}
-                {"\n"}
-                Repetidas o antiguas · {gpsStats.discardedStale}
-                {"\n"}
-                Puntos guardados · {mapTrack.length}
-              </Text>
+              <GpsDetails distance={distanceKm} seconds={elapsedSeconds} track={mapTrack} />
             </FadeSlideIn>
           )}
           {watching && live.phase === "in_progress" && (
@@ -722,12 +711,6 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   gpsTitle: { flex: 1, fontSize: AndeanTheme.typography.sizes.sm, fontWeight: "700" },
-  diagText: {
-    color: AndeanTheme.colors.inkSecondary,
-    fontSize: 13,
-    lineHeight: 18,
-    fontVariant: ["tabular-nums"],
-  },
   checkpointsCard: {
     backgroundColor: AndeanTheme.colors.sheet,
     borderWidth: 1,

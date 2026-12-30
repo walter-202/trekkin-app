@@ -1,5 +1,6 @@
 """Regresión de navegación, reintento y recuperación GPX con emuladores locales."""
 import argparse
+import re
 from os import environ
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -70,7 +71,8 @@ def run(port: int, chromium: str | None, out: Path):
             page.wait_for_timeout(2000)
             move(1, 5)
             page.get_by_text("Ubicación registrada · Ver detalles", exact=True).click()
-            expect(page.get_by_text("Lecturas GPS", exact=False).first).to_be_visible()
+            for label in ("Lecturas GPS", "Última lectura ·", "Ritmo promedio", "Velocidad promedio", "Desnivel estimado"):
+                expect(page.get_by_text(label, exact=False).first).to_be_visible()
             page.get_by_text("Sin mapa base", exact=True).wait_for()
             press("Reintentar cargar el mapa")
             page.get_by_text("Sin mapa base", exact=True).wait_for()
@@ -93,10 +95,17 @@ def run(port: int, chromium: str | None, out: Path):
             page.get_by_label("Reanudar actividad", exact=True).wait_for()
             page.get_by_text("Sin mapa base", exact=True).wait_for()
             save("04-pausa-mini")
+            page.get_by_text("GPS en pausa · Ver detalles", exact=True).click()
+            paused_at = page.get_by_text(re.compile(r"^Pausa · \d")).first
+            paused_at.scroll_into_view_if_needed()
+            expect(paused_at).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            save("04b-pausa-diagnostico")
             press("Reanudar actividad")
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(1800)
             move(6, 10)
+            expect(page.get_by_text("Reanudación · ", exact=False).first).to_be_visible()
 
             storage = "http://127.0.0.1:9199/**"
             page.route(storage, reject_upload)

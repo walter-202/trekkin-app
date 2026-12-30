@@ -29,7 +29,10 @@ export function classifyPointDiscard(
   if (activity.phase !== "in_progress") return "invalid_phase";
   const parsed = RecordedPointSchema.safeParse(rawPoint);
   if (!parsed.success) return "invalid_schema";
-  const point = parsed.data;
+  return classifyMeasurement(activity, parsed.data);
+}
+
+function classifyMeasurement(activity: LiveActivity, point: RecordedPointInput) {
   if (point.accuracy != null && point.accuracy > ACTIVITY_CONFIG.MAX_ACCURACY_M) {
     return "low_accuracy";
   }
@@ -57,10 +60,10 @@ export async function RecordPointUseCase(
   }
   const point = parsed.data;
 
-  if (
-    point.accuracy != null &&
-    point.accuracy > ACTIVITY_CONFIG.MAX_ACCURACY_M
-  ) {
+  // Un salto erróneo junto a una parada no acredita una visita. Una lectura
+  // cercana al punto anterior sí puede cruzar el límite del radio de visita.
+  const verdict = classifyMeasurement(activity, point);
+  if (verdict === "low_accuracy" || verdict === "jump") {
     return { ...activity, updatedAt: Date.now() };
   }
 
@@ -72,19 +75,9 @@ export async function RecordPointUseCase(
     }
   }
 
-  let recordedPoints = activity.recordedPoints;
-  if (recordedPoints.length === 0) {
-    recordedPoints = [point];
-  } else {
-    const last = recordedPoints[recordedPoints.length - 1];
-    const d = distanceM(last, point);
-    if (
-      d >= ACTIVITY_CONFIG.MIN_GPS_DELTA_M &&
-      d <= ACTIVITY_CONFIG.MAX_GPS_JUMP_M
-    ) {
-      recordedPoints = [...recordedPoints, point];
-    }
-  }
+  const recordedPoints = verdict === "accepted"
+    ? [...activity.recordedPoints, point]
+    : activity.recordedPoints;
 
   return {
     ...activity,

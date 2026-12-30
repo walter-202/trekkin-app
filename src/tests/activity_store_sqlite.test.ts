@@ -146,12 +146,14 @@ async function main() {
   assert.equal(store.getState().live!.recordedPoints.length, 1);
   assert.equal(store.getState().mapTrack.length, 1);
   assert.equal(store.getState().gpsStats.discardedTooFar, 3);
+  assert.equal(store.getState().gpsStats.lastReason, "jump");
   assert.equal(store.getState().live!.totalDistanceKm, 0);
 
   await store.getState().recordPoint(point(1));
   assert.equal(rows.filter((row) => row.activityId === activityId).length, 2);
   assert.equal(store.getState().live!.recordedPoints.length, 2);
   assert.equal(store.getState().mapTrack.length, 2);
+  assert.equal(store.getState().gpsStats.lastReason, "accepted");
   assert.ok((store.getState().live!.totalDistanceKm ?? 0) > 0);
 
   backgroundStartResult = false;
