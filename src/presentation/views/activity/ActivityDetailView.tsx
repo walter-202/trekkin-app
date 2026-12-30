@@ -1,3 +1,5 @@
+import { isFreeSavedActivity } from "../../../core/domain/activity";
+import { RepeatRouteButton } from "./RepeatRouteButton";
 import { TrailProfile } from "../../components/field/TrailProfile";
 import { ExportGpxButton } from "./ExportGpxButton";
 import { useActivityMap } from "./useActivityMap";
@@ -46,6 +48,7 @@ interface ActivityDetailViewProps {
   id?: string;
   activity?: TrekkinActivity;
   onBack: () => void;
+  onRepeatReady: () => void;
 }
 
 function CheckpointPhoto({
@@ -100,6 +103,7 @@ function CheckpointPhoto({
 export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
   id,
   activity: initialActivity,
+  onRepeatReady,
   onBack,
 }) => {
   const { width, fontScale } = useWindowDimensions();
@@ -241,7 +245,7 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
   const checkpoints = displayActivity.checkpoints ?? [];
   const first = trackPoints[0];
   const last = trackPoints[trackPoints.length - 1];
-  const isFree = Boolean(displayActivity.routeId?.startsWith("free-"));
+  const isFree = isFreeSavedActivity(displayActivity);
 
   const metricsRows = [
     {
@@ -354,6 +358,12 @@ export const ActivityDetailView: React.FC<ActivityDetailViewProps> = ({
           minutes={displayActivity.durationSeconds / 60}
         />
       )}
+      <RepeatRouteButton
+        key={displayActivity.id}
+        activity={displayActivity}
+        track={trackPoints}
+        onReady={onRepeatReady}
+      />
       {trackPoints.length > 0 && (
         <ExportGpxButton
           activity={{ ...displayActivity, recordedPoints: trackPoints }}

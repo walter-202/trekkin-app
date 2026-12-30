@@ -140,7 +140,7 @@ export const PrepareView: React.FC<PrepareViewProps> = ({ onBegin }) => {
   }, [position]);
 
   useEffect(() => {
-    if (live?.route.fromDownload) {
+    if (live?.route.fromDownload || live?.route.routeId.startsWith("free-")) {
       setRouteTrail([]);
       return;
     }

@@ -249,6 +249,7 @@ function Gate() {
 
   const handleShareRequireAuth = (routeId: string) =>
     setAuthIntent({ kind: "share", routeId });
+  const openPreparedActivity = () => handleNavigate("actividad");
   const handleStartActivity = (route: RouteModel) => {
     setStartError(null);
     if (currentUser) setPendingStart(route.id);
@@ -284,13 +285,13 @@ function Gate() {
       />
     );
   } else if (screen === "record" && currentUser) {
-    mainContent = <RecordView onEditingChange={setNested} onClose={() => setScreen("explore")} />;
+    mainContent = <RecordView onRepeatReady={openPreparedActivity} onEditingChange={setNested} onClose={() => setScreen("explore")} />;
   } else if (screen === "free-record" && currentUser) {
-    mainContent = <FreeRecordView onClose={() => setScreen("explore")} />;
+    mainContent = <FreeRecordView onRepeatReady={openPreparedActivity} onClose={() => setScreen("explore")} />;
   } else if (screen === "activity" && currentUser) {
     mainContent = <ActivityView onClose={() => setScreen("explore")} />;
   } else if (screen === "history" && currentUser) {
-    mainContent = <HistoryHubView onDetailChange={setNested} onExplore={() => handleNavigate("inicio")} onClose={() => setScreen("explore")} />;
+    mainContent = <HistoryHubView onRepeatReady={openPreparedActivity} onDetailChange={setNested} onExplore={() => handleNavigate("inicio")} onClose={() => setScreen("explore")} />;
   } else if (screen === "downloads") {
     mainContent = (
       <DownloadsView

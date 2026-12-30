@@ -33,6 +33,7 @@ type RecordStep =
 
 interface RecordViewProps {
   onClose?: () => void;
+  onRepeatReady: () => void;
   onEditingChange?: (open: boolean) => void;
 }
 
@@ -57,7 +58,7 @@ function belongsToPlan(live: LiveActivity | null, planId: string | undefined): b
   );
 }
 
-export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange }) => {
+export const RecordView: React.FC<RecordViewProps> = ({ onRepeatReady, onClose, onEditingChange }) => {
   const { currentUser } = useAuth();
   const { plan, initializePlan, newDraftPlan, conflict: draftConflict } = usePlanStore();
   const [step, setStep] = useState<RecordStep>('drafts');
@@ -245,7 +246,7 @@ export const RecordView: React.FC<RecordViewProps> = ({ onClose, onEditingChange
           />
         )}
         {step === 'detail' && lastSaved && (
-          <ActivityDetailView activity={lastSaved} onBack={() => setStep('summary')} />
+          <ActivityDetailView onRepeatReady={onRepeatReady} activity={lastSaved} onBack={() => setStep('summary')} />
         )}
       </FadeSlideIn>
 

@@ -19,7 +19,7 @@ import { activityService } from "../database/activityService";
 import type { GpsPosition } from "../location/locationService";
 import { createRecordingWatch, type RecordingWatchState } from "../location/recordingWatch";
 import type { OfflineRoute } from "../../core/domain/offline";
-import { StartActivityUseCase, startDownloadedActivity } from "../../core/application/activity/StartActivity.usecase";
+import { StartActivityUseCase, startDownloadedActivity, startRecordedActivity, type RecordedRouteSource } from "../../core/application/activity/StartActivity.usecase";
 import { StartRecordingFromPlanUseCase } from "../../core/application/activity/StartRecordingFromPlan.usecase";
 import {
   StartFreeRecordingUseCase,
@@ -490,7 +490,7 @@ interface ActivityState extends RecordingWatchState {
   startRoute: (
     uid: string,
     userName: string,
-    source: string | OfflineRoute,
+    source: string | OfflineRoute | RecordedRouteSource,
   ) => Promise<boolean>;
   startFromPlan: (
     plan: RoutePlan,
@@ -724,11 +724,17 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       set({ isLoading: true, error: null });
       try {
         assertNoOngoingRecording(get().live);
-        const routeId = typeof source === "string" ? source : source.routeId;
-        const args = { routeId, userId: uid, userName };
-        const live = typeof source === "string"
-          ? await StartActivityUseCase(args, { getRoute: (id) => routeService.getRoute(id) })
-          : startDownloadedActivity(args, source);
+        let live: LiveActivity;
+        if (typeof source === "string") {
+          live = await StartActivityUseCase(
+            { routeId: source, userId: uid, userName },
+            { getRoute: (id) => routeService.getRoute(id) },
+          );
+        } else if ("recording" in source) {
+          live = startRecordedActivity(uid, userName, source);
+        } else {
+          live = startDownloadedActivity({ routeId: source.routeId, userId: uid, userName }, source);
+        }
         if (initializeTrackPersistence(live)) await saveLiveHeader(live);
         else await saveLive(live);
         set({

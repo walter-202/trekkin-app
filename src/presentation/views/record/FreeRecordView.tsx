@@ -49,9 +49,10 @@ const TITLES: Record<FreeStep, string> = {
 
 interface FreeRecordViewProps {
   onClose?: () => void;
+  onRepeatReady: () => void;
 }
 
-export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
+export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onRepeatReady, onClose }) => {
   const { currentUser } = useAuth();
   const [step, setStep] = useState<FreeStep>("locating");
   const [lastSaved, setLastSaved] = useState<TrekkinActivity | null>(null);
@@ -273,6 +274,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
       {step === "detail" &&
         (detailId ? (
           <ActivityDetailView
+            onRepeatReady={onRepeatReady}
             id={detailId}
             onBack={() => {
               setDetailId(null);
@@ -280,7 +282,7 @@ export const FreeRecordView: React.FC<FreeRecordViewProps> = ({ onClose }) => {
             }}
           />
         ) : lastSaved ? (
-          <ActivityDetailView activity={lastSaved} onBack={() => setStep("result")} />
+          <ActivityDetailView onRepeatReady={onRepeatReady} activity={lastSaved} onBack={() => setStep("result")} />
         ) : null)}
     </ActivityShell>
   );

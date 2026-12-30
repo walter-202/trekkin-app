@@ -7,6 +7,7 @@ import { AndeanTheme } from "../../theme";
 
 interface HistoryHubViewProps {
   onClose: () => void;
+  onRepeatReady: () => void;
   onExplore: () => void;
   onDetailChange: (open: boolean) => void;
 }
@@ -15,7 +16,7 @@ interface HistoryHubViewProps {
  * HU-06 — Acceso directo al historial de actividades desde el menú lateral.
  * Lista + detalle sin pasar por el flujo de realizar una ruta.
  */
-export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplore, onDetailChange }) => {
+export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplore, onDetailChange, onRepeatReady }) => {
   const [detailId, setDetailId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export const HistoryHubView: React.FC<HistoryHubViewProps> = ({ onClose, onExplo
           </Pressable>
         }
       >
-        <ActivityDetailView id={detailId} onBack={() => setDetailId(null)} />
+        <ActivityDetailView onRepeatReady={onRepeatReady} id={detailId} onBack={() => setDetailId(null)} />
       </ScreenShell>
     );
   }

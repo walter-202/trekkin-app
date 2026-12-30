@@ -102,6 +102,12 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
     // El cambio de estado `live` (ready) hace avanzar al paso prepare.
   };
 
+  const handleRepeatReady = () => {
+    setDetailId(null);
+    setLastSaved(null);
+    setStep("prepare");
+  };
+
   const handleFinished = (result: FinishActivityResult) => {
     setLastSaved(result.saved);
     setStep("result");
@@ -213,9 +219,10 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ onClose }) => {
 
       {step === "detail" &&
         (detailId ? (
-          <ActivityDetailView id={detailId} onBack={() => handleBack()} />
+          <ActivityDetailView onRepeatReady={handleRepeatReady} id={detailId} onBack={() => handleBack()} />
         ) : lastSaved ? (
           <ActivityDetailView
+            onRepeatReady={handleRepeatReady}
             activity={lastSaved}
             onBack={() => handleBack()}
           />

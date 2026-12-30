@@ -1,4 +1,6 @@
-import type { Coordinates, RouteModel } from "../../domain/types";
+import { suggestRouteDifficulty } from "../../domain/calculations";
+import { computeElevationStats } from "../../domain/trackFormats";
+import type { Coordinates, RouteModel, TrekkinActivity } from "../../domain/types";
 import type { OfflineRoute } from "../../domain/offline";
 import type { LiveActivity, LiveRouteInfo } from "../../domain/activity";
 import { toLiveRouteInfo } from "../../domain/activity";
@@ -104,6 +106,41 @@ export function startDownloadedActivity(
     distanceKm: pack.distanceKm,
     durationMinutes: pack.durationMinutes,
     difficulty: pack.difficulty,
+  });
+}
+
+/** A private trace can guide a new activity. Never pass it off as a published route. */
+export type RecordedRouteSource = {
+  recording: Pick<TrekkinActivity, "userId" | "routeTitle" | "recordedPoints" | "durationSeconds">;
+};
+
+export function startRecordedActivity(
+  uid: string,
+  userName: string,
+  { recording }: RecordedRouteSource,
+): LiveActivity {
+  if (!uid || recording.userId !== uid) throw new Error("Este recorrido pertenece a otra cuenta.");
+  const points = recording.recordedPoints;
+  if (points.length < 2 || !points.every(isValidTracePoint)) {
+    throw new Error("Se necesitan al menos dos puntos GPS válidos para repetir este recorrido.");
+  }
+  const { totalDistanceKm, elevationGainM } = computeElevationStats(points);
+  if (totalDistanceKm <= 0) throw new Error("Este trazado no tiene distancia suficiente para usarlo como guía.");
+  const routeId = `free-replay-${makeActivityId()}`;
+  // Keep the private ID namespace and use the explicit 'route' origin for guidance.
+  return prepare({ routeId, userId: uid, userName }, {
+    routeId,
+    routeTitle: recording.routeTitle,
+    description: "Guía personal basada en tu trazado GPS. Comprueba las condiciones antes de salir.",
+    startPoint: { name: "Inicio del recorrido", lat: points[0].lat, lng: points[0].lng },
+    endPoint: { name: "Fin del recorrido", lat: points.at(-1)!.lat, lng: points.at(-1)!.lng },
+    waypoints: points.map(({ lat, lng, altitude, segmentStart }) => ({
+      lat, lng, ...(altitude != null && { altitude }), ...(segmentStart && { segmentStart }),
+    })),
+    checkpoints: [],
+    distanceKm: totalDistanceKm,
+    durationMinutes: Math.max(1, Math.round(recording.durationSeconds / 60)),
+    difficulty: suggestRouteDifficulty(totalDistanceKm, elevationGainM),
   });
 }
 
